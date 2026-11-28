@@ -63,9 +63,8 @@ hashes differ:
    - a framebuffer reader on the F2SDRAM port, reading HPS DDR at a reserved address;
    - an `fbcfg` mailbox behind the LW bridge, compatible with what ItsAlive's DE25 path expects
      (the MAGIC check and the scaler base write), so `itsalive` can draw installer progress
-     unchanged *(2026-11-28: §6's block was built with its own register set instead, and no
-     such mailbox. Which contract the boot core and the installer's picture use is open:
-     ADR 0036 §5 item 1)*;
+     unchanged *(superseded 2026-11-28: the owner chose §6's block as the one scan-out
+     contract, ADR 0036 §5 item 1; ItsAlive's DE25 path moves to it, and no `fbcfg` is built)*;
    - the Menu core, loaded at runtime over the same phase-1 (#318 T3 did it through
      `fpga_mgr_load()`; our loader is `de25-fpga-reconfig.md` §3.2's open choice).
 
@@ -168,13 +167,22 @@ it after its own clock constraints.
 |---|---|---|---|---|
 | 0 | `MAGIC` | RO | `0xDE25FB5A` | identifies the block |
 | 1 | `VERSION` | RO | `3` | 2: byte enables, `STATUS` bits 1, 7, 8; 3: bits 2 and 3 |
-| 2 | `CTRL` | RW | `0` | bit 0: show the framebuffer (else the splash) |
+| 2 | `CTRL` | RW | `0` | bit 0: show the framebuffer, else the bitstream's own picture (the base image's splash, or a core's video) |
 | 3 | `BASE_LO` | RW | `0xA0001000` | framebuffer address bits 31:8; bits 7:0 read as 0 (256-byte aligned) |
 | 4 | `BASE_HI` | RW | `0` | address bits 39:32 |
 | 5 | `WIDTH` | RW | `640` | pixels, 1–1920 |
 | 6 | `HEIGHT` | RW | `480` | lines, 1–1080 |
 | 7 | `STRIDE` | RW | `2560` | bytes per line; bits 7:0 read as 0. Must be ≥ `WIDTH`×4 |
-| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 scale in use; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error (a response other than OKAY); 0 sticky underrun. Write 1 to clear a sticky bit; a new event in the same cycle wins |
+| 8, 10–15 | — | — | `0` | read as 0; writes are ignored |
+| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 scale in use (1–4; 0 on a core whose video goes through a scaler instead); 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error (a response other than OKAY); 0 sticky underrun. Write 1 to clear a sticky bit; a new event in the same cycle wins |
+
+**One contract for every bitstream with video** (ADR 0036 §5 item 1). A core that carries this
+block presents it at the same offset with the same rules: `BASE` is a CPU physical address,
+the limits and alignment above, XRGB8888 only, black on an invalid setting, changes at a frame
+boundary, and `CTRL` 0 with `STATUS` bit 2 before a load or reboot. A core may report its own
+DDR master's read errors in bit 1 and never set bit 0, and it may answer only after its host
+has released the fabric. A tool that draws without that host (an installer splash) checks
+`MAGIC` at `0x2001_2000`, writes the mode and sets `CTRL`; it needs no scaler base.
 
 The reset values are `MiSTer_fb`'s own defaults: image at its region's `+0x1000`, 640×480,
 XRGB8888 (byte 0 blue, byte 2 red), stride rounded up to 256 B. So the driver's default mode
@@ -298,9 +306,7 @@ bench order step 4) before the pixel PLL is generated.
 - **The LW offset: `0x1_2000`** (CPU `0x2001_2000`), its own 4 KiB page. Agreed with a host
   program's shell, which keeps `0x1_0000`–`0x1_1FFF` for its own registers and `0x4_0000`–
   `0xB_FFFF` for a core directory; a core that carries this block puts it at the same offset, so
-  one host description serves both. The `fbcfg` mailbox of the public DE25 port sits at
-  `0x1_0200`, inside that shell page: the video-contract decision (overview, ADR 0036) must
-  settle that clash before either lands.
+  one host description serves both (the one scan-out contract, ADR 0036 §5 item 1).
 - **Every LW address answers.** Decode the whole window with a default slave that answers OKAY
   (reads 0, writes dropped): an undecoded LW read can return a decode error, which on this SoC
   is an SError.

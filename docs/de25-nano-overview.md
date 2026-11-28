@@ -103,8 +103,8 @@ The bench gates for the flash image, in [ADR 0035](decisions/0035-de25-own-qspi-
 | B8 | what a reboot does after the flash is rewritten | not run |
 
 Not on that list, and on the path to the goal: the RTL pipeline (D2.13), a core template and a
-Menu core (D2.14), a basic UI (D2.15), the loader's interface and the quiesce contract (D2.11),
-the video contract between the base design and its users (ADR 0036 §5). Tasks, the critical
+Menu core (D2.14), a basic UI (D2.15), the loader's interface and the quiesce contract (D2.11). The video contract is decided:
+one scan-out block at LW `0x1_2000` for the base image and every core (ADR 0036 §5 item 1). Tasks, the critical
 path and the bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
 
 **Known anomalies, recorded, not explained:** after a forced warm reset, every core load prints

@@ -113,7 +113,7 @@ and 14 are desk work beside them.
 | 3 | O | ADR 0035 B0 (d) on Windows; B1, the fuse status | 2 |
 | 4 | O | Altera's public 26.3 pair over JTAG; T1 at the U-Boot prompt; T3 through `de25-fpga-load`; the cold and warm matrix | 2 |
 | 5 | D, O | Hash test 2 (B2b); declare base generation 1 | 1, 4 |
-| 6 | O | `de25_hdmi` in the base design: logo, pixel phase, the framebuffer from `/dev/fb0`; the video contract | 5 |
+| 6 | O | `de25_hdmi` in the base design at LW `0x1_2000`: logo, pixel phase, the framebuffer from `/dev/fb0` (the one video contract, ADR 0036 §5 item 1) | 5 |
 | 7 | O | D2.9: U-Boot loads the boot core, the guard, a failed load still boots | 5 |
 | 8 | O | D2.11: the loader's interface, a 20-load loop, a truncated file, settle times, the quiesce contract | 5 |
 | 9 | D | D2.13: the RTL pipeline | 1, 5 |

@@ -147,10 +147,14 @@ Also to read before D3 is accepted: whether the 26.3 release notes list `A5EB013
 
 ## 5. Deliberately left open
 
-1. **The video contract.** The adopted memory layout and ItsAlive's DE25 path expect the
-   third-party port's `fbcfg` mailbox; our `de25_hdmi` block has its own register set
-   ([`de25-base-image.md`](../de25-base-image.md) §2, §6). One contract for the boot core and
-   the installer's picture is owed before generation 1's boot core ships.
+1. ~~**The video contract.**~~ **Decided by the owner, 2026-11-28: one scan-out contract, the
+   `de25_hdmi` register block** (`MAGIC` `0xDE25FB5A`, 16 words at LW `0x1_2000`,
+   [`de25-base-image.md`](../de25-base-image.md) §6.1). The base image and every core with video
+   present it at that offset, so one host description and one installer-splash path serve both.
+   The third-party port's `fbcfg` word (LW `0x1_0200`) is not adopted by the base image or by
+   cores built on generation 1; the port's own bitstreams keep theirs and still run on this
+   image. Follow-up: ItsAlive's DE25 path drives the block (check `MAGIC` at `0x2001_2000`,
+   write the mode, set `CTRL`) instead of `fbcfg`.
 2. **The loader's interface** (a bare name under `/lib/firmware` today), the **pairing guard**
    and the **quiesce contract**: D2.11.
 3. **Where a minimal UI lives**: D2.15.

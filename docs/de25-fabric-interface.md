@@ -110,12 +110,11 @@ the shell page answers with data until the host releases the core. A base design
 `0x1_0000` answering too, so a host can probe after any load. The HDMI transmitter is reachable
 only through the fabric, so nothing can show a picture before a core with this block is loaded.
 
-**Two video contracts exist, and one must be chosen** ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
-§5). The memory layout above and ItsAlive's DE25 path follow the public DE25 port: a scaler
-gated by an `fbcfg` mailbox on the LW bridge ([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md)
-§7). `de25_hdmi` has its own register set and no such mailbox. The port's `fbcfg` sits at LW
-`0x1_0200`, inside the shell page above, so adopting it means moving one of the two. Until that
-is settled, a host should not hard-code either.
+**One video contract** (owner, 2026-11-28; [ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
+§5 item 1): the `de25_hdmi` block at LW `0x1_2000`, in the base image and in every core with
+video. The public DE25 port's `fbcfg` word (LW `0x1_0200`) is not adopted; that port's own
+bitstreams keep theirs. On a core whose host releases the fabric explicitly, identify the shell
+and release it before touching the block.
 
 ## 7. Flash ownership and updates
 

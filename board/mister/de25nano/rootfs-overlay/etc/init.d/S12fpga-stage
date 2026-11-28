@@ -1,0 +1,17 @@
+#!/bin/sh
+# The core staging directory for de25-fpga-load, and the kernel's firmware path pointing at it.
+# Root-owned on purpose: this path is searched first for every driver (docs/de25-fabric-interface.md §3).
+
+case "$1" in start) ;; *) exit 0 ;; esac
+
+dir=/run/fpga
+param=/sys/module/firmware_class/parameters/path
+
+printf 'Starting FPGA core staging: '
+if mkdir -p "$dir" && chown root:root "$dir" && chmod 0755 "$dir" &&
+	[ -w "$param" ] && printf '%s' "$dir" > "$param"; then
+	echo "OK ($dir)"
+else
+	echo "FAIL"
+	logger -t fpga-stage "could not set up $dir as the firmware path" 2>/dev/null || true
+fi

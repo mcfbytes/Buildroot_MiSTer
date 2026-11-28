@@ -37,10 +37,18 @@ The image ships `de25-fpga-load`, a small kernel module **[S: built, not yet run
 
 ```
 modprobe de25-fpga-load                                # not autoloaded
-cp menu.core.rbf /lib/firmware/                        # bare file names only, no '/'
+cp menu.core.rbf /run/fpga/                            # the staging directory; bare names only
 echo menu.core.rbf > /sys/class/misc/de25-fpga-load/load
 cat /sys/class/fpga_manager/fpga0/state                # "operating" after success
 ```
+
+- **Staging: `/run/fpga`.** At boot, `/etc/init.d/S12fpga-stage` creates it (tmpfs, `root:root`,
+  0755) and points the kernel's firmware path (`/sys/module/firmware_class/parameters/path`) at
+  it, so a staged core costs RAM, not SD-card writes. The kernel searches that path **before**
+  `/lib/firmware` for every driver's firmware, so it must never be a world- or group-writable
+  directory: a planted file named like a Wi-Fi blob would be loaded. Name staged files
+  `<name>.core.rbf`, which no driver's firmware uses, and leave the path alone; a host program
+  only writes files into the directory. `/lib/firmware` still works (the read-only root).
 
 - **The write is synchronous.** It returns when the SDM reports done, with the load's error if
   any: `-EINVAL` for a bad name, `-EBUSY` while another load runs, `-ENODEV` without an FPGA
@@ -49,8 +57,8 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
 - **Time:** about 2.1 s for a 1.58 MB core, start to "operating", through the same kernel path
   **[V: the bench's equivalent module]**.
 - **Root only.** Source: `package/de25-fpga-load/src/de25-fpga-load.c`.
-- **Open:** the name must be a bare file under `/lib/firmware`, and cores will live in folders
-  on the exFAT volume. The interface a host needs (the bitstream as written data, or a path) is
+- **Open:** the name must be a bare file in the firmware path, and cores will live in folders
+  on the exFAT volume, so a host copies the core into `/run/fpga` first. The interface a host needs (the bitstream as written data, or a path) is
   to be decided before a host is written against this one (D2.11).
 
 ## 4. Rules around a load

@@ -147,6 +147,10 @@ and 14 are desk work beside them.
      IOPLL assumes a 100 MHz reference with a 1:1 output. Count the heartbeat LED (LED 7, bit 22
      of a counter on that clock) over ten seconds of video: about 119 blinks means 100 MHz,
      about 60 means 50 MHz. The bridge-side system clock follows from it.
+   - **`h2f_reset` on a warm reboot, and on a watchdog reboot.** With a core whose counter is
+     reset by `h2f_reset`, read it, reboot, read it again; repeat with a reboot forced by the
+     watchdog (open `/dev/watchdog`, stop feeding it). A small second value proves the fabric
+     reset happened; the fabric itself survives a warm reboot.
    - **`nINIT_DONE` around a load from Linux.** A core that counts `nINIT_DONE` (user-mode entry)
      transitions into a register read after the load shows whether it asserts after every load,
      including over a running core after a warm reboot, and whether it does so before the FPGA

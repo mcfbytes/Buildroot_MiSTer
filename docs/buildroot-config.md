@@ -2716,7 +2716,7 @@ describes the earlier bare image.
 > **2026-11-27:** a second DE25-only package, `BR2_PACKAGE_DE25_FPGA_LOAD`. It is our own
 > out-of-tree module (`package/de25-fpga-load/src`), the runtime core loader of D2.11
 > ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). It is built as
-> `updates/de25-fpga-load.ko.xz` and not autoloaded: testing starts with `modprobe de25-fpga-load`.
+> `updates/de25-fpga-load.ko.xz` and loaded at boot from the DE25 overlay's `etc/modules-load.d/de25-fpga-load.conf` (since 2026-11-28; registering it touches no hardware).
 
 BusyBox is Buildroot's own default (`BR2_PACKAGE_BUSYBOX` is `default y` in
 `package/busybox/Config.in`) and so does not appear as a line; it is the

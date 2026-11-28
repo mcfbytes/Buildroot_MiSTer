@@ -36,12 +36,15 @@ asking (§4), so the user sees "built for a different base image", not a bare SD
 The image ships `de25-fpga-load`, a small kernel module **[S: built, not yet run on a board]**:
 
 ```
-modprobe de25-fpga-load                                # not autoloaded
+lsmod | grep de25_fpga_load                            # loaded at boot (modules-load.d)
 cp menu.core.rbf /run/fpga/                            # the staging directory; bare names only
 echo menu.core.rbf > /sys/class/misc/de25-fpga-load/load
 cat /sys/class/fpga_manager/fpga0/state                # "operating" after success
 ```
 
+- **Loaded at boot** by `S11modules` from `/etc/modules-load.d/de25-fpga-load.conf`. Loading it
+  only registers the trigger; it finds the FPGA manager at the first write, and touches neither
+  the fabric nor the SDM until then. A host checks that the trigger exists.
 - **Staging: `/run/fpga`.** At boot, `/etc/init.d/S12fpga-stage` creates it (tmpfs, `root:root`,
   0755) and points the kernel's firmware path (`/sys/module/firmware_class/parameters/path`) at
   it, so a staged core costs RAM, not SD-card writes. The kernel searches that path **before**

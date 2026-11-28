@@ -266,8 +266,10 @@ What it lacks: HDMI. The top level has no HDMI ports. *UM* Table 3-13 lists them
 says 3.3 V for all; see the first integration rule below): `HDMI_TX_D0..D23` = `AV19 AT11 BE11 AV14 AT19 AT14 AV16 AV11 BH11 BE14 BE19 BH14 BV6
 BJ23 BV4 BU23 BH16 DA1 BH19 CP2 CM1 DA2 CP1 CU2`, `HDMI_TX_CLK` `DJ24`, `DE` `CJ2`, `HS`
 `BR11`, `VS` `BR14`, `INT` `CF2`, and the I2C pair `BT1`/`BW2` (Table 3-7). The 148.5 MHz pixel
-clock comes from an IOPLL we generate off the design's 100 MHz reference (`pll_refclk_100`,
-`V16`).
+clock comes from an IOPLL we generate off the design's reference on `V16` (`pll_refclk_100`).
+Its frequency is unmeasured: Altera's IP assumes 100 MHz, while Terasic's manual (Table 3-6)
+lists `V16` as `CLOCK1_50`, 50 MHz. The bench settles it ([`de25-nano-tasks.md`](de25-nano-tasks.md),
+bench order step 4) before the pixel PLL is generated.
 
 **What the integration must get right** (from the second RTL review, 2026-11-28):
 
@@ -287,7 +289,7 @@ clock comes from an IOPLL we generate off the design's 100 MHz reference (`pll_r
 - **The block's reset includes the HPS reset,** so a warm reboot stops the reader, and the
   warm-reset handshake (looped straight back in Altera's top) waits for `STATUS` bit 2 where
   practical.
-- **The pixel clock.** An IOPLL from the 100 MHz reference to 148.5 MHz; check the achieved
+- **The pixel clock.** An IOPLL from `V16`'s measured frequency to 148.5 MHz; check the achieved
   frequency in the IP report (an integer PLL may only get close). Forward `HDMI_TX_CLK` from a
   DDIO output or a 180° PLL output rather than the LUT inversion in `de25_hdmi.v`, put the data
   registers in the I/O cells, and give the ADV7513's setup and hold as output delays.

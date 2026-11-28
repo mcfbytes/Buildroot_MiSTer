@@ -125,7 +125,7 @@ board, so that write is made under the first row whatever our own image sets.
 | Item | Where it is tracked |
 |---|---|
 | The quiesce and settle contract around a load | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
-| The HPS-IO-hash pairing check (reading a core's hash, and the running phase-1's) | D2.9 item 2, D2.11 |
+| The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. What a mismatched load does through this loader (errno, a stall or a hang, the bridges after) is untested | D2.9 item 2, D2.11; the owner's bench |
 | GPO/GPI registers (the Cyclone V HPS-to-fabric control words) on Agilex 5 | not designed |
 | The video register block's LW offset, and a vsync interrupt line | [`de25-base-image.md`](de25-base-image.md) §6–§7 |
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |

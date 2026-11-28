@@ -180,6 +180,14 @@ Planned, with the core template ([`de25-nano-tasks.md`](de25-nano-tasks.md) D2.1
    loader and U-Boot refuse a mismatch with a readable message
    ([`de25-fabric-interface.md`](de25-fabric-interface.md) §4).
 
+**Where the hash sits in the file.** A `core.rbf` stores its HPS IO hash raw, as 32 bytes in the
+order `quartus_pfg -i` prints, at an offset fixed by the SDM firmware block in front of it. For
+26.3.0 Build 114 that is `0x6A374` (and the IO hash at `0x6A348`) in both our baseline compile
+and Altera's `ghrd.core.rbf`; the phase-1 `ghrd.hps.rbf` keeps its HPS IO hash at `0x6A348`
+**[V 2026-11-28: three files, one Quartus build]**. So a host can check a core with a 32-byte
+compare before loading it. The offset belongs to the generation, like the hash: record both in
+the generation manifest, and do not assume it holds for another Quartus build.
+
 ## 7. When the version must change
 
 Plan on a new Quartus version meaning a new generation: new phase-1, every core rebuilt.

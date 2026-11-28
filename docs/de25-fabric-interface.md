@@ -56,6 +56,11 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
 - **The write is synchronous.** It returns when the SDM reports done, with the load's error if
   any: `-EINVAL` for a bad name, `-EBUSY` while another load runs, `-ENODEV` without an FPGA
   manager, and the FPGA manager's code for an SDM refusal. It waits up to 30 s.
+- **`generation`** (read-only, next to `load`) reads `<16 hex digits>-<n>`. The hex part is
+  random per module load; `n` counts loads that reached the fabric, and moves before the
+  fabric is touched (a rejected name or a busy manager leaves it alone). A host that records
+  it with its own state, for example in a crash-recovery marker, can tell later whether anyone
+  has loaded a core since: a different value means the fabric may hold someone else's core.
 - **dmesg** gets one line per load: `<name>: loaded in N ms`, or `load failed (err)`.
 - **Time:** about 2.1 s for a 1.58 MB core, start to "operating", through the same kernel path
   **[V: the bench's equivalent module]**.

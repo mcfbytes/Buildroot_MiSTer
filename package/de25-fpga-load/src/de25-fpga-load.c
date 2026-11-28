@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* de25-fpga-load - load a full FPGA image by firmware name through fpga-mgr. */
 #include <linux/array_size.h>
+#include <linux/atomic.h>
 #include <linux/fpga/fpga-mgr.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/random.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/time64.h>
@@ -18,6 +20,10 @@ static const char * const de25_fpga_mgr_compat[] = {
 	"intel,agilex5-soc-fpga-mgr",
 	"intel,agilex-soc-fpga-mgr",
 };
+
+/* Changes before every load that reaches the fabric; the nonce tells module loads apart. */
+static u64 de25_fpga_load_nonce;
+static atomic64_t de25_fpga_load_count = ATOMIC64_INIT(0);
 
 static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 			  const char *buf, size_t count)
@@ -72,6 +78,7 @@ static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 		dev_warn(dev, "%s: a load is already in progress\n", name);
 		goto out_info;
 	}
+	atomic64_inc(&de25_fpga_load_count);
 	start = ktime_get();
 	ret = fpga_mgr_load(mgr, info);
 	fpga_mgr_unlock(mgr);
@@ -91,8 +98,16 @@ out_copy:
 }
 static DEVICE_ATTR_WO(load);
 
+static ssize_t generation_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%016llx-%llu\n", de25_fpga_load_nonce,
+			  (unsigned long long)atomic64_read(&de25_fpga_load_count));
+}
+static DEVICE_ATTR_RO(generation);
+
 static struct attribute *de25_fpga_load_attrs[] = {
 	&dev_attr_load.attr,
+	&dev_attr_generation.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(de25_fpga_load);
@@ -108,7 +123,19 @@ static struct miscdevice de25_fpga_load_misc = {
 	.fops = &de25_fpga_load_fops,
 	.groups = de25_fpga_load_groups,
 };
-module_misc_device(de25_fpga_load_misc);
+
+static int __init de25_fpga_load_init(void)
+{
+	de25_fpga_load_nonce = get_random_u64();
+	return misc_register(&de25_fpga_load_misc);
+}
+module_init(de25_fpga_load_init);
+
+static void __exit de25_fpga_load_exit(void)
+{
+	misc_deregister(&de25_fpga_load_misc);
+}
+module_exit(de25_fpga_load_exit);
 
 MODULE_DESCRIPTION("DE25-Nano full-bitstream load trigger");
 MODULE_LICENSE("GPL");

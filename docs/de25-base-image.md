@@ -295,7 +295,16 @@ bench order step 4) before the pixel PLL is generated.
   frequency in the IP report (an integer PLL may only get close). Forward `HDMI_TX_CLK` from a
   DDIO output or a 180° PLL output rather than the LUT inversion in `de25_hdmi.v`, put the data
   registers in the I/O cells, and give the ADV7513's setup and hold as output delays.
-- **The LW offset** of the register block, and an `f2h` interrupt line for vsync (Altera's
+- **The LW offset: `0x1_2000`** (CPU `0x2001_2000`), its own 4 KiB page. Agreed with a host
+  program's shell, which keeps `0x1_0000`–`0x1_1FFF` for its own registers and `0x4_0000`–
+  `0xB_FFFF` for a core directory; a core that carries this block puts it at the same offset, so
+  one host description serves both. The `fbcfg` mailbox of the public DE25 port sits at
+  `0x1_0200`, inside that shell page: the video-contract decision (overview, ADR 0036) must
+  settle that clash before either lands.
+- **Every LW address answers.** Decode the whole window with a default slave that answers OKAY
+  (reads 0, writes dropped): an undecoded LW read can return a decode error, which on this SoC
+  is an SError.
+- **An `f2h` interrupt line for vsync** (Altera's
   top wires `f2h_irq0` to the push buttons; the DTS reserves it for the framebuffer).
 
 **It needs Quartus 26.3.** The `.ip` files are saved by 26.3, and older versions do not open

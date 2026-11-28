@@ -100,14 +100,22 @@ The base design's `de25_hdmi` block drives HDMI at 1080p60. It shows a boot spla
 software enables the framebuffer, then scans out `/dev/fb0`'s memory, scaled by a whole factor
 and centred **[S]**. Its register map, the `MiSTer_fb` mode it must agree with, and the timing
 are in [`de25-base-image.md`](de25-base-image.md) §6. Where the register block sits on the LW
-bridge is fixed when it is wired into the base design **[P]**. The HDMI transmitter is reachable
+bridge is planned as `0x1_2000` (CPU `0x2001_2000`) **[P]**.
+
+**The LW map a host program's shell uses** (agreed 2026-11-28; from its design, not yet compiled):
+`0x1_0000`–`0x1_0FFF` its shell page (ID, status, control, a bridge-clock tick counter at
+`0x1_0018`), `0x1_1000`–`0x1_1FFF` kept for its growth, `0x1_2000`–`0x1_2FFF` the framebuffer
+block, `0x4_0000`–`0xB_FFFF` a core directory. Every LW address answers OKAY; nothing outside
+the shell page answers with data until the host releases the core. A base design keeps
+`0x1_0000` answering too, so a host can probe after any load. The HDMI transmitter is reachable
 only through the fabric, so nothing can show a picture before a core with this block is loaded.
 
 **Two video contracts exist, and one must be chosen** ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
 §5). The memory layout above and ItsAlive's DE25 path follow the public DE25 port: a scaler
 gated by an `fbcfg` mailbox on the LW bridge ([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md)
-§7). `de25_hdmi` has its own register set and no such mailbox. Until that is settled, a host
-should not hard-code either.
+§7). `de25_hdmi` has its own register set and no such mailbox. The port's `fbcfg` sits at LW
+`0x1_0200`, inside the shell page above, so adopting it means moving one of the two. Until that
+is settled, a host should not hard-code either.
 
 ## 7. Flash ownership and updates
 

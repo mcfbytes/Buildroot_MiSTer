@@ -286,7 +286,9 @@ bench order step 4) before the pixel PLL is generated.
   outstanding read; if Platform Designer serialises the bursts, a 1080p row is 30 round trips in
   14.8 µs. Check `STATUS` bit 0 after ten seconds at 1920×1080, and raise the adapter's read
   capability if it underruns.
-- **The block's reset includes the HPS reset,** so a warm reboot stops the reader, and the
+- **The block's reset includes the HPS reset,** so a warm reboot stops the reader. Altera's
+  system reset already does (`~pll_locked | h2f_reset_in`, with the PLL itself held by
+  `nINIT_DONE`, in `src/clocks_and_resets.sv`); take it from there. The
   warm-reset handshake (looped straight back in Altera's top) waits for `STATUS` bit 2 where
   practical.
 - **The pixel clock.** An IOPLL from `V16`'s measured frequency to 148.5 MHz; check the achieved

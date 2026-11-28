@@ -135,7 +135,13 @@ and 14 are desk work beside them.
    with MSEL at `001` and at `111`. This becomes [`user/de25-recovery.md`](user/de25-recovery.md).
 3. Boot the current card on the factory flash (B0); B0 (d) on a Windows PC; B1.
 4. Altera's public pair over JTAG. Does its SPL load our `u-boot.itb` from the hidden p1? T1,
-   then T3 with `de25-fpga-load`; cold boots and warm reboots. Two facts host programs need:
+   then T3 with `de25-fpga-load`; cold boots and warm reboots. After each load, read sysid at
+   `0x2001_0000`, not `0x2000_0000`: Altera's LW peripherals start at `+0x1_0000`, and an
+   undecoded LW address may answer with a decode error (an SError). In this design the bridge
+   clock's PLL is held in reset by `nINIT_DONE` (`src/clocks_and_resets.sv`), so a clean read
+   after a Linux load also shows that `nINIT_DONE` released it. (#318's clean reads at
+   `0x2000_0000` were on Terasic's GHRD, whose reset structure we have not seen.) Two facts host
+   programs need:
    - **`V16`'s real frequency.** Terasic's manual (Table 3-6) says `CLOCK1_50`, 50 MHz, from a
      clock generator ("default frequency"); Altera's baseline calls it `pll_refclk_100` and its
      IOPLL assumes a 100 MHz reference with a 1:1 output. Count the heartbeat LED (LED 7, bit 22

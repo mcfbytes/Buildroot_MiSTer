@@ -135,7 +135,16 @@ and 14 are desk work beside them.
    with MSEL at `001` and at `111`. This becomes [`user/de25-recovery.md`](user/de25-recovery.md).
 3. Boot the current card on the factory flash (B0); B0 (d) on a Windows PC; B1.
 4. Altera's public pair over JTAG. Does its SPL load our `u-boot.itb` from the hidden p1? T1,
-   then T3 with `de25-fpga-load`; cold boots and warm reboots.
+   then T3 with `de25-fpga-load`; cold boots and warm reboots. Two facts host programs need:
+   - **`V16`'s real frequency.** Terasic's manual (Table 3-6) says `CLOCK1_50`, 50 MHz, from a
+     clock generator ("default frequency"); Altera's baseline calls it `pll_refclk_100` and its
+     IOPLL assumes a 100 MHz reference with a 1:1 output. Count the heartbeat LED (LED 7, bit 22
+     of a counter on that clock) over ten seconds of video: about 119 blinks means 100 MHz,
+     about 60 means 50 MHz. The bridge-side system clock follows from it.
+   - **`nINIT_DONE` around a load from Linux.** A core that counts `nINIT_DONE` (user-mode entry)
+     transitions into a register read after the load shows whether it asserts after every load,
+     including over a running core after a warm reboot, and whether it does so before the FPGA
+     manager reports `operating`. A fabric reset gated on it depends on the answer.
 5. Hash test 2, then the HDMI checks ([`de25-base-image.md`](de25-base-image.md) §5, §7).
 6. A deliberately mismatched core, several times, then a matching one.
 7. Back on the factory flash: read the flash from the HPS (B3); write, verify and time scratch

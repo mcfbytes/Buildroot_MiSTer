@@ -162,6 +162,18 @@ Also to read before D3 is accepted: whether the 26.3 release notes list `A5EB013
 5. **Whether our base drops the Nios V/m**, and the second licence with it.
 6. **Redistribution terms** for a built `.jic`: ADR 0035 gate B7.
 
+## 6. Alternatives rejected
+
+- **A JTAG flash as the first public install path, self-flash later.** Rejected by the owner
+  (D4): a PC step excludes most users. JTAG stays the bench tool and the recovery.
+- **Freeze on 25.3.1.** It is what `build-base-image.sh` pins, but Altera's baseline needs 26.3,
+  Altera lists a phase-2 failure in HPS-first mode for 25.3.1 **[S: [KB 350657](https://community.altera.com/kb/knowledge-base/why-does-fpga-configuration-phase-2-fail-in-hps-first-boot-mode-on-agilex%e2%84%a2-5-and/350657)]**,
+  and nothing of ours was ever compiled into an image with it.
+- **Freeze on 25.1.1,** the only version with loads on hardware. No container, and the factory
+  design it matches cannot take cores anyway.
+- **Follow Altera's releases.** Every release is a new hash, so every release would be a flag
+  day for every core.
+
 ## 7. The manifest, format 1 *(agreed with a host framework, 2026-11-30)*
 
 One schema for the boot core (`kind` `base`) and every loadable core (`kind` `core`). A core's
@@ -215,15 +227,3 @@ that was loaded. Before any, the boot core's, but only if all three hold:
    so nothing is read from it.
 
 Item 3 is not built yet; until it is, the boot-core manifest is not used.
-
-## 6. Alternatives rejected
-
-- **A JTAG flash as the first public install path, self-flash later.** Rejected by the owner
-  (D4): a PC step excludes most users. JTAG stays the bench tool and the recovery.
-- **Freeze on 25.3.1.** It is what `build-base-image.sh` pins, but Altera's baseline needs 26.3,
-  Altera lists a phase-2 failure in HPS-first mode for 25.3.1 **[S: [KB 350657](https://community.altera.com/kb/knowledge-base/why-does-fpga-configuration-phase-2-fail-in-hps-first-boot-mode-on-agilex%e2%84%a2-5-and/350657)]**,
-  and nothing of ours was ever compiled into an image with it.
-- **Freeze on 25.1.1,** the only version with loads on hardware. No container, and the factory
-  design it matches cannot take cores anyway.
-- **Follow Altera's releases.** Every release is a new hash, so every release would be a flag
-  day for every core.

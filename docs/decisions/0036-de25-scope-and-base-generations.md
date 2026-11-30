@@ -70,7 +70,7 @@ base design commit; HPS IO hash). The rules:
 3. A core build fails if its `core.rbf` does not carry the generation's hash. The template fixes
    what Altera documents as hash inputs ([`de25-quartus.md`](../de25-quartus.md) §6).
 4. Each published core carries a manifest: generation, hash, Quartus build, SHA-256. The loader
-   and U-Boot refuse a mismatch with a readable message.
+   and U-Boot refuse a mismatch with a readable message. Its format is §7.
 5. A generation is frozen for years. No Quartus update or patch is taken for convenience, and
    Altera's own later releases of the baseline are not followed.
 6. A forced change is a new generation. Preferred bridge: two phase-1 images in the flash
@@ -161,6 +161,60 @@ Also to read before D3 is accepted: whether the 26.3 release notes list `A5EB013
 4. **RSU** for later updates and for a second generation: ADR 0035 gate B5, D2.16.
 5. **Whether our base drops the Nios V/m**, and the second licence with it.
 6. **Redistribution terms** for a built `.jic`: ADR 0035 gate B7.
+
+## 7. The manifest, format 1 *(agreed with a host framework, 2026-11-30)*
+
+One schema for the boot core (`kind` `base`) and every loadable core (`kind` `core`). A core's
+manifest is `<name>.core.json` beside `<name>.core.rbf`; the boot core's is
+`/etc/de25/boot-core.json` on the image.
+
+```json
+{"format": 1, "kind": "core", "name": "Template",
+ "rbf": "Template.core.rbf", "sha256": "<64 hex, lower case>",
+ "generation": {"quartus": "26.3.0 b114", "base": "8d88fc5",
+                "hps_io_hash": "DF9589F2…4B1F", "hash_offset": "0x6A374"},
+ "shell": {"magic": "0x41355348", "…": "the framework's keys"},
+ "blocks": [{"name": "fb", "magic": "0xDE25FB5A", "version": 3, "lw_offset": "0x12000", "words": 16}],
+ "ddr": [{"name": "scaler", "base": "0x9E000000", "size": "0x01800000", "access": "rw"}]}
+```
+
+| Key | `base` | `core` | Meaning |
+|---|---|---|---|
+| `format`, `kind` | required | required | `1`; `"base"` or `"core"`. Any other value: nothing in the file is entered |
+| `generation.hps_io_hash`, `generation.hash_offset` | required | required | what a generation is matched by; `quartus` and `base` are informational, and other `generation` keys are optional |
+| `sha256` | required | required | of the `.rbf`, lower case |
+| `name`, `rbf` | optional | required | the core's name; the file name the loader is given |
+| `shell` | `null` | object or `null` | **its keys belong to the framework that defines the shell**; this image reads none of them |
+| `blocks` | required, may be empty | required, may be empty | register blocks by name, each with `magic`, `version`, `lw_offset`, `words` (32-bit words). This image defines `fb` (§5 item 1) |
+| `ddr` | optional | optional | the CPU-physical regions the core's masters read (`"r"`) or write (`"rw"`); absent means no memory master. A declaration, not a grant |
+
+**Conventions.** Every address, offset and magic is a `"0x…"` hex string; every count, version and
+frequency is a JSON number; hashes compare case-insensitively.
+
+**Reader rules.**
+
+- An unknown `format` is refused whole: the core may load, and nothing in it is entered. Unknown
+  keys and unknown `blocks` or `ddr` names are ignored; a field a reader must not ignore needs a
+  new `format`.
+- A `blocks` entry is trusted only after its `magic` and `version` have been read from the fabric
+  at `lw_offset`. Read nothing over a fabric that may be empty (§ the rule below).
+- `ddr` is checked by the host before a load, not by the kernel loader: every `rw` region must
+  lie inside memory the image reserves from Linux ([`dts-mister-fpga-interface.md`](../dts-mister-fpga-interface.md)
+  §7). The loader stays a byte mover; it parses no JSON.
+
+**Which manifest applies.** After any load through `de25-fpga-load`, the manifest beside the core
+that was loaded. Before any, the boot core's, but only if all three hold:
+
+1. the loader's `generation` count is 0 (the module cannot be unloaded, so its nonce and count span
+   the whole boot);
+2. U-Boot reloaded the boot core on this boot, warm or cold (task D2.9; a warm reboot otherwise
+   keeps whatever was in the fabric);
+3. **that load succeeded**, which U-Boot tells Linux with a command-line token,
+   `de25.boot_core=<sha256>`, appended only after `fpga load` returns success. The host checks the
+   token against the manifest's `sha256`. No token, or a different one: the fabric may be empty,
+   so nothing is read from it.
+
+Item 3 is not built yet; until it is, the boot-core manifest is not used.
 
 ## 6. Alternatives rejected
 

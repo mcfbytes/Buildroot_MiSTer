@@ -140,13 +140,9 @@ static int __init de25_fpga_load_init(void)
 	de25_fpga_load_nonce = get_random_u64();
 	return misc_register(&de25_fpga_load_misc);
 }
-module_init(de25_fpga_load_init);
 
-static void __exit de25_fpga_load_exit(void)
-{
-	misc_deregister(&de25_fpga_load_misc);
-}
-module_exit(de25_fpga_load_exit);
+/* No module_exit: it cannot be unloaded, so one nonce and one count span the whole boot. */
+module_init(de25_fpga_load_init);
 
 MODULE_DESCRIPTION("DE25-Nano full-bitstream load trigger");
 MODULE_LICENSE("GPL");

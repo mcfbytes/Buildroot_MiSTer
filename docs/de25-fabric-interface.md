@@ -61,6 +61,8 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
   fabric is touched (a rejected name or a busy manager leaves it alone). A host that records
   it with its own state, for example in a crash-recovery marker, can tell later whether anyone
   has loaded a core since: a different value means the fabric may hold someone else's core.
+- **The module cannot be unloaded** (it has no exit handler), so the nonce and both counts span
+  the whole boot. Which core manifest applies is [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §7.
 - **`completed`** (read-only) has the same form and moves when `fpga_mgr_load()` returns,
   success or failure. While `generation` and `completed` differ a load is in flight; once they
   are equal, `fpga_manager/fpga0/state` is final for the last load.

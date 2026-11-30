@@ -21,9 +21,11 @@ static const char * const de25_fpga_mgr_compat[] = {
 	"intel,agilex-soc-fpga-mgr",
 };
 
-/* Changes before every load that reaches the fabric; the nonce tells module loads apart. */
+/* generation moves before a load reaches the fabric, completed after it returns. */
+/* The nonce tells module loads apart. Equal counts: no load in flight, state is final. */
 static u64 de25_fpga_load_nonce;
 static atomic64_t de25_fpga_load_count = ATOMIC64_INIT(0);
+static atomic64_t de25_fpga_load_done = ATOMIC64_INIT(0);
 
 static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 			  const char *buf, size_t count)
@@ -81,6 +83,7 @@ static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 	atomic64_inc(&de25_fpga_load_count);
 	start = ktime_get();
 	ret = fpga_mgr_load(mgr, info);
+	atomic64_inc(&de25_fpga_load_done);
 	fpga_mgr_unlock(mgr);
 	if (ret)
 		dev_err(dev, "%s: load failed (%d)\n", name, ret);
@@ -105,9 +108,17 @@ static ssize_t generation_show(struct device *dev, struct device_attribute *attr
 }
 static DEVICE_ATTR_RO(generation);
 
+static ssize_t completed_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%016llx-%llu\n", de25_fpga_load_nonce,
+			  (unsigned long long)atomic64_read(&de25_fpga_load_done));
+}
+static DEVICE_ATTR_RO(completed);
+
 static struct attribute *de25_fpga_load_attrs[] = {
 	&dev_attr_load.attr,
 	&dev_attr_generation.attr,
+	&dev_attr_completed.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(de25_fpga_load);

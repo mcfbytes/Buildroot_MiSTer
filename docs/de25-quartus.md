@@ -143,7 +143,7 @@ It is a **candidate** until hash test 2 passes:
 | Test | What | Result |
 |---|---|---|
 | 1 | the unmodified baseline, compiled in our container, reproduces Altera's published hashes | **pass [V 2026-11-28]**: HPS IO hash `DF9589F2…` and IO hash `9E82C9A17CF700A994EBE01D191137F59C3CDDB4CA0B7615D929EC4FBFD1DD7D`, both identical to Altera's `ghrd.core.rbf`. Timing met (worst setup slack 3.113 ns, TNS 0) |
-| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **not run** |
+| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. Still owed: the baseline plus `de25_hdmi`, and a load over Altera's `ghrd.hps.jic` on a board |
 
 Test 1's steps, for anyone reproducing it:
 

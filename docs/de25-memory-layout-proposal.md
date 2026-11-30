@@ -361,6 +361,14 @@ RAM is wanted, C2 returns more of it with no shared-ownership hazard.
 
 ## 4. Recommendation
 
+> **New constraint, 2026-11-30.** A host framework's cores, built on generation 1
+> ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)), compile the scaler base
+> `0x9E00_0000` in as a constant and use 24 MiB of today's 32 MiB `mister-scaler` tile. Layout
+> A moves that tile to `0xA000_0000`, which would mean rebuilding every such core. Since the
+> owner chose one scan-out contract with no scaler-base word (ADR 0036 §5 item 1), the base
+> cannot be set at run time either. The image keeps today's layout unless the owner decides
+> otherwise; any move is announced before it lands.
+
 **Adopt layout A as the common layout, keep the port's scaler-base register, and agree the
 contract in §5 so that C2 stays open.**
 

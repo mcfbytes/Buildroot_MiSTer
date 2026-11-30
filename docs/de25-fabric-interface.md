@@ -61,6 +61,15 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
   fabric is touched (a rejected name or a busy manager leaves it alone). A host that records
   it with its own state, for example in a crash-recovery marker, can tell later whether anyone
   has loaded a core since: a different value means the fabric may hold someone else's core.
+- **`completed`** (read-only) has the same form and moves when `fpga_mgr_load()` returns,
+  success or failure. While `generation` and `completed` differ a load is in flight; once they
+  are equal, `fpga_manager/fpga0/state` is final for the last load.
+- **After a load, BL31 re-enables the bridges with handshakes the fabric answers**
+  (`fpgahsack`, the F2SDRAM flush ack). Each waits up to 300 ms, prints `… Timeout` on failure
+  and carries on; nothing fails the load. A core that cannot answer them, for example because
+  the logic that acks is clocked by a clock not yet running, costs a second or so of timeouts
+  and leaves that bridge in an untested state. Answer the handshakes combinationally, or from a
+  clock that runs from user-mode entry, as Altera's baseline does with its loop-back.
 - **dmesg** gets one line per load: `<name>: loaded in N ms`, or `load failed (err)`.
 - **Time:** about 2.1 s for a 1.58 MB core, start to "operating", through the same kernel path
   **[V: the bench's equivalent module]**.

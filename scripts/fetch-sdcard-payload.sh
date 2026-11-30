@@ -124,7 +124,7 @@ readonly SDCARD_CORES
 # payload.sh` is the bump record; deliberately NOT restated as an "as of
 # <date>" comment here, which Renovate cannot update and which would
 # therefore start lying on the first automatic bump.
-readonly PINNED_UPDATE_ALL_COMMIT="63393cfc2c7634826cbe215118027c7ad945c74e"
+readonly PINNED_UPDATE_ALL_COMMIT="b3be1812a827f94afa2b70018730f58da8eb3324"
 readonly PINNED_UPDATE_ALL_URL="https://raw.githubusercontent.com/theypsilon/Update_All_MiSTer/${PINNED_UPDATE_ALL_COMMIT}/update_all.sh"
 readonly PINNED_UPDATE_ALL_SHA256="15db3c6050b5ee1960391344afe248ee49f25bdaae311051baeb7e77ab8c68f4"
 readonly PINNED_UPDATE_ALL_SIZE="8628"
@@ -158,7 +158,7 @@ readonly PINNED_WIFI_SH_SIZE="96637"
 # Any "as of <date>" note is deliberately absent -- Renovate cannot update a
 # comment, so it would start lying on the first automatic bump. `git log --
 # scripts/fetch-sdcard-payload.sh` is the bump record.
-readonly PINNED_CORES_COMMIT="c638015a7d119e46dee678fe2f743d8b53ab8b56"
+readonly PINNED_CORES_COMMIT="86c8fb3919974fc5329302b91bfe4119652a6281"
 readonly CORES_API_URL="https://api.github.com/repos/MiSTer-devel/Distribution_MiSTer/contents/_Console?ref=${PINNED_CORES_COMMIT}"
 
 # --- small helpers ---------------------------------------------------------

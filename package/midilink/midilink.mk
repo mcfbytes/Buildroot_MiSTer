@@ -24,7 +24,7 @@
 # mt32d build scaffolding is not a draw. Neither repo publishes release
 # tags -- pin is an exact commit, same as package/xone's precedent for an
 # untagged upstream.
-MIDILINK_VERSION = d6b337383d10dc5048b22eb5d27baf61826f6bb1
+MIDILINK_VERSION = c6104beed52d00a16c975d602ad2cd084316b3bc
 # HEAD of MiSTer-devel/MidiLink_MiSTer's master branch at pin time
 # (`gh api repos/MiSTer-devel/MidiLink_MiSTer/commits/master`), dated
 # 2026-06-08, "Disable DELAYSYSEX for X68000 (#18)".

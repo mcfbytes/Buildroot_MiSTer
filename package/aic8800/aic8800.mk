@@ -6,7 +6,7 @@
 
 # AICSemi AIC8800 Wi-Fi 6 + BT USB driver and firmware, from the tree stock
 # vendored (MiSTer-v6.18 c129b0fac3). Provenance + licence: docs/wifi-parity.md §10.1.
-AIC8800_VERSION = 017c3560cbf3943febc81ca70380ae45ddef469c
+AIC8800_VERSION = 1a2ce4e38e678a0c0d7f6071be415ab74f488240
 AIC8800_SITE = $(call github,shenmintao,aic8800d80,$(AIC8800_VERSION))
 # Upstream publishes no licence file; the only grant is MODULE_LICENSE("GPL").
 AIC8800_LICENSE = GPL-2.0 (driver, per MODULE_LICENSE; no licence file published), PROPRIETARY (AICSemi firmware blobs, redistributed)
@@ -19,8 +19,8 @@ AIC8800_MODULE_MAKE_OPTS = \
 	CONFIG_AIC8800_WLAN_SUPPORT=m \
 	CONFIG_AIC_ZLP_QUIRK=n
 
-# The driver filp_open()s /lib/firmware/<variant>/ itself (no request_firmware()),
-# so a moved base path would leave every installed blob unreachable.
+# The driver filp_open()s /lib/firmware/<variant>/ first (request_firmware() only as a
+# fallback since 1a2ce4e), so a moved base path would bypass every installed blob.
 define AIC8800_CHECK_FW_PATH
 	grep -Fq 'aic_default_fw_path = "/lib/firmware";' \
 		$(@D)/drivers/aic8800/aic_load_fw/aicbluetooth.c || \

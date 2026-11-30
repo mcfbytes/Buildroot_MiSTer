@@ -2705,7 +2705,8 @@ describes the earlier bare image.
 > `_FIRMWARE` (plus the non-selectable `ZLIB_NG`/`TAR` lines), at the DE10's 512 MiB rootfs.
 > Two out-of-tree drivers needed 7.4 build fixes, both version-guarded so the DE10's 6.18 and
 > 7.3 builds compile exactly as before: `package/rtl8852cu-morrownr/0002` (`ndo_do_ioctl` gone)
-> and `package/xone/0001` (`snd_card_free_on_error()` gone). Still not carried: `zaparoo-scanout`
+> and `package/xone/0001` (`snd_card_free_on_error()` gone; dropped 2026-11-30 when upstream
+> `5c25ad89` took the same fix). Still not carried: `zaparoo-scanout`
 > (a DE10 kmod), the RT variant, the stage-1 initramfs. The paragraphs below are the history.
 >
 > **2026-11-24:** one package the DE10 does not carry in its rootfs: `BR2_PACKAGE_ITSALIVE`, the

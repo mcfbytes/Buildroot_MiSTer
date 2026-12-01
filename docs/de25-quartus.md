@@ -188,6 +188,20 @@ and Altera's `ghrd.core.rbf`; the phase-1 `ghrd.hps.rbf` keeps its HPS IO hash a
 compare before loading it. The offset belongs to the generation, like the hash: record both in
 the generation manifest, and do not assume it holds for another Quartus build.
 
+**Find it by parsing, and check it with the search.** The file's own layout gives the offset.
+The u32 at `0x408` points to the IO section, which starts with magic `0x97566593`, and the hash is
+at +`0x374`. A public DE25 Debian project (`jclark/de25-nano-debian`, MIT) documents this layout.
+On our baseline `core.rbf` the pointer is `0x6A000`, the magic matches, and +`0x374` holds
+`DF9589F2…4B1F`, the same 32 bytes the byte search finds **[V 2026-12-01]**. That check read the
+magic only, not the section's type field. A checker should take the parsed offset and refuse the
+file if it disagrees with the generation's recorded `hash_offset`. That rules out a false match
+from a byte search.
+
+**Quartus Pro trap: warning 16754.** A variable initialised inside an `always` block is
+re-applied on every clock, not ignored. One host framework's compile lost its HDMI audio to it.
+None of our baseline's reports list it **[V 2026-12-01]**. Check `syn.rpt` for 16754 on every
+base compile.
+
 ## 7. When the version must change
 
 Plan on a new Quartus version meaning a new generation: new phase-1, every core rebuilt.

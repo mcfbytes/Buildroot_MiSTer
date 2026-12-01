@@ -89,6 +89,14 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
   flash write may not be the one in the flash (ADR 0035 B8). Whether a refused load leaves the
   SDM healthy decides how strong the check must be: load a mismatched core several times, then a
   matching one (bench order, step 6).
+  *2026-12-01:*
+  - The check in item (2) finds the hash offset by parsing the file (pointer at `0x408`), then
+    compares it with the manifest's `hash_offset` ([`de25-quartus.md`](de25-quartus.md) §6).
+  - Relocated U-Boot runs from inside `mister-core@b0000000`. The boot core must not write to its
+    window before Linux starts. Alternatively, move U-Boot below it
+    ([`de25-uboot.md`](de25-uboot.md) §6.3).
+  - First board: record the address in U-Boot's `Loading Device Tree to` line. It must be below
+    `0x9DF0_0000` (§11 there).
 - **D2.10.** Gates added or changed: **B2b** (hash across compiles; test 1 passed 2026-11-28,
   test 2 owed), **B3** (three accounts of the handover to reconcile), **B4** (write order and the
   exposed window), **B6** (our SPL before the first public `.jic`), **B8** (the reset after the

@@ -600,6 +600,25 @@ The runtime kernel addresses are above all of it: `kernel_addr_r=0x82000000`,
 `fdt_addr_r=0x86000000`, `scriptaddr=0x81000000` **[V, read from the built default environment]** —
 by the time U-Boot proper loads a kernel there, the FIT staging copy is dead.
 
+**Where `booti` moves the kernel's DTB [source-read 2026-12-01; board check owed, §11].**
+`boot_relocate_fdt()` copies the DTB from `fdt_addr_r` to an allocation taken from the top
+down. The factory 2025.01 U-Boot, booting the reference DE25 tree, put it at `0xBEAD_4000`, which
+would be inside our `mister-core@b0000000` reservation, where a core's DMA would overwrite it.
+Another DE25 MiSTer port hit the same thing and fixed it with `fdt_high`. Ours needs no
+`fdt_high`. In v2026.07 the booti path (`boot/bootm.c:1043`) first calls
+`boot_fdt_add_mem_rsv_regions()` on the kernel DTB. That call makes every no-map
+`/reserved-memory` node an `LMB_NOMAP` reservation (`boot/image-fdt.c:119-137`). Our kernel DTB
+marks no-map everything from `0x9DF0_0000` to the end of DRAM. So the DTB should land just below
+`0x9DF0_0000`, inside the kernel's `mem=479M`. If a board shows otherwise, set `fdt_high` (and
+`initrd_high`, if an initrd is ever added) below `0x9DF0_0000` in the default environment.
+
+**U-Boot proper itself sits inside the FPGA's reservation.** After relocation, U-Boot runs from
+the top of DRAM, which is inside `mister-core@b0000000`. That is harmless while nothing
+configures the fabric before Linux. Once U-Boot loads the boot core (D2.9), a core that writes to
+its window while U-Boot is still running would overwrite U-Boot. Hold the core in reset until
+Linux starts, or keep U-Boot out of that range (`CONFIG_SYS_MEM_TOP_HIDE` or a lower
+`ram_top`).
+
 ---
 
 ## 7. QSPI-write audit
@@ -885,6 +904,7 @@ Then, in order:
 | `MMC:  mmc0@10808000: 0` | the SD controller bound and is device 0 |
 | `Scanning mmc 0:1...` / `Found /extlinux/extlinux.conf` | §9's boot path |
 | `Retrieving file: /Image` … `Retrieving file: /socfpga_agilex5_de25nano.dtb` | the card layout matches |
+| `Loading Device Tree to 00000000XXXXXXXX` | the address must be below `0x9DF0_0000` (§6.3). An address of `0x9DF0_0000` or above means it is in the FPGA reservations: set `fdt_high` |
 | `Starting kernel ...` | hand-off to Linux 7.2.2 |
 
 **Do not** run `saveenv`, `sf`, `mtd` or `ubi` on the first session. The first three do not exist in

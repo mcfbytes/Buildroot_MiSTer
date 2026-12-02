@@ -180,6 +180,14 @@ the hash covers the HPS memory bank (3A with one HPS memory interface) and any I
 moves with pin locations, unconstrained pins, register packing, and the clock-spine value on
 PLL tie-off logic in that bank.
 
+**The bridge topology is part of the hash [V: #318, 2026-12-02].** On Terasic's GHRD (Quartus
+25.1.1 Build 125 Patch 1.31, HPS-first), exporting the LW bridge through an AXI bridge in
+Platform Designer, with no pin, memory or clock change, moved the HPS IO hash
+(`EA2C2695…` → `23B85775…`). The IO hash stayed the same. So a base generation must already
+expose every bridge and interrupt a core may use (LW, H2F, F2SDRAM, FPGA-to-HPS, the `f2h_irq`
+lines); exposing one later is a new generation (ADR 0036). Which of these Altera's 26.3
+baseline exposes, as built into generation 1's cores, is **[U]**.
+
 ## 6. What a core build must do
 
 The core template ([`de25-nano-tasks.md`](de25-nano-tasks.md) D2.14) is to carry these rules:

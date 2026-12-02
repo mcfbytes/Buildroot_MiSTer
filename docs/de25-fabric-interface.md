@@ -92,8 +92,9 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
   module]**.
 - **Root only.** Source: `package/de25-fpga-load/src/de25-fpga-load.c`.
 - **A load the SDM refuses can hang the stratix10 service layer for good** instead of returning
-  an error: a core refused for an SDM firmware mismatch (`0xf0010056`) did **[V]**. Whether a
-  hash-mismatch refusal does the same is **[U]**. Hence the pairing check before every load.
+  an error. Both kinds did on #318's bench **[V]**: an SDM firmware mismatch (`0xf0010056`), and
+  an HPS IO hash mismatch (`timeout waiting for svc layer buffers`, 2026-12-02). Hence the
+  pairing check before every load.
 - **Open:** the name must be a bare file in the firmware path, and cores will live in folders
   on the exFAT volume, so a host copies the core into `/run/fpga` first. The interface a host
   needs (the bitstream as written data, or a path) is to be decided before a host is written

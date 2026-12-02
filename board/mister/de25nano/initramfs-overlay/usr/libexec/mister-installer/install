@@ -53,6 +53,7 @@ stop_after() {
 	[ -e /.installer-test-hook ] && [ "$stop_after_stage" = "$1" ] || return 0
 	sync
 	log "TEST-STOP after \"$1\" -- simulating a power cut here"
+	[ -x /usr/libexec/mister/boot-core ] && /usr/libexec/mister/boot-core quiesce
 	reboot -f
 	rescue "reboot returned after the test stop at $1"
 }
@@ -132,6 +133,7 @@ commit_and_reboot() {
 	fi
 	sync
 	log "rebooting into MiSTer"
+	[ -x /usr/libexec/mister/boot-core ] && /usr/libexec/mister/boot-core quiesce
 	reboot -f
 	rescue "reboot returned unexpectedly"
 }

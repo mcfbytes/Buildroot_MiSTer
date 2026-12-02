@@ -88,7 +88,10 @@ CONSOLE_ARG=ttyS0,115200
 # (docs/dts-mister-fpga-interface.md §7).
 MEM_ARG=479M
 UIO_ARG=uio_pdrv_genirq.of_id=generic-uio
-BOOTARGS="root=$ROOT_DEV loop=linux/linux.img ro rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG"
+# ${de25_boot} is left for U-Boot to expand: de25-boot/core.scr sets it (docs/de25-uboot.md §15).
+# shellcheck disable=SC2016
+BOOT_CORE_ARG='${de25_boot}'
+BOOTARGS="root=$ROOT_DEV loop=linux/linux.img ro rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG $BOOT_CORE_ARG"
 # The ext4 card: p2 is the root itself, read-write, so it can be edited and grown.
 BOOTARGS_EXT4="root=$ROOT_DEV rw rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG"
 
@@ -268,8 +271,8 @@ mkdir -p "$payload/linux" "$binaries_dir/$SETUP_DIR"
 gzip -n -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.gz.tmp"
 mv "$payload/linux/linux.img.gz.tmp" "$payload/linux/linux.img.gz"
 note "staged $PAYLOAD_DIR/linux/linux.img.gz ($(wc -c <"$payload/linux/linux.img.gz" | tr -d ' ') bytes)"
-# Main and the Menu core land in /media/fat's root (package/de25-main, package/de25-menu-core).
-for f in de25-main/MiSTer de25-menu/menu.rbf; do
+# Main, the Menu core and its manifest (Main reads <core>.json) land in /media/fat's root.
+for f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
 	[ -f "$binaries_dir/$f" ] || continue
 	cp -p "$binaries_dir/$f" "$payload/${f#*/}"
 	note "staged $PAYLOAD_DIR/${f#*/}"
@@ -323,6 +326,31 @@ if grep -qx 'BR2_PACKAGE_DE25_QSPI_IMAGE=y' "${BR2_CONFIG:-/dev/null}"; then
 else
 	note "BR2_PACKAGE_DE25_QSPI_IMAGE is off: the card carries flash.scr but no QSPI update request"
 fi
+
+# =============================================================================
+# 2d. Stage the boot-time Menu load and its pictures (de25-boot/ on p1; docs/de25-uboot.md §15)
+# =============================================================================
+boot="$binaries_dir/de25-boot"
+rm -rf "${boot:?}"
+mkdir -p "$boot"
+# Only flash.scr may change the flash: every sdmflash in this script must be a literal read.
+! grep -v '^[[:space:]]*#' "$board_dir/de25-boot-core.cmd" | grep 'sdmflash' |
+	grep -q -v -E '^[[:space:]]*sdmflash read 0x[0-9a-f]+ \$\{bc_tmp\} 0x[0-9a-f]+ ' ||
+	die "de25-boot-core.cmd may only read the flash, with a literal sdmflash read"
+"$mkimage_bin" -A arm64 -T script -C none -n "DE25 boot core" \
+	-d "$board_dir/de25-boot-core.cmd" "$boot/core.scr" >/dev/null ||
+	die "mkimage failed on de25-boot-core.cmd"
+png2raw="$BR2_EXTERNAL_MISTER_PATH/board/mister/de10nano/installer-splash/png2raw.py"
+python3 "$png2raw" "$board_dir/boot-splash/boot-1920x1080.png" "$boot/boot.raw.gz" ||
+	die "png2raw failed on the boot screen"
+python3 "$png2raw" "$BR2_EXTERNAL_MISTER_PATH/board/mister/de10nano/installer-splash/splash-1920x1080.png" \
+	"$boot/install.raw.gz" || die "png2raw failed on the install screen"
+for _f in boot install; do
+	[ "$(gzip -dc "$boot/$_f.raw.gz" | wc -c)" -eq 8294400 ] || die "$_f.raw.gz is not one 1920x1080 frame"
+done
+# U-Boot compares this with LBA 1024 to pick the install picture; the flag itself is genimage's.
+cp "$binaries_dir/mister-install-flag.bin" "$boot/install-flag.bin"
+note "staged de25-boot/ (core.scr, boot.raw.gz, install.raw.gz, install-flag.bin)"
 
 # =============================================================================
 # 3. Assemble

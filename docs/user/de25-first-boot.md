@@ -69,8 +69,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
    | Flash written and checked | **steady on**, nothing else happening | dark | until you unplug |
    | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
    | Failed after the flash was erased | fast blink, forever | dark | — |
-   | Installing Linux onto the card | TBD | TBD | TBD |
-   | Done | TBD | the MiSTer menu | — |
+   | Installing Linux onto the card | TBD | the "DO NOT POWER OFF" picture, as on a DE10-Nano | TBD |
+   | Every later start | TBD | a MiSTer Kun "starting up" picture, then dark until Main shows the menu | — |
 
    A dark screen during all of the flash step is normal: it happens before Linux starts, and
    nothing drives HDMI yet. Once Linux runs, the LED blinks for its own reasons; that is not the

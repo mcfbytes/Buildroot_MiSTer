@@ -45,6 +45,7 @@ SPLASH_DIR="/usr/share/mister-fsck"   # splash-<WxH>.raw.gz, gzipped raw BGRX888
 SPLASH_TIMEOUT=15                     # seconds per itsalive call
 INSTALL_FLAG="/usr/lib/mister/install-flag"             # read-only probe, every board
 INSTALLER="/usr/libexec/mister-installer/install"       # DE10 only; ADR 0033
+BOOT_CORE="/usr/libexec/mister/boot-core"               # DE25 only; docs/de25-uboot.md §15
 
 cmdline=""
 root_arg=""
@@ -155,6 +156,7 @@ install_probe="absent"
 [ -x "$INSTALL_FLAG" ] && install_probe="$("$INSTALL_FLAG" probe "$rootdev" 2>/dev/null)"
 install_state="${install_probe%% *}"   # "STATE DISK", or a bare "absent"
 install_disk="${install_probe#* }"
+[ -x "$BOOT_CORE" ] && "$BOOT_CORE" "$rootdev" "$install_state"
 case "$install_state" in
 armed)
 	log "first-boot installer flag found on $install_disk"

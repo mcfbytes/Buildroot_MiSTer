@@ -67,6 +67,14 @@ for a in hexdump dd cmp; do
 		fail "install-flag needs '$a' but it is not in the tree -- board/mister/common/initramfs-busybox.config"
 done
 
+# The DE25's boot-core hook (docs/de25-uboot.md §15): everything it runs.
+if [ -f "$root/usr/libexec/mister/boot-core" ]; then
+	for a in devmem mount umount rm mkdir cat; do
+		[ -e "$root/bin/$a" ] || [ -e "$root/sbin/$a" ] || [ -e "$root/usr/bin/$a" ] ||
+			[ -e "$root/usr/sbin/$a" ] || fail "boot-core needs '$a' but it is not in the tree"
+	done
+fi
+
 # The first-boot installer (BR2_PACKAGE_MISTER_INITRAMFS_INSTALLER): everything it runs.
 inst="$root/usr/libexec/mister-installer"
 if [ "$installer" = installer ]; then

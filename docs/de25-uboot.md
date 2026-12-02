@@ -1141,3 +1141,61 @@ U-Boot SPL, which is GPL-2.0, so a release that ships it names its source: Alter
   flash, step 3 fails before any erase and the board boots on, which is safe. But a later
   generation would then need another route (D2.16).
 
+
+## 15. The Menu core and a picture, on every boot (2026-12-01)
+
+The owner's choice, for parity with the DE10-Nano: U-Boot loads `menu.rbf` on every boot and
+puts a picture on HDMI before Linux starts. `CONFIG_PREBOOT` runs `de25-boot/core.scr` (from
+`board/mister/de25nano/de25-boot-core.cmd`) after the QSPI update's `flash.scr`. A failure at any
+step leaves the board dark and boots on. **Not run on hardware yet**; the other DE25 port reported
+that `fpga load` in U-Boot wedged its SDM (`de25-boot-chain.md` §7, F1), so this is the first thing
+the owner's board run tests.
+
+Steps, in order:
+
+1. **One-way off switch.** Before its first load the script writes `de25-boot/core-trying` on p1.
+   Stage 1 (`/usr/libexec/mister/boot-core`) replaces it with `core-ok` once Linux runs. If
+   `core-trying` is still there at the next boot, the last load never reached Linux and the script
+   stops loading. Deleting `core-trying` re-enables it. Once `core-ok` exists, U-Boot writes nothing.
+   A load that returned (refused, or stopped by a later check) removes `core-trying` at once: it
+   did not hang. The switch guards only the first load; after that, see the next point.
+2. **The core.** `menu.rbf` from the data partition's root (`/media/fat/menu.rbf`, as on the DE10),
+   or, on the install boot only, `mister-payload/menu.rbf` on p1. So deleting `/media/fat/menu.rbf`
+   (from any PC) turns the whole step off. Between 64 KiB and 16 MiB, or it is not loaded.
+3. **Pairing.** The core's HPS IO hash (pointer at 0x408, hash at +0x374) must equal the one in
+   the flash at 0x200348, which `sdmflash read` fetches (read only). A mismatch would make the SDM
+   refuse the core (the factory 25.1.1 firmware refuses 26.3 cores), so the script skips the load.
+4. **The picture**, decompressed to 0xA100_0000 (inside `mister-fb`'s reservation, past `/dev/fb0`'s
+   8 MiB, so fbcon and `MiSTer_fb` never touch it). The install warning (the DE10's, at 1080p)
+   when LBA 1024 holds the installer flag, the MiSTer Kun boot screen otherwise.
+5. **`fpga load`**, then `bridge enable`, then 1 s of settle. U-Boot's `fpga load` asks BL31 for a
+   *partial* configuration (flag bit 0), and BL31 re-enables the bridges only after a full one, so
+   without `bridge enable` the first shell read would meet closed bridges (an SError). Found by the
+   review of this change, from the sources; Linux's loader requests a full configuration.
+6. **The shell**, as its documentation orders: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`,
+   SHELL_CAPS `0x1F`; TICKS over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL 1 and wait for
+   SHELL_STAT bit 2.
+7. **RUN 1 and the scan-out** (MAGIC `0xDE25FB5A`): 1920×1080, stride 7680, base 0xA100_0000, CTRL 1.
+   The fabric drives 1080p60 and sets up the ADV7513 itself. U-Boot leaves GPO alone, so the core
+   stays in reset: its DDR sweep (0xA400_0000 up) never runs under U-Boot.
+8. **`de25_boot`** becomes `de25.boot_core=loaded`; `extlinux.conf`'s `append` carries
+   `${de25_boot}`, which U-Boot expands.
+
+**Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`. It marks `core-ok`;
+then, unless the installer flag is armed, it stores DDR_CTRL 0 and waits for SHELL_STAT bit 1
+(ddr_idle), so Main v0.6.9 never loads over a running master. That ends the picture a few seconds
+into Linux. The install boot keeps it (no Main runs there); the installer runs `boot-core quiesce`
+before its reboot, and `/etc/init.d/S13fabric-quiesce` does the same at every shutdown, because a
+warm reset that cuts a burst off mid-flight may hang the HPS (`de25-fabric-interface.md`). A Main that adopts the U-Boot-loaded core (the
+next pin) makes the handover unnecessary; drop it then.
+
+**Writing these scripts.** U-Boot's (old) hush has two traps, both found by running this one in
+a sandbox U-Boot with the board's registers and flash mocked in RAM: `<` and `>` are taken as
+redirections, so an `itest a > b` line is skipped without a word (use `-gt`, `-lt`); and in a bare
+`a && b || c`, `c` never runs when `a` fails (`if a && b; then` is fine). Every branch of
+`core.scr`, including the off switch, the pairing check, a bad clock and a refused load, was run
+that way on 2026-12-01.
+
+**Owed on the owner's board:** `fpga load` from U-Boot (F1); SHELL reads after it (the bridges must
+be up); the TICKS window; the picture; boot time added (the flash read and the 1 s settle); a warm
+`reboot` reloading cleanly ("Timeout hdskack" from BL31 is expected there, `de25-fabric-interface.md`).

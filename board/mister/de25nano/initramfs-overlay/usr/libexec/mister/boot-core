@@ -1,0 +1,40 @@
+#!/bin/sh
+# Stage 1 (DE25): note that U-Boot's Menu load reached Linux, then stop the fabric's DDR master
+# before Main can load over it (docs/de25-uboot.md §15). Args: data partition, install state;
+# or "quiesce", which only stops the master (the installer runs it before its reboot).
+case " $(cat /proc/cmdline) " in *" de25.boot_core=loaded "*) ;; *) exit 0 ;; esac
+log() { printf '[boot-core] %s\n' "$*"; }
+
+# RUN 0, then SHELL_STAT bit 1 (ddr_idle): no AXI transaction outstanding and none can start.
+quiesce() {
+	devmem 0x20010010 32 0
+	i=0
+	while [ "$i" -lt 100 ]; do
+		[ $(( $(devmem 0x2001000c 32) & 2 )) -ne 0 ] && return 0
+		i=$((i + 1))
+	done
+	log "the fabric DDR master did not go idle"
+	return 1
+}
+
+if [ "${1:-}" = quiesce ]; then
+	quiesce
+	exit
+fi
+
+p1="${1%[0-9]}1"
+mnt=/mnt/boot-core
+mkdir -p "$mnt"
+if mount -t vfat -o rw,noatime "$p1" "$mnt"; then
+	if [ ! -e "$mnt/de25-boot/core-ok" ]; then
+		: > "$mnt/de25-boot/core-ok" && rm -f "$mnt/de25-boot/core-trying" &&
+			log "U-Boot's first Menu load reached Linux; recorded on $p1"
+	fi
+	umount "$mnt"
+else
+	log "cannot mount $p1; U-Boot will stop loading Menu at the next boot"
+fi
+
+# The installer keeps the picture: no Main runs there, and it quiesces before its reboot.
+[ "${2:-}" = armed ] && exit 0
+quiesce

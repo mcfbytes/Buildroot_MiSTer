@@ -16,6 +16,8 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KUN = os.path.join(HERE, "kun32.png")
+# The full mascot, drawn at output size in place of the sprite (upstream/README.md).
+KUN_SVG = os.path.join(HERE, "upstream", "mister_kun_fullcolor.svg")
 
 BG     = "#16162e"
 PINK   = "#e98db8"
@@ -38,8 +40,21 @@ def sz(p):
     return tuple(int(v) for v in o.split())
 
 
-def label(path, text, w, h, fill, gravity="center", interline=1):
-    run(["magick", "-background", "none", "-fill", fill, "-font", FONT_B,
+# Every label's arguments, by path, so compose() can draw it again at full size.
+TEXT = {}
+# The same for the mascot: compose() swaps the sprite's box for the vector artwork.
+SPRITES = {}
+
+
+def sprite(path, size):
+    SPRITES[path] = size
+    run(["magick", KUN, "-scale", f"{size}x{size}", f"PNG32:{path}"])
+    return path
+
+
+def label(path, text, w, h, fill, gravity="center", interline=1, font=FONT_B):
+    TEXT[path] = (text, w, h, fill, gravity, interline, font)
+    run(["magick", "-background", "none", "-fill", fill, "-font", font,
          "-interline-spacing", str(interline),
          "-size", f"{w}x{h}", "-gravity", gravity, f"label:{text}",
          "-trim", "+repage", f"PNG32:{path}"])
@@ -131,7 +146,7 @@ def build(scale, ch, out):
     cred = label(t("cred.png"), "MiSTer Kun by HeWhoisRed", 150, strip_h - 1, DIM, "east")
 
     cat = t("cat.png")
-    run(["magick", KUN, "-scale", f"{cat_s}x{cat_s}", f"PNG32:{cat}"])
+    sprite(cat, cat_s)
 
     parts = [(cat, cat_x, cat_y)]
     _, sgh = sz(slug)
@@ -149,17 +164,57 @@ def build(scale, ch, out):
     parts.append((warn, (W - ww) // 2, warn_y))
     parts.append((calm, (W - cw) // 2, calm_y))
 
-    cmd = ["magick", base]
-    for p, x, y in parts:
-        cmd += ["(", p, ")", "-geometry", f"+{x}+{y}", "-composite"]
-    cmd += ["-scale", f"{scale*100}%", "-alpha", "remove", "-alpha", "off",
-            "-depth", "8", f"PNG32:{out}"]
-    run(cmd)
+    compose(base, parts, scale, out)
     print(f"{os.path.basename(out)}: {W}x{ch} cells x{scale} | cat {cat_s} @y{cat_y} "
           f"| warn {ww}x{wh} @y{warn_y} | bar {bar_top}..{ch} | "
           f"safe y {safe_top}..{safe_bot}, lowest ink {calm_y + chh}")
 
 
+def compose(base, parts, scale, out):
+    """Lay the art out on the cell grid and scale it up blocky, then add the text.
+
+    Text is drawn again at the output size, centred where its cell-grid
+    version sat, so it is sharp instead of anti-aliased cells blown up; the
+    mascot's box gets the vector MiSTer Kun, rendered at that size.
+    """
+    art = [q for q in parts if q[0] not in TEXT and q[0] not in SPRITES]
+    words = [q for q in parts if q[0] in TEXT]
+    cmd = ["magick", base]
+    for p, x, y in art:
+        cmd += ["(", p, ")", "-geometry", f"+{x}+{y}", "-composite"]
+    cmd += ["-scale", f"{scale*100}%"]
+    for p, x, y in parts:
+        if p in SPRITES:
+            big = p[:-4] + "-big.png"
+            px = SPRITES[p] * scale
+            run(["magick", "-background", "none", "-density", "600", KUN_SVG,
+                 "-trim", "+repage", "-resize", f"{px}x{px}", f"PNG32:{big}"])
+            bw, bh = sz(big)
+            cmd += ["(", big, ")", "-geometry",
+                    f"+{x*scale + (px - bw)//2}+{y*scale + (px - bh)//2}", "-composite"]
+    for p, x, y in words:
+        text, w, h, fill, gravity, interline, font = TEXT[p]
+        big = p[:-4] + "-big.png"
+        run(["magick", "-background", "none", "-fill", fill, "-font", font,
+             "-interline-spacing", str(interline * scale),
+             "-size", f"{w*scale}x{h*scale}", "-gravity", gravity, f"label:{text}",
+             "-trim", "+repage", f"PNG32:{big}"])
+        lw, lh = sz(p)
+        bw, bh = sz(big)
+        if gravity == "west":
+            bx = x * scale
+        elif gravity == "east":
+            bx = (x + lw) * scale - bw
+        else:
+            bx = round((x + lw / 2) * scale - bw / 2)
+        by = round((y + lh / 2) * scale - bh / 2)
+        cmd += ["(", big, ")", "-geometry", f"+{bx}+{by}", "-composite"]
+    cmd += ["-alpha", "remove", "-alpha", "off", "-depth", "8", f"PNG32:{out}"]
+    run(cmd)
+
+
 if __name__ == "__main__":
     build(4, 180, os.path.join(HERE, "splash-1280x720.png"))
     build(2, 240, os.path.join(HERE, "splash-640x480.png"))
+    # The DE25-Nano: U-Boot shows it on the fabric's fixed 1080p output (docs/de25-uboot.md §15).
+    build(6, 180, os.path.join(HERE, "splash-1920x1080.png"))

@@ -125,7 +125,7 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 | Scaler scratch | `0x9E00_0000` | 32 MiB tile | `/dev/mister/scaler` | written by a fabric scaler; the HPS only reads it |
 | Framebuffer | `0xA000_0000` (image at `+0x1000`) | 32 MiB tile | `/dev/fb0` (`MiSTer_fb`) | §6 |
 | Fabric DDR aperture | `0xA000_0000` | 512 MiB | `/dev/mister/ddr-aperture` | core DDRAM; a core's DE10 address plus `0x8000_0000`. Main uses it for its three 8 MiB slots |
-| OCRAM | `0x0` | 508 KiB | `/dev/mister/ocram` | boot stages only; nothing at runtime |
+| OCRAM | `0x0` | 504 KiB | `/dev/mister/ocram` | boot stages; BL31's page at `0x7e000` and the handoff page are excluded |
 
 This is the host's view. The one full table (every reserved tile, UIO names, mapping rules) is
 [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §5 and §7; other documents link

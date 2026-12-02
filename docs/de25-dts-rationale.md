@@ -328,10 +328,12 @@ assumed from the LED and is **[U]**. The G-sensor behind HPS GPIO34's I2C enable
 described (part unidentified).
 
 **The on-chip RAM.** Agilex 5's OCRAM is 512 KiB at physical `0x0` (`socfpga_agilex5.dtsi`
-`ocram: sram@0`, `mmio-sram`). `/mister/ocram@0` exposes `0x00000..0x7efff` as `mister_ocram`,
-which is `/dev/mister/ocram` through the existing rule. Two `reg`-only children of `&ocram`,
-`mister-ocram@0` and `handoff-sram@7f000`, leave the kernel's sram pool empty. The page left out
-is the SPL handoff block (`SOC64_HANDOFF_BASE` = `0x7f000` on Agilex 5). The boot-stage usage
+`ocram: sram@0`, `mmio-sram`). `/mister/ocram@0` exposes `0x00000..0x7dfff` as `mister_ocram`,
+which is `/dev/mister/ocram` through the existing rule. Three `reg`-only children of `&ocram`,
+`mister-ocram@0`, `bl31-sram@7e000` and `handoff-sram@7f000`, leave the kernel's sram pool
+empty. The two pages left out are BL31's, which holds the secondary-CPU words
+`PLAT_CPUID_RELEASE` (`0x7eff0`) and `PLAT_SEC_ENTRY` (`0x7eff8`) that BL31 reads and writes
+at runtime, and the SPL handoff block (`SOC64_HANDOFF_BASE` = `0x7f000` on Agilex 5). The boot-stage usage
 and hazards are in `dts-mister-fpga-interface.md` §7.
 
 ### The video layout

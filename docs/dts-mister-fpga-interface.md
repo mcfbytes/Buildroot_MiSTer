@@ -381,18 +381,22 @@ equivalent, so a DE25 shell must provide them as fabric PIOs behind `lw-bridge`;
 rule's `mister_fpga_mgr` line simply never matches.
 
 **On-chip RAM (2026-11-24).** `ocram@0`, `mister_ocram`, `/dev/mister/ocram`, the same name as
-§2.4. It covers 508 KiB, `0x00000..0x7efff`, of Agilex 5's 512 KiB OCRAM at physical `0x0`,
-mapped as Device memory (strongly ordered). `&ocram` gains two `reg`-only children so the
-`mmio-sram` pool is empty, as §2.4 does on the DE10: `mister-ocram@0` over the same range, and
-`handoff-sram@7f000` over the top page.
+§2.4. It covers 504 KiB, `0x00000..0x7dfff`, of Agilex 5's 512 KiB OCRAM at physical `0x0`,
+mapped as Device memory (strongly ordered). `&ocram` gains three `reg`-only children so the
+`mmio-sram` pool is empty, as §2.4 does on the DE10: `mister-ocram@0` over the same range,
+`bl31-sram@7e000` over BL31's page, and `handoff-sram@7f000` over the top page.
 
 What uses the OCRAM, from source:
 - **The boot stages only.** The factory SPL runs from it (`CFG_SYS_INIT_RAM_ADDR 0x0`, size
   `0x80000`, `socfpga_soc64_common.h`) and leaves its handoff block at `0x7f000`
   (`handoff_soc64.h`). U-Boot proper reads that block before relocating. TF-A v2.15.0 would use
   `0x7d000` as BL2's MMC buffer, but this chain has no BL2.
-- **Not BL31.** It runs from DDR (`BL31_BASE 0x80000000`). It maps the OCRAM in its tables
-  (`bl31_plat_setup.c:198`) but nothing at runtime reads or writes it.
+- **BL31's two words.** BL31 runs from DDR (`BL31_BASE 0x80000000`), but TF-A v2.16.0 keeps
+  `PLAT_CPUID_RELEASE` at `0x7eff0` and `PLAT_SEC_ENTRY` at `0x7eff8`
+  (`plat/intel/soc/common/include/platform_def.h:127-128`). They are written at setup and by
+  PSCI (`agilex5/bl31_plat_setup.c:59`, `common/socfpga_psci.c:77,92,345`) and read when a
+  secondary CPU starts (`common/aarch64/plat_helpers.S`). `mister_ocram` therefore stops at
+  `0x7dfff`, so no UIO user can reach that page.
 - **No DE10-style warm-boot hazard.** Agilex 5 warm reset goes back through the SDM, which
   reloads the SPL, so no resident image has to survive.
 

@@ -251,11 +251,11 @@
 			      <0x0 0x9dfff000 0x0 0x00001000>;
 		};
 
-		/* HPS on-chip RAM below the SPL handoff page; Device memory, so aligned accesses only. */
+		/* HPS on-chip RAM below BL31's page; Device memory, so aligned accesses only. */
 		ocram@0 {
 			compatible = "generic-uio";
 			linux,uio-name = "mister_ocram";
-			reg = <0x0 0x00000000 0x0 0x0007f000>;
+			reg = <0x0 0x00000000 0x0 0x0007e000>;
 		};
 
 		/* f2h_irq[N] = GIC SPI 17+N [U until a board confirms]; N=0 is kept for a future fb vsync. */
@@ -655,10 +655,15 @@
 	};
 };
 
-/* OCRAM is mister_ocram's and the handoff page's: keep both out of the mmio-sram pool. */
+/* OCRAM is mister_ocram's, BL31's and the handoff page's: keep all out of the mmio-sram pool. */
 &ocram {
 	mister-ocram@0 {
-		reg = <0x0 0x7f000>;
+		reg = <0x0 0x7e000>;
+	};
+
+	/* BL31's PLAT_CPUID_RELEASE (0x7eff0) and PLAT_SEC_ENTRY (0x7eff8), used at runtime. */
+	bl31-sram@7e000 {
+		reg = <0x7e000 0x1000>;
 	};
 
 	handoff-sram@7f000 {

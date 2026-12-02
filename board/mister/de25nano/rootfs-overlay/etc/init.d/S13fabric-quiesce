@@ -1,0 +1,15 @@
+#!/bin/sh
+# At shutdown, stop the fabric's DDR master before the warm reset (docs/de25-uboot.md §15):
+# the reset clears RUN, but a burst cut off mid-flight may hang the HPS.
+
+case "$1" in stop) ;; *) exit 0 ;; esac
+# Only when U-Boot found our shell: on any other fabric this window may not exist.
+case " $(cat /proc/cmdline) " in *" de25.boot_core=loaded "*) ;; *) exit 0 ;; esac
+
+devmem 0x20010010 32 0
+i=0
+while [ "$i" -lt 100 ]; do
+	[ $(( $(devmem 0x2001000c 32) & 2 )) -ne 0 ] && exit 0
+	i=$((i + 1))
+done
+logger -t fabric-quiesce "the fabric DDR master did not go idle before shutdown" 2>/dev/null || true

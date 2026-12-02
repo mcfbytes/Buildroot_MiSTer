@@ -307,7 +307,9 @@ CONFIG_BOOTARGS="console=ttyS0,115200 root=/dev/mmcblk0p2 loop=linux/linux.img r
 # sdmflash sends the SDM's own QSPI mailbox commands through BL31 (patch 0003),
 # and only the preboot script de25-qspi/flash.scr calls it, only when a
 # crc-checked request is on p1, which it removes before touching the flash.
+# Then de25-boot/core.scr loads the Menu core and shows a picture (§15); it
+# only reads the flash, to check the core against the phase-1 there.
 CONFIG_CMD_SOCFPGA_SDMFLASH=y
 CONFIG_CMD_HASH=y
 CONFIG_USE_PREBOOT=y
-CONFIG_PREBOOT="if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi"
+CONFIG_PREBOOT="if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"

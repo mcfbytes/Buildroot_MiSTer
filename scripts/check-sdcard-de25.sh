@@ -484,6 +484,8 @@ else
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
 				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' \
 				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' \
+				-e 'de25-boot/' -e 'de25-boot/core.scr' -e 'de25-boot/boot.raw.gz' \
+				-e 'de25-boot/install.raw.gz' -e 'de25-boot/install-flag.bin' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 		else
@@ -493,7 +495,7 @@ else
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 		fi
 		if [ -z "$extras" ]; then
-			ok "p1 holds nothing beyond the expected files (no boot.scr, no uboot.env; de25-qspi/flash.scr runs only from preboot)"
+			ok "p1 holds nothing beyond the expected files (no boot.scr, no uboot.env; flash.scr and de25-boot/core.scr run only from preboot)"
 		else
 			bad "p1 holds entries outside the allow-list -- p1 is an allow-list, not a required-set:"
 			printf '%s\n' "$extras" | sed 's/^/    + /' >&2
@@ -694,6 +696,13 @@ else
 			*" mem=479M "*) ok "kernel args include mem=479M (Linux stays below the MiSTer windows at 0x9df00000)" ;;
 			*) bad "kernel args do not include mem=479M -- Linux would allocate the FPGA-shared LPDDR" ;;
 		esac
+		if [ "$layout" = exfat ]; then
+			# shellcheck disable=SC2016 # the literal \${de25_boot}, which U-Boot expands
+			case " $append " in
+				*' ${de25_boot} '*) ok "kernel args carry \${de25_boot} (U-Boot's Menu load reports to stage 1)" ;;
+				*) bad "kernel args lack \${de25_boot} -- stage 1 cannot tell whether U-Boot released a core" ;;
+			esac
+		fi
 		case " $append " in
 			*" uio_pdrv_genirq.of_id=generic-uio "*) ok "kernel args bind the generic-uio nodes (/dev/mister)" ;;
 			*) bad "kernel args lack uio_pdrv_genirq.of_id=generic-uio -- no /dev/mister node would bind" ;;

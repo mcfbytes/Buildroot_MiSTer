@@ -178,7 +178,8 @@ MISTER_DE25_QSPI_STRS = sf probe|sf erase|sf write|sf update|ubi part|ubi create
 # for DU5-prep.
 MISTER_DE25_QSPI_ENV_EXEMPT = linux_qspi_enable=if sf probe; then echo Enabling QSPI at Linux DTB
 # The one sanctioned writer: sdmflash, run only by this preboot line (de25-uboot.md §14).
-MISTER_DE25_QSPI_PREBOOT = if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 $${scriptaddr} de25-qspi/flash.scr && source $${scriptaddr}; fi
+# Its second script, core.scr, only reads (§15; post-image.sh refuses one that writes).
+MISTER_DE25_QSPI_PREBOOT = if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 $${scriptaddr} de25-qspi/flash.scr && source $${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 $${scriptaddr} de25-boot/core.scr && source $${scriptaddr}; fi
 
 define MISTER_UBOOT_DE25_QSPI_AUDIT
 	@set -eu; \

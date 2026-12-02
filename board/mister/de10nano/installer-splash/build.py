@@ -163,3 +163,5 @@ def build(scale, ch, out):
 if __name__ == "__main__":
     build(4, 180, os.path.join(HERE, "splash-1280x720.png"))
     build(2, 240, os.path.join(HERE, "splash-640x480.png"))
+    # The DE25-Nano: U-Boot shows it on the fabric's fixed 1080p output (docs/de25-uboot.md §15).
+    build(6, 180, os.path.join(HERE, "splash-1920x1080.png"))

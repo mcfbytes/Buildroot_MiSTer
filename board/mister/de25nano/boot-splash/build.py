@@ -23,7 +23,7 @@ def main(out):
 
     cat_s = 32 * 3
     cat = t("cat.png")
-    s.run(["magick", s.KUN, "-scale", f"{cat_s}x{cat_s}", f"PNG32:{cat}"])
+    s.sprite(cat, cat_s)
     name = s.label(t("name.png"), "MiSTer", 200, 30, s.PINK)
     sub = s.label(t("sub.png"), "Starting up...", 200, 11, s.WHITE)
     cred = s.label(t("cred.png"), "MiSTer Kun by HeWhoisRed", 150, 10, s.DIM, "east")
@@ -40,12 +40,7 @@ def main(out):
     s.run(["magick", "-size", f"{W}x{H}", f"xc:{s.BG}", f"PNG32:{base}"])
     parts = [(cat, (W - cat_s) // 2, cat_y), (name, (W - nw) // 2, name_y),
              (sub, (W - sw) // 2, sub_y), (cred, 302 - cw, 167 - ch)]
-    cmd = ["magick", base]
-    for p, x, y in parts:
-        cmd += ["(", p, ")", "-geometry", f"+{x}+{y}", "-composite"]
-    cmd += ["-scale", "600%", "-alpha", "remove", "-alpha", "off",
-            "-depth", "8", f"PNG32:{out}"]
-    s.run(cmd)
+    s.compose(base, parts, 6, out)
     for f in os.listdir(tmp):
         os.remove(os.path.join(tmp, f))
     os.rmdir(tmp)

@@ -14,14 +14,15 @@ build time with `png2raw.py` (below).
 | `splash-1280x720.raw.gz` | `itsalive up --mode 720p` (default) | 1280 × 720 × 4 = 3 686 400 B | `splash-1280x720.png` |
 | `splash-640x480.raw.gz`  | `itsalive up --mode 480p` (`mister_installer_video=480p`) | 640 × 480 × 4 = 1 228 800 B | `splash-640x480.png` |
 
-Both compress to under 20 KB, which is why the cpio carries both rather than
+Both compress to under 50 KB, which is why the cpio carries both rather than
 choosing at build time.
 
 ## What is in this directory
 
 - `build.py` — composes the two PNGs from `kun32.png` and text, on a 320-cell
-  pixel-art grid blown up with nearest-neighbour scaling so both sizes share one
-  layout and stay crisp. Needs ImageMagick 7 (`magick`) and the DejaVu Sans Bold
+  pixel-art grid blown up with nearest-neighbour scaling so all sizes share one
+  layout and stay crisp; the text is then drawn at the output size, so it is
+  sharp rather than enlarged. Also emits the DE25-Nano's 1920x1080 frame. Needs ImageMagick 7 (`magick`) and the DejaVu Sans Bold
   font. Keeps everything load-bearing inside the middle 90 % (overscan-safe).
 - `kun32.png` — the 32×32 full-colour 8-bit MiSTer Kun sprite, rendered from
   `upstream/8-bit_mister_kun_fullcolor_32x32.svg`.

@@ -46,7 +46,7 @@ is contrasted against — [`boot-chain.md`](boot-chain.md).
 | Does a core load over an HPS-first flash image? | **Yes [V]:** once from U-Boot; from Linux, 20 in a row and one after each of 10 warm reboots. Every one of those cores came from the same compile as its phase-1; a separately compiled core is hash test 2 ([`de25-quartus.md`](de25-quartus.md) §5) |
 | Which device name does a board carry? (§3) | `A5EB013BB23BE4SCS`, JTAG ID `0x4362C0DD` **[V, one board]** |
 | Does RSU fit 16 MB? (§8.4) | **By size, yes [V]:** the factory image ends at `0x3450a1`. Not built, and it cannot protect the first rewrite (ADR 0035 D6) |
-| Is "nothing we ship writes QSPI" still the rule? (§1, §5) | **Today, yes:** nothing in the tree writes it. The plan is one write, by the card's first boot (ADR 0035 D4) |
+| Is "nothing we ship writes QSPI" still the rule? (§1, §5) | **No, since 2026-12-01.** Exactly one thing writes it: U-Boot on the card's first boot, once, through the SDM, after saving the old contents (ADR 0035 D4). Deleting `de25-qspi/write-on-boot.rpd` before the first boot skips it. Not yet run on a board |
 | What happens at power-on with an HPS-first image? | The fabric is empty until something loads a core; a warm reboot keeps the loaded core **[V]** |
 | Must MSEL move to `111` to flash over JTAG? (§1, §6) | **No, on one board [V 2026-12-01, #318].** Both of the tester's `.jic` flashes, with the on-board USB-Blaster III, were done at the factory `001`. Whether `111` fails was not tried |
 | Does the Programmer version matter? | **Yes [V 2026-12-01, #318].** After a flash with the 26.3.0 Programmer, 25.1.1 cores were refused (`0xf0010056`). The same `.jic` flashed with the 25.1.1 Programmer fixed it. Flash with the generation's Programmer version |
@@ -125,7 +125,8 @@ environment fallback that resolves to QSPI (§8.5, §7 row 5); U-Boot's `mtd`/`u
 in that defconfig (§7 row 11); Linux can drive the same flash as an ordinary MTD device (§7
 row 10); and Terasic's own Resource Package ships one-click `.bat` files that erase and
 reprogram it (§7 row 13). As of 2026-08-21 the rule is **enforced by documentation only** — see
-§5 and §9.3.
+§5 and §9.3. *(2026-12-01: superseded by ADR 0035 D4. The card's first boot writes the flash
+once, through the SDM; nothing else does. The table at the top has the current answer.)*
 
 **There is no *demonstrated* safe way to write QSPI in the field [V for the sizing datum;
 [U] for impossibility].** RSU — Altera's power-loss-safe QSPI update framework, the thing §6 was

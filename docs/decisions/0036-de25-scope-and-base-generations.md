@@ -30,7 +30,7 @@ The documents still say otherwise:
 | Document | Says | The tree does |
 |---|---|---|
 | [`de25-nano-plan.md`](../de25-nano-plan.md) §2 | the framework port is "out of scope for this repo, permanently" | `fpga/de25-base/` holds base-design HDL |
-| ADR 0027 Decision 6 | early releases are a bare developer OS with no MiSTer binaries | still true of every published card; no longer the end state |
+| ADR 0027 Decision 6 | early releases are a bare developer OS with no MiSTer binaries | no longer the end state. *2026-12-02:* the `de25-test-20261202` card carries a prebuilt Main and the Menu core |
 | ADR 0029 D1 | cores load through a DT overlay; U-Boot loading and RSU are out | U-Boot must load the boot core (ADR 0035 D2); the loader calls `fpga_mgr_load()` directly; RSU is back as an option (ADR 0035 D6) |
 | ADR 0029 D2 | "no core loader" | `package/de25-fpga-load` |
 
@@ -159,7 +159,8 @@ Also to read before D3 is accepted: whether the 26.3 release notes list `A5EB013
    The third-party port's `fbcfg` word (LW `0x1_0200`) is not adopted by the base image or by
    cores built on generation 1; the port's own bitstreams keep theirs and still run on this
    image. Follow-up: ItsAlive's DE25 path drives the block (check `MAGIC` at `0x2001_2000`,
-   write the mode, set `CTRL`) instead of `fbcfg`.
+   write the mode, set `CTRL`) instead of `fbcfg`. *(2026-12-02: U-Boot's splash does exactly
+   that; the DE25's boot and install pictures do not use ItsAlive.)*
 2. **The loader's interface** (a bare name under `/lib/firmware` today), the **pairing guard**
    and the **quiesce contract**: D2.11.
 3. **Where a minimal UI lives**: D2.15.

@@ -234,12 +234,13 @@ untouched p1. That makes the DE10 installer's RAM budget, copy-back recovery and
 
 **Not carried over from the DE10 (yet):**
 - the free-space trim and its fake-capacity check;
-- the HDMI and LED splash (no ItsAlive in this board's *initramfs*:
-  `BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only. The rootfs does carry the `itsalive`
-  package, §7);
+- the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only; the rootfs
+  carries the `itsalive` package, §7). The HDMI picture comes from U-Boot instead: on the
+  install boot it loads the Menu core from p1 and shows the "DO NOT POWER OFF" frame
+  ([`de25-uboot.md`](de25-uboot.md) §15);
 - the per-board MAC in `linux/u-boot.txt`, which the DE25's U-Boot does not read.
 
-Progress goes to the serial console only.
+Progress text goes to the serial console only.
 
 **Tested in QEMU** by `scripts/test-sdcard-install-de25.sh`, after `make de25` and
 `scripts/test-initramfs.sh --board de25nano` (which builds the aarch64 test kernel around this

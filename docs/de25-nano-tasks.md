@@ -63,7 +63,7 @@ One line each; the full record is [`de25-history.md`](de25-history.md).
 | D2.4 SD card; the two-stage card boots on the factory flash | 2026-11-26 (#318, ADR 0035 B0) | [`de25-sdcard.md`](de25-sdcard.md) |
 | D2.6 Manual CI lane | 2026-09-23 (Wave 5) | `de25-build.yml`, [`ci.md#de25-manual-lane`](ci.md#de25-manual-lane) |
 | D2.7 DP-1 ADR | superseded | ADR 0029 D4, then ADR 0035 and ADR 0036 |
-| D2.8 Developer-preview release lane | lane landed 2026-11-24; no `de25-*` pre-release published yet | [`ci.md#de25-manual-lane`](ci.md#de25-manual-lane) |
+| D2.8 Developer-preview release lane | lane landed 2026-11-24; its first run, unpublished, started 2026-12-02. The `de25-test-*` pre-releases for #318 (2026-11-28, 2026-12-02) were built locally | [`ci.md#de25-manual-lane`](ci.md#de25-manual-lane) |
 | D2.12 Package-patch parity | 2026-11-27 (`e0895dd`) | [`buildroot-config.md`](buildroot-config.md) §3.3 |
 
 ## Phase D2 — live tasks
@@ -123,6 +123,28 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
   (`package/de25-fpga-load/src/de25-fpga-load.c`), and cores live in folders on the exFAT
   volume. Decide the interface a host needs (the bitstream as written data, or a path) before
   a host is written against it.
+
+**State on 2026-12-02.** What landed since the notes above; none of it has run on a board.
+
+- **D2.9 is built.** U-Boot's `de25-boot/core.scr` loads `/media/fat/menu.rbf` on every boot
+  (the p1 copy on the install boot), checks its HPS IO hash against the flash, loads it,
+  enables the bridges, releases the shell, shows a splash and sets `de25.boot_core=loaded`.
+  Every branch ran in a sandbox U-Boot ([`de25-uboot.md`](de25-uboot.md) §15). The kernel
+  argument carries `loaded`, not item (6)'s SHA-256: Main checks the core against its manifest,
+  `menu.json`, which ships next to it.
+- **D2.10's write is built and on by default.** The LED progress signal and the #318 notice are
+  done. Owed: the first run on the owner's board, with JTAG at hand (B4, B8). B3 is superseded
+  (the SDM does the flash I/O) and B6 is deferred (Altera's SPL ships).
+- **D2.13 shrinks.** The phase-1 is Altera's stock image, so the pipeline builds no phase-1, and
+  this repo holds no HDL ([`de25-base-image.md`](de25-base-image.md)). What remains is the core
+  side: building cores against generation 1 with a manifest.
+- **D2.14 has its Menu core**, built in its own repository against generation 1 and pinned in
+  `package/de25-menu-core`. The core template is not done.
+- **D2.15 is covered in part by a prebuilt Main** (`package/de25-main`, v0.7.0), which adopts the
+  Menu core U-Boot loaded and draws through `/dev/fb0` and `/dev/mister/ddr-aperture`. Loading
+  other cores from it, and the wrong-generation refusal, are still to show on a board. A load the
+  SDM refuses through Linux hangs the service layer, so the check must happen before the loader
+  (D2.11).
 
 ## Critical path
 

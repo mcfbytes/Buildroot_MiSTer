@@ -531,6 +531,9 @@ and there is no DE10 setting to copy. The DE25 image ships no MiSTer binaries,
 so the secure default is kept and the choice is left to the Main_MiSTer port:
 write `# CONFIG_STRICT_DEVMEM is not set` here, which would be a new, deliberate
 line, or keep it on and give each shared window a `no-map` reserved-memory node.
+*(2026-12-02: the card now ships a prebuilt Main, which on the DE25 reaches the fabric only
+through `/dev/fb0` and the `/dev/mister` UIO nodes, never `/dev/mem`. So the secure default
+stays.)*
 
 ### 5.2 DE10 symbols deliberately **not** put in the shared fragment
 

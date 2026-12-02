@@ -428,8 +428,9 @@ Our U-Boot has no Ethernet node, so it cannot be read at the U-Boot prompt.
 - `CONFIG_STRICT_DEVMEM=y` is now written down. It was already the resolved value, by arm64's
   default. `IO_STRICT_DEVMEM` stays off, so reading device registers through `/dev/mem` works,
   which the bench steps in §8 rely on. Reading System RAM through `/dev/mem` does not. The DE10
-  turns `STRICT_DEVMEM` off for Main_MiSTer; the DE25 image ships no MiSTer binaries, so this is
-  left for the Main_MiSTer port to decide.
+  turns `STRICT_DEVMEM` off for Main_MiSTer; the DE25 image shipped no MiSTer binaries then, so
+  this was left to the port. *(2026-12-02: the prebuilt Main the card now ships uses no
+  `/dev/mem`, so it stays on; [`de25-kernel-config.md`](de25-kernel-config.md).)*
 - The RSU comment no longer claims a missing DT node keeps RSU out. No such node exists.
 
 ---

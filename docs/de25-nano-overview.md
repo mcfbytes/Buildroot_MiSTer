@@ -2,7 +2,7 @@
 
 **Who this is for:** someone technical who has not followed the DE25 work and wants its shape in
 ten minutes. Every section links to the document that holds the evidence.
-**Status as of 2026-11-28.** This page is the one place that carries the current state; the
+**Status as of 2026-12-02.** This page is the one place that carries the current state; the
 other DE25 documents describe one subject each, and several are history (§7).
 
 Tags: **[V]** verified (the column or the text says where); **[U]** unverified, with what would
@@ -17,73 +17,82 @@ do with DE10-Nano without having to mess with JTAG or anything else." Near term:
 loading cores from userspace. The decision record is
 [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed).
 
-**Today** the tree builds a bare developer OS for the board: boot firmware, kernel, the DE10's
-userspace, a card that installs itself. It boots on a tester's board. It carries no MiSTer
-binaries, shows no picture on a factory board, and writes nothing to the board's flash. No
-`de25-*` pre-release has been published yet.
+**Today** the tree builds a card that sets the board up and boots to MiSTer's menu: boot firmware,
+kernel, the DE10's userspace, a prebuilt Main, the Menu core, and a card that installs itself.
+**None of that path has run on a board yet;** the owner's first run is planned for 2026-12-04.
+On its first boot the card writes Altera's stock 26.3 image to the board's flash, once, after
+saving the old contents ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
+From then on U-Boot loads the Menu core and shows a picture on every boot, and Main takes over
+the running core ([`de25-uboot.md`](de25-uboot.md) §15). Test cards are published as
+`de25-test-*` pre-releases for #318; no user release exists.
 
 ## 2. The model in six facts
 
 1. **The chip boots from its QSPI flash, never from the SD card.** A small processor in the
    chip, the SDM, starts first and can read only the flash or a JTAG cable **[V, board wiring]**.
-2. **The flash holds a phase-1; cores are files.** The phase-1 sets up the processor, its pins
-   and its DDR, and carries the first-stage loader (SPL). Every fabric design is a separate
-   `core.rbf`.
-3. **A core loads only over a matching phase-1.** The SDM compares an HPS IO hash. It depends on
-   the base design **and the Quartus version** **[V, #318]**. So every core is built against one
-   named base, a *base generation* ([`de25-quartus.md`](de25-quartus.md) §5).
+2. **The flash holds the SDM firmware and a phase-1; cores are files.** The phase-1 sets up the
+   processor, its pins and its DDR, and carries the first-stage loader (SPL). Every fabric design
+   is a separate `core.rbf`.
+3. **A core loads only over a matching phase-1 and SDM firmware.** The SDM compares an HPS IO
+   hash, which depends on the base design and the Quartus version **[V, #318]**, and refuses a
+   core built for another SDM firmware version even with a matching hash **[V, #318
+   2026-12-01]**. So every core is built against one named *base generation*
+   ([`de25-quartus.md`](de25-quartus.md) §5). Candidate generation 1 is Altera's stock 26.3
+   image, HPS IO hash `DF9589F2…`.
 4. **Terasic's factory flash cannot take cores at all.** It is "FPGA-first": a full image is
    refused at runtime, and no core of ours matches its hash **[V, #318 T1]**. HDMI is dark under
    it, because the HDMI chip is wired to FPGA pins only.
-5. **So the flash must be rewritten once.** With an "HPS-first" phase-1 in the flash, cores load
-   from U-Boot and from Linux, repeatedly and across warm reboots **[V, #318]**. The plan is that the card's
-   first boot writes it ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md));
-   a PC with a USB cable is the recovery, not the install
-   ([`user/de25-recovery.md`](user/de25-recovery.md)).
-6. **An HPS-first board powers on with an empty fabric.** U-Boot must load a boot core for
-   there to be a picture. A warm reboot keeps whatever core was loaded; a power cycle clears it
-   **[V, #318]**.
+5. **So the flash is rewritten once, by the card's first boot.** U-Boot writes Altera's image
+   through the SDM's own flash commands, with an LED pattern, and keeps the old contents on the
+   card. With an HPS-first phase-1 in the flash, cores load from U-Boot and from Linux,
+   repeatedly and across warm reboots **[V, #318, with the tester's own pair]**. A PC with a USB
+   cable is the recovery, not the install ([`user/de25-recovery.md`](user/de25-recovery.md)).
+6. **An HPS-first board powers on with an empty fabric.** U-Boot loads the Menu core on every
+   boot for there to be a picture. A warm reboot keeps whatever core was loaded; a power cycle
+   clears it **[V, #318]**.
 
 What a host program needs to load and talk to a core is one page:
 [`de25-fabric-interface.md`](de25-fabric-interface.md).
 
 ## 3. The boot chain
 
-| # | Link | Lives in | Today | Target |
+| # | Link | Lives in | In the tree | Run on a board |
 |---|---|---|---|---|
-| 1 | SDM firmware | flash | Terasic's factory image | ours, from the base generation's Quartus build |
-| 2 | Phase-1 and SPL | flash | Terasic's, FPGA-first; SPL is their U-Boot 2025.01 | HPS-first; the SPL built here from mainline |
-| 3 | `u-boot.itb` (TF-A BL31 + U-Boot + DTB) | card, hidden FAT p1 | ours; loaded by name by the factory SPL **[V, #318]** | the same file |
-| 4 | Boot core | card, p1 | none | loaded by U-Boot, with a hash check; a failed load still boots Linux |
-| 5 | Linux | card | `Image` + DTB on p1; the root is `linux/linux.img` on the exFAT p2, as on the DE10 **[V, #318]** | the same |
-| 6 | Cores at runtime | card, exFAT | `de25-fpga-load` is packaged, not yet run | a host program picks a core; the loader loads it |
+| 1 | SDM firmware | flash | Altera's 26.3, written by the first boot (before that: Terasic's factory firmware) | factory only |
+| 2 | Phase-1 and SPL | flash | Altera's stock 26.3 `ghrd.hps.jic`: HPS-first, Altera's SPL (owner 2026-12-01; our own SPL is deferred, gate B6) | the tester's own 25.1.1 HPS-first pair **[V]**; Altera's not yet |
+| 3 | `u-boot.itb` (TF-A BL31 + U-Boot + DTB) | card, hidden FAT p1 | ours; TF-A v2.16.0 | ours under the factory SPL **[V, #318]**, with TF-A v2.15.0 |
+| 4 | Boot core | card: `/media/fat/menu.rbf` | the Menu core, loaded by U-Boot after a hash check against the flash; a failed or refused load still boots Linux | not yet |
+| 5 | Linux | card | `Image` + DTB on p1; the root is `linux/linux.img` on the exFAT p2, as on the DE10 | **[V, #318]** |
+| 6 | Main and cores at runtime | card, exFAT | a prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded; `de25-fpga-load` loads other cores | the loader **[V, #318 2026-12-01]**; Main not yet |
 
-Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0, [`de25-uboot.md`](de25-uboot.md),
+Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0, [`de25-uboot.md`](de25-uboot.md) §14–§15,
 [`de25-sdcard.md`](de25-sdcard.md).
 
 ## 4. Where things stand
 
-**Tester's board** = one remote DE25-Nano, issue #318. **Owner's board** = on order.
+**Tester's board** = one remote DE25-Nano, issue #318. **Owner's board** = first run planned
+2026-12-04.
 
 | Piece | Desk / QEMU | Tester's board | Owner's board |
 |---|---|---|---|
-| TF-A and U-Boot under the factory SPL | built, FIT checked | **boots, 10/10 cold boots** | — |
+| TF-A and U-Boot under the factory SPL | built, FIT checked | **boots, 10/10 cold boots** (TF-A v2.15.0) | — |
+| TF-A v2.16.0 | built | not run | first run |
 | Kernel, DTS, SD at high speed, OCRAM node | built | **boots to a login; full-card read clean** | — |
 | Two-stage card and first-boot installer | QEMU, with a power cut | **installs and reboots once (ADR 0035 B0 a–c)** | Windows view (d) owed |
 | Core load over an HPS-first flash | — | **once from U-Boot; from Linux 20 in a row, and one after each of 10 warm reboots** — with the tester's own Quartus 25.1.1 pair and a bench module | — |
-| TF-A patch `0002` (the FPGA service path, [ADR 0034](decisions/0034-de25-fpga-service-path.md)) | host harness | implied by the Linux loads; the tester's confirmation is owed | — |
-| `de25-fpga-load` (our loader) | builds | not run | — |
-| Base generation 1 (candidate): Altera's baseline on Quartus 26.3 | **hash test 1 passes [V 2026-11-28]**; test 2 not run | — | — |
-| Scan-out block in the Menu core (splash, framebuffer) | built, in the Menu core | not run | — |
-| U-Boot loads a boot core | not written | (one manual `fpga load` worked) | — |
-| First-boot flash write | not written; nothing in the tree writes QSPI | — | — |
-| RTL pipeline; core template; Menu core; a basic UI | not started | — | — |
-| User documentation | drafted 2026-11-28, times unmeasured | — | — |
+| TF-A patch `0002` (the FPGA service path, [ADR 0034](decisions/0034-de25-fpga-service-path.md)) | host harness | **confirmed 2026-12-01** (the BL31 in those runs was ours, with `0002`) | — |
+| `de25-fpga-load` (our loader) | builds | **passed 2026-12-01**: cold, after a warm reboot, a missing file | — |
+| Base generation 1 (candidate): Altera's stock 26.3 image | **hash test 1 passes [V 2026-11-28]**; test 2 partly (a framework core keeps the hash, 2026-11-30) | — | the first load over it |
+| First-boot flash write (U-Boot through the SDM) | built and reviewed | not run | first run |
+| U-Boot loads the Menu core, with the pairing check and the picture | every branch run in a sandbox U-Boot | not run | first run |
+| Main (prebuilt, v0.7.0), adopting the Menu core | packaged | not run | first run |
+| Menu core with the scan-out block | built against generation 1, in its own repository | not run | first run |
+| User documentation | drafted, times unmeasured | — | — |
 
 **What the hardware results do not yet show.** Every core loaded so far was split from the
-*same compile* as its phase-1. That a separately compiled core keeps the hash is hash test 2,
-and it decides whether cores can be built independently
-([`de25-quartus.md`](de25-quartus.md) §5).
+*same compile* as its phase-1, on the tester's 25.1.1 pair. Nothing has run over Altera's 26.3
+image yet: the flash write, the Menu core's load over it, and the picture are all first-run
+items ([`de25-uboot.md`](de25-uboot.md) §15 lists what is owed).
 
 ## 5. Gates and open work
 
@@ -94,29 +103,31 @@ The bench gates for the flash image, in [ADR 0035](decisions/0035-de25-own-qspi-
 | B0 | the two-stage card boots on the factory flash | **pass** (a–c); (d) owed |
 | B1 | fuse status | not read |
 | B2 | cores load over an HPS-first image; warm reboots | **pass** |
-| B2b | the hash holds across separate compiles | test 1 **pass**; test 2 not run |
-| B3 | Linux writes the flash while the SDM owns it | desk only; three accounts to reconcile |
+| B2b | the hash holds across separate compiles | test 1 **pass**; test 2 partly; the load over one phase-1 is owed |
+| B3 | the first-boot write while the SDM owns the flash | **superseded 2026-12-01:** U-Boot writes through the SDM's own flash commands, so no handover; built, not run |
 | B4 | write time, write order, the exposed window | not run |
 | B5 | an RSU layout fits and builds | fits by size; not built |
-| B6 | our own SPL in the image | not run; due before the first public `.jic` |
-| B7 | redistribution terms of a `.jic` | open |
-| B8 | what a reboot does after the flash is rewritten | not run |
+| B6 | our own SPL in the image | deferred: Altera's SPL ships (owner 2026-12-01) |
+| B7 | redistribution terms | Altera's stock image ships under its baseline licence (MIT-style, Altera devices only) |
+| B8 | what a reboot does after the flash is rewritten | not run; the card asks for a power cycle |
 
-Not on that list, and on the path to the goal: the RTL pipeline (D2.13), a core template and a
-Menu core (D2.14), a basic UI (D2.15), the loader's interface and the quiesce contract (D2.11). The video contract is decided:
-one scan-out block at LW `0x1_2000` for the base image and every core (ADR 0036 §5 item 1). Tasks, the critical
-path and the bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
+Not on that list, and on the path to the goal: a basic UI and core loading from userspace
+(D2.15, which the prebuilt Main now covers in part), the loader's pairing check and the quiesce
+contract (D2.11), the core template (D2.14). The video contract is decided: one scan-out block at
+LW `0x1_2000` in every core with video (ADR 0036 §5 item 1;
+[`de25-fabric-interface.md`](de25-fabric-interface.md) §6). Tasks, the critical path and the
+bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
 
 **Known anomalies, recorded, not explained:** after a warm reset, the first core load prints
-`S2F/LWS2F bridge enable: Timeout hdskack`, and still succeeds
-(ADR 0035 §5).
+`S2F/LWS2F bridge enable: Timeout hdskack`, and still succeeds. A load the SDM refuses through
+Linux hangs the service layer instead of failing (ADR 0035 §5).
 
 ## 6. Two boards
 
 | Board | Role |
 |---|---|
-| The owner's | everything destructive or visual: recovery drills first, then every flash-write experiment, the power-cut campaign, HDMI, the boot core, the first loader runs |
-| The tester's (#318) | the second unit and the Quartus 25.1.1 reference; restored to factory, the "fresh user" for a release-candidate card and the user docs |
+| The owner's | everything destructive or visual: recovery drills first, then the first-boot flash write, the boot core, HDMI, the power-cut campaign |
+| The tester's (#318) | the second unit and the Quartus 25.1.1 reference; offered to test generation 1 (2026-12-02); optionally runs `de25-test-*` cards knowing a JTAG recovery may be needed |
 
 ## 7. Map of the documents
 

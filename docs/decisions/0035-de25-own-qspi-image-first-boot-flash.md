@@ -6,8 +6,9 @@ B2 passed on #318's bench, with an HPS-first image built there rather than one o
 D2 is decided. *2026-11-28:* the owner confirmed self-flash as the user path
 ([ADR 0036](0036-de25-scope-and-base-generations.md) D4). An independent review amended D3 to D6,
 added gates B2b and B8, and extended B3 and B4; each change is dated below. *2026-12-01:* the
-write moves from Linux to U-Boot, through the SDM (D4 amendment below); the mechanism is in the
-tree, and the image it writes is not.
+write moves from Linux to U-Boot, through the SDM (D4 amendment below). The image it writes is
+Altera's stock 26.3 `ghrd.hps.jic`, packaged and on by default. *2026-12-02:* the whole path is
+in the tree and on the `de25-test-20261202` card; none of it has run on a board yet.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -41,7 +42,9 @@ pins only, on a bus separate from the HPS's (*UM* §3.6, Table 3-7). Terasic shi
 fabric-only demos, such as `…/FPGA/HDMI_ASx4/` in the Resource Package. The factory design is
 believed to leave HDMI dark **[I; #318 to confirm]**. ItsAlive's DE25 path expects a
 MiSTer-framework fabric (the mailbox and `fbcfg` MAGICs behind the LW bridge), so it refuses on the
-factory design with exit 15.
+factory design with exit 15. *(2026-12-02: the picture now comes from U-Boot loading the Menu
+core, whose scan-out block it points at a splash, [`de25-uboot.md`](../de25-uboot.md) §15; the
+DE25's boot and install pictures do not use ItsAlive.)*
 
 **Recovery from a bad flash is a PC step, not a dead board.** It needs the on-board USB-Blaster III
 (USB-C) and the free Quartus Programmer
@@ -151,8 +154,8 @@ Details and what is owed: [`de25-uboot.md`](../de25-uboot.md) §14.
   describes an HPS cold reset as reloading only the first-stage loader **[S, sibling families]**.
   So after the write the old firmware and the factory phase-1 may still be running, and the
   boot core would be refused until a power cycle. Gate B8 finds out. Until it passes, the plan
-  is that the installer asks for a power cycle (LED pattern, serial), and ItsAlive covers the
-  rest of the install on HDMI after it.
+  is that the installer asks for a power cycle (LED pattern, serial), and the next boot's
+  U-Boot shows the install picture through the Menu core *(2026-12-02; was ItsAlive)*.
 - **Proven by cutting the power.** Before the first release that writes the flash: a power-cut
   campaign on the owner's board, each cut recovered by the documented JTAG procedure.
 
@@ -179,7 +182,7 @@ first ([`de25-quartus.md`](../de25-quartus.md) §7). Gate B5.
 - **The installer gains a flash writer and its tests.** Like the DE10 installer, it needs a
   power-cut harness, here around the QSPI window.
 - **ItsAlive on the factory design is not pursued,** because the board offers no route to the
-  ADV7513 without our fabric (§1). ItsAlive's DE25 path stands as written, for after the flash.
+  ADV7513 without our fabric (§1). *(2026-12-02: nor after the flash; U-Boot's Menu load gives the picture.)*
 - **Nothing we ship touches fuses or keys.** No installer, tool or script sends a fuse, key or
   owner-root-key command to the SDM, and no image is signed or encrypted. A partly written flash
   is recoverable over JTAG; a programmed fuse is not, and a locked board would also add duties
@@ -227,5 +230,6 @@ GHRD's own SPL. Logs are on the bench, not in this repo.
 
 **The runtime loader is still open.** Mainline has no sysfs trigger for `fpga_mgr_load()`.
 The bench module is option (b) of [`de25-fpga-reconfig.md`](../de25-fpga-reconfig.md) §3.2, and is
-a bench artifact, not our loader. *2026-11-27:* ours is packaged as `package/de25-fpga-load`; it
-has not run on a board ([`de25-nano-tasks.md`](../de25-nano-tasks.md) D2.11).
+a bench artifact, not our loader. *2026-11-27:* ours is packaged as `package/de25-fpga-load`.
+*2026-12-01:* it passed on #318's bench (the "Loader" row above); its pairing check is still open
+([`de25-nano-tasks.md`](../de25-nano-tasks.md) D2.11).

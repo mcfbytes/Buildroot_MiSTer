@@ -16,6 +16,8 @@ import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KUN = os.path.join(HERE, "kun32.png")
+# The full mascot, drawn at output size in place of the sprite (upstream/README.md).
+KUN_SVG = os.path.join(HERE, "upstream", "mister_kun_fullcolor.svg")
 
 BG     = "#16162e"
 PINK   = "#e98db8"
@@ -40,7 +42,7 @@ def sz(p):
 
 # Every label's arguments, by path, so compose() can draw it again at full size.
 TEXT = {}
-# The same for the mascot, which compose() smooths with scale2x rather than enlarging blocky.
+# The same for the mascot: compose() swaps the sprite's box for the vector artwork.
 SPRITES = {}
 
 
@@ -173,7 +175,7 @@ def compose(base, parts, scale, out):
 
     Text is drawn again at the output size, centred where its cell-grid
     version sat, so it is sharp instead of anti-aliased cells blown up; the
-    mascot is enlarged with scale2x (32 -> 1024 px), then resized to fit.
+    mascot's box gets the vector MiSTer Kun, rendered at that size.
     """
     art = [q for q in parts if q[0] not in TEXT and q[0] not in SPRITES]
     words = [q for q in parts if q[0] in TEXT]
@@ -185,10 +187,11 @@ def compose(base, parts, scale, out):
         if p in SPRITES:
             big = p[:-4] + "-big.png"
             px = SPRITES[p] * scale
-            run(["magick", KUN, "-define", "magnify:method=scale2x", "-magnify", "-magnify",
-                 "-magnify", "-magnify", "-magnify", "-filter", "Lanczos",
-                 "-resize", f"{px}x{px}", f"PNG32:{big}"])
-            cmd += ["(", big, ")", "-geometry", f"+{x*scale}+{y*scale}", "-composite"]
+            run(["magick", "-background", "none", "-density", "600", KUN_SVG,
+                 "-trim", "+repage", "-resize", f"{px}x{px}", f"PNG32:{big}"])
+            bw, bh = sz(big)
+            cmd += ["(", big, ")", "-geometry",
+                    f"+{x*scale + (px - bw)//2}+{y*scale + (px - bh)//2}", "-composite"]
     for p, x, y in words:
         text, w, h, fill, gravity, interline = TEXT[p]
         big = p[:-4] + "-big.png"

@@ -247,6 +247,32 @@ UBOOT_POST_BUILD_HOOKS += MISTER_UBOOT_DE25_QSPI_AUDIT
 
 endif # BR2_TARGET_UBOOT_BOARD_DEFCONFIG = socfpga_agilex5 (DE25-Nano)
 
+ifeq ($(BR2_TARGET_ARM_TRUSTED_FIRMWARE),y)
+# TF-A v2.16 builds from its contrib/dtc and contrib/zlib submodules, which the git tarball
+# leaves out: dtc at its pin (v1.8.1), zlib from Buildroot's libzlib (docs/de25-uboot.md §8).
+MISTER_TFA_DTC = dtc-1.8.1.tar.xz
+ARM_TRUSTED_FIRMWARE_EXTRA_DOWNLOADS += https://cdn.kernel.org/pub/software/utils/dtc/$(MISTER_TFA_DTC)
+define MISTER_TFA_CONTRIB_DTC
+	mkdir -p $(@D)/contrib/dtc
+	$(XZCAT) $(ARM_TRUSTED_FIRMWARE_DL_DIR)/$(MISTER_TFA_DTC) | \
+		$(TAR) --strip-components=1 -C $(@D)/contrib/dtc $(TAR_OPTIONS) -
+endef
+ARM_TRUSTED_FIRMWARE_POST_EXTRACT_HOOKS += MISTER_TFA_CONTRIB_DTC
+
+# Buildroot's own idiom (cf. qt5webengine); the explicit rule is needed because
+# external.mk is read after boot/, when TF-A's patch rule is already expanded.
+ARM_TRUSTED_FIRMWARE_PATCH_DEPENDENCIES += libzlib
+$(ARM_TRUSTED_FIRMWARE_TARGET_PATCH): | libzlib-patch
+arm-trusted-firmware-all-source: libzlib-all-source
+arm-trusted-firmware-all-legal-info: libzlib-all-legal-info
+ARM_TRUSTED_FIRMWARE_LICENSE := $(ARM_TRUSTED_FIRMWARE_LICENSE), GPL-2.0+ or BSD-2-Clause (libfdt, from dtc)
+define MISTER_TFA_CONTRIB_ZLIB
+	mkdir -p $(@D)/contrib/zlib
+	cp $(LIBZLIB_DIR)/*.[ch] $(@D)/contrib/zlib/
+endef
+ARM_TRUSTED_FIRMWARE_POST_PATCH_HOOKS += MISTER_TFA_CONTRIB_ZLIB
+endif
+
 ################################################################################
 #
 # U-Boot / DE10-Nano: the resolved-.config assertion inside the build.

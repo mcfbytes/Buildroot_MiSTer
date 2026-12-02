@@ -61,23 +61,22 @@ Upstream:     Candidate. Not submitted; whether and when is the owner's
 Why carried:  without it mainline Linux cannot program the Agilex 5
               fabric through BL31 in any SMMU configuration, and the
               alternative is a carried kernel patch.
-Verified:     [V] applies at -F0 to v2.15.0 after 0001; bl31.bin builds
-              for PLAT=agilex5 and PLAT=agilex (aarch64 gcc 15.2), with
-              __BL31_END__ unchanged at 0x800178c0; a host harness of the
-              patched functions passes the accept/reject and round-trip
-              cases listed in docs/de25-vendor-kernel-delta.md.
-              [U] any behaviour on hardware -- no DE25-Nano has run this
-              image.
+Verified:     [V] written against v2.15.0 (after a 0001 since dropped):
+              bl31.bin built for PLAT=agilex5 and PLAT=agilex, and a host
+              harness of the patched functions passes the accept/reject
+              and round-trip cases in docs/de25-vendor-kernel-delta.md.
+              [V] refreshed for v2.16.0 on 2026-12-01: applies at -F0;
+              one context line changed upstream (the SM7 A0 check), not
+              this patch's logic.
+              [V] on hardware, v2.15.0 only: the issue #318 tester's
+              board loaded fabric images through this BL31.
 
 Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
 ---
- plat/intel/soc/common/socfpga_sip_svc.c | 37 +++++++++++++++++++++++--
- 1 file changed, 35 insertions(+), 2 deletions(-)
-
 diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/socfpga_sip_svc.c
 --- a/plat/intel/soc/common/socfpga_sip_svc.c
 +++ b/plat/intel/soc/common/socfpga_sip_svc.c
-@@ -34,6 +34,8 @@
+@@ -34,6 +34,8 @@ static uint32_t bytes_per_block, blocks_submitted;
  static bool bridge_disable;
  #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
  static uint32_t g_remapper_bypass;
@@ -86,7 +85,7 @@ diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/soc
  #endif
  
  /* RSU static variables */
-@@ -152,6 +154,15 @@
+@@ -152,6 +154,15 @@ static int mark_last_buffer_xfer_completed(uint32_t *buffer_addr_completed)
  				current_block++;
  				*buffer_addr_completed =
  					fpga_config_buffers[i].addr;
@@ -102,7 +101,7 @@ diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/soc
  				return 0;
  			}
  		}
-@@ -328,14 +339,32 @@
+@@ -328,14 +339,32 @@ bool is_address_in_ddr_range(uint64_t addr, uint64_t size)
  	return true;
  }
  
@@ -137,7 +136,7 @@ diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/soc
  		return INTEL_SIP_SMC_STATUS_REJECTED;
  	}
  
-@@ -807,6 +836,10 @@
+@@ -807,6 +836,10 @@ void intel_smmu_hps_remapper_init(uint64_t *mem)
  
  int intel_smmu_hps_remapper_config(uint32_t remapper_bypass)
  {
@@ -146,5 +145,5 @@ diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/soc
 +	}
 +
  	/* Read out the JTAG-ID from boot scratch register */
- 	if (is_agilex5_A5C0() || is_agilex5_A5C4()) {
+ 	if (!is_agilex5_SM7_A0()) {
  		if (remapper_bypass == 0x01) {

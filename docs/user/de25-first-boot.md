@@ -1,15 +1,14 @@
 # DE25-Nano: the first boot
 
-> **Draft, 2026-11-28. This describes a release that does not exist yet.**
+> **Draft, updated 2026-12-01.**
 >
-> - **Cards you can build or download today do not write the board's flash.** They boot on a
->   factory board, install Linux onto the card and give a serial login. There is no picture and
->   no cores. To write one, see [`../de25-sdcard.md`](../de25-sdcard.md) §6.
-> - The first boot described below (a card that rewrites the board's flash once) is the plan of
->   [ADR 0035](../decisions/0035-de25-own-qspi-image-first-boot-flash.md). It has not been built
->   or tested. Every time and every light pattern below is **TBD** until it has been measured
->   on a board; none is a guess dressed as a number.
-> - This page is written now so that the release cannot ship without it.
+> - **Cards built from master since 2026-12-01 write the board's flash on their first boot**
+>   (Altera's 26.3 image, [ADR 0035](../decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
+>   That step has **not yet run on a board**. To keep a card from writing the flash, delete
+>   `de25-qspi/write-on-boot.rpd` from its first (hidden FAT) partition before the first boot.
+>   Windows does not show that partition; on Linux, mount the card's first partition.
+> - The light patterns below are what the card is built to show; times are **TBD** until
+>   measured on a board.
 
 ## The short version
 
@@ -34,8 +33,9 @@
 | MiSTer cards | boot to a serial login only; no picture, no cores | boot to the menu |
 | Going back | — | restore Terasic's image from a PC: [`de25-recovery.md`](de25-recovery.md), about TBD minutes |
 
-The card writes only a board it recognises: a DE25-Nano whose flash holds Terasic's factory
-image or an older MiSTer one. On anything else it changes nothing.
+Before writing, the card saves the board's whole old flash onto itself as
+`de25-qspi/saved-<number>.rpd`, and checks the copy. If the flash already holds the new image,
+it writes nothing.
 
 ## What you need
 
@@ -65,15 +65,19 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
    | Stage | The board's HPS LED | HDMI | Lasts |
    |---|---|---|---|
-   | Starting | TBD | dark | TBD |
-   | **Writing the flash: do not unplug** | TBD (a distinct pattern) | dark | TBD (gate B4) |
-   | Flash written and checked | TBD | dark | — |
-   | Installing Linux onto the card | TBD | progress on screen | TBD |
+   | **Checking, saving the old flash, writing: do not unplug** | on, then blinking | dark | a few minutes, TBD (gate B4) |
+   | Flash written and checked | **steady on**, nothing else happening | dark | until you unplug |
+   | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
+   | Failed after the flash was erased | fast blink, forever | dark | — |
+   | Installing Linux onto the card | TBD | TBD | TBD |
    | Done | TBD | the MiSTer menu | — |
 
-7. **If the board asks for it, unplug it and plug it back in** once the "written and checked"
-   pattern shows. Whether this step exists is **TBD (gate B8)**: the board may be able to
-   restart itself into the new image, or it may need its power removed once.
+   A dark screen during all of the flash step is normal: it happens before Linux starts, and
+   nothing drives HDMI yet. Once Linux runs, the LED blinks for its own reasons; that is not the
+   update.
+
+7. **When the LED stays steadily on, unplug the board, wait five seconds and plug it back in.**
+   The board reads its new start-up image only at power-on. A reset button is not enough.
 8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
    after that, not before.
 
@@ -82,11 +86,13 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 | What you see | What it means | What to do |
 |---|---|---|
 | Power was lost during "installing Linux" | nothing is harmed | power on again; the install starts over |
-| Power was lost during "writing the flash", and the board now starts normally | the write had not reached the critical part, or had finished | power on again; the card checks the flash and carries on |
+| Power was lost during the flash step, and the board now starts normally | power went before the erase (the old flash is intact), or after the write had finished | nothing to do. The card does not retry the update by itself; ask for help if you still want it |
 | Power was lost during "writing the flash", and the board no longer starts, with any card | the flash is half written | [`de25-recovery.md`](de25-recovery.md). The board is not damaged |
-| The "do not unplug" pattern never ends (longer than TBD) | TBD | TBD |
+| The LED blinks fast and never stops | the write failed after the flash was erased | [`de25-recovery.md`](de25-recovery.md); the old flash is on the card as `de25-qspi/saved-<number>.rpd` |
+| The blinking never ends (longer than TBD) | TBD | TBD |
 | Dark screen after "done" | TBD | TBD |
-| The card reports that it does not recognise the board's flash (TBD: how it shows this without a screen) | the flash holds something other than Terasic's image or ours | restore Terasic's image first ([`de25-recovery.md`](de25-recovery.md)), then boot the card again |
+| The LED blinks slowly and never stops | the update stopped before erasing anything | unplug, wait five seconds, plug in. Nothing on the board changed; report `de25-qspi/write-on-boot-failed.txt` if it is on the card |
+| The board boots on without the steady LED | the update stopped before erasing anything (a file problem) | nothing on the board changed. Report `de25-qspi/write-on-boot-failed.txt` if it is on the card |
 
 ## Afterwards
 
@@ -108,8 +114,9 @@ READ THIS FIRST. The first boot changes the board, once:
 
   * It replaces the start-up image in the board's flash chip, so that
     the board can load MiSTer cores. This takes about TBD.
-  * While it does, the screen is dark and the HPS LED shows TBD.
-    DO NOT UNPLUG THE BOARD until that pattern stops.
+  * While it does, the screen is dark and the HPS LED blinks.
+    DO NOT UNPLUG THE BOARD while it blinks. When the LED stays
+    steadily on, unplug the board, wait five seconds, plug it in.
   * If power is lost during that step the board may not start. It is
     not damaged: restore it from a PC with a USB-C cable.
     Guide:  <URL of docs/user/de25-recovery.md>

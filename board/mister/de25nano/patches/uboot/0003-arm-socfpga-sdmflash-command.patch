@@ -5,14 +5,31 @@ On an SoC64 board the SDM keeps the configuration flash unless the design
 in the flash hands it to the HPS; Terasic's DE25-Nano factory contents
 keep it. The Cadence QSPI driver cannot reach the flash then, but the
 SDM's own QSPI mailbox commands (open, select, read, erase, write, close)
-work. sdmflash sends them through smc_send_mailbox(), so a board can have
-its flash read and rewritten from U-Boot without JTAG and without any SPI
-flash driver compiled in.
+work. sdmflash sends them as TF-A's asynchronous SiP calls (SVC v3,
+0x420000CC-D4) and polls ALTERA_SIP_SMC_ASYNC_RESP_POLL for each job with
+its own deadline (15 s per 64 KiB erase, 5 s otherwise). A job past
+its deadline is still polled for up to 60 s more, so its late reply
+cannot be taken by a later job that reuses the ID; with no reply at all,
+every later call fails at once and $sdm_wedged is set. The synchronous
+MBOX_SEND_CMD path gives up after about 0.4 s and leaves a late reply in
+the FIFO for the next command, which a slow sector erase can trigger. So a
+board can have its flash read and rewritten from U-Boot without JTAG and
+without any SPI flash driver compiled in. It needs TF-A v2.16.0 or later
+for writes: commit 9578fa2d publishes the mailbox write pointer before
+each doorbell, which a 1,026-word write command depends on.
+
+It also drives the HPS LED (gpio "portb17") so a board with no serial
+cable shows progress: blinking while it works, steady when done, fast
+blink on a failure after the erase, slow blink when it stopped with
+nothing erased. "sdmflash halt" holds that state
+with Ctrl-C disabled, and "sdmflash ctrlc" lets the update script ignore
+Ctrl-C while it runs.
 
 Ported from the sdmflash command in jclark/de25-nano-debian,
 u-boot/qspi-flash.patch (Terasic u-boot-socfpga de25-nano-v2025.01 base),
 onto mainline v2026.07 as its own file behind CMD_SOCFPGA_SDMFLASH, with
-range checks against the 16 MiB flash and the session always closed. Not
+range checks against the 16 MiB flash and the session always closed.
+The calls, the LED and the halt are this port's. Not
 taken: that patch's Cadence QSPI probe guard and ft_board_setup(); this
 board builds without the QSPI driver.
 
@@ -77,7 +94,7 @@ diff --git a/arch/arm/mach-socfpga/sdmflash.c b/arch/arm/mach-socfpga/sdmflash.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/arm/mach-socfpga/sdmflash.c
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,298 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * The QSPI flash through the SDM's mailbox: works while the SDM keeps the flash.
@@ -85,48 +102,133 @@ new file mode 100644
 + */
 +
 +#include <command.h>
++#include <console.h>
++#include <cpu_func.h>
 +#include <cyclic.h>
++#include <env.h>
++#include <time.h>
 +#include <vsprintf.h>
-+#include <asm/arch/mailbox_s10.h>
 +#include <asm/arch/smc_api.h>
++#include <asm/gpio.h>
++#include <linux/delay.h>
 +#include <linux/errno.h>
 +#include <linux/kernel.h>
 +#include <linux/string.h>
 +
-+#define SDM_QSPI_SET_CS		0x34
-+#define SDM_QSPI_ERASE		0x38
-+#define SDM_QSPI_WRITE		0x39
-+#define SDM_QSPI_READ		0x3A
-+#define SDM_QSPI_DEV_INFO	0x74
++/* TF-A's asynchronous SiP calls (SVC v3): each job is polled for, with no BL31 timeout. */
++#define SIP_ASYNC_RESP_POLL	0x420000C8
++#define SIP_ASYNC_QSPI_OPEN	0x420000CC
++#define SIP_ASYNC_QSPI_CLOSE	0x420000CD
++#define SIP_ASYNC_QSPI_SET_CS	0x420000CE
++#define SIP_ASYNC_QSPI_ERASE	0x420000CF
++#define SIP_ASYNC_QSPI_WRITE	0x420000D0
++#define SIP_ASYNC_QSPI_READ	0x420000D1
++#define SIP_ASYNC_QSPI_DEV_INFO	0x420000D4
++#define SDM_CLIENT		0x2	/* any free ID: Linux allocates its own after U-Boot */
++#define SDM_JOBS		15	/* job 0xF is BL31's own synchronous job */
++
 +#define SDM_QSPI_CHUNK_WORDS	1024
 +#define SDM_QSPI_ERASE_BYTES	0x10000
 +#define SDM_QSPI_FLASH_BYTES	0x1000000
++#define SDM_ERASE_MS		15000	/* 64 KiB: ~1 s max, or 16 x 0.4 s if erased as 4 KiB */
++#define SDM_OP_MS		5000
++#define SDM_DRAIN_MS		60000	/* after a deadline, wait this long for the late reply */
 +
 +static u32 sdm_args[2 + SDM_QSPI_CHUNK_WORDS] __aligned(64);
++static u32 sdm_info_buf[64] __aligned(64);
++static unsigned int sdm_job;
++static unsigned long sdm_ops;
++static bool sdm_wedged;
++static struct gpio_desc sdm_led;
++
++static void sdm_led_set(int on)
++{
++	if (!dm_gpio_is_valid(&sdm_led) &&
++	    (dm_gpio_lookup_name("portb17", &sdm_led) ||
++	     dm_gpio_request(&sdm_led, "sdmflash") ||
++	     dm_gpio_set_dir_flags(&sdm_led, GPIOD_IS_OUT | GPIOD_ACTIVE_LOW))) {
++		sdm_led.dev = NULL;
++		return;
++	}
++	if (on < 0)
++		on = !dm_gpio_get_value(&sdm_led);
++	dm_gpio_set_value(&sdm_led, on);
++}
++
++/* Send one job and poll for its reply; out[0] = SDM error code, out[1] = reply bytes. */
++static int sdm_call(u32 fid, u64 a2, u64 a3, u64 a4, unsigned long ms, u64 *out)
++{
++	u64 args[4], ret[2] = { 0, 0 };
++	unsigned long start;
++	bool late = false;
++	int st;
++
++	if (sdm_wedged)
++		return -EIO;
++	sdm_job = (sdm_job + 1) % SDM_JOBS;
++	args[0] = (SDM_CLIENT << 4) | sdm_job;
++	args[1] = a2;
++	args[2] = a3;
++	args[3] = a4;
++	st = invoke_smc(fid, args, ARRAY_SIZE(args), NULL, 0);
++	if (st) {
++		printf("sdmflash: SMC 0x%x refused: %d\n", fid, st);
++		return -EIO;
++	}
++	/* A pending job and a parser error both read 4 (STATUS_ERROR): wait out the deadline. */
++	/* A late reply must be collected here, or a later job with this ID would take it. */
++	start = get_timer(0);
++	while ((st = invoke_smc(SIP_ASYNC_RESP_POLL, args, 1, ret, 2))) {
++		if (!late && get_timer(start) > ms) {
++			printf("sdmflash: SMC 0x%x: no reply in %lu ms; waiting for it\n", fid, ms);
++			late = true;
++		}
++		if (get_timer(start) > ms + SDM_DRAIN_MS) {
++			printf("sdmflash: SMC 0x%x: no reply at all; the SDM mailbox is unusable\n", fid);
++			sdm_wedged = true;
++			env_set("sdm_wedged", "1");
++			return -ETIMEDOUT;
++		}
++		udelay(50);
++		schedule();
++	}
++	if (late)
++		return -ETIMEDOUT;
++	if (!(++sdm_ops % 16))
++		sdm_led_set(-1);
++	if (out) {
++		out[0] = ret[0];
++		out[1] = ret[1];
++	}
++	if (ret[0]) {
++		printf("sdmflash: SMC 0x%x: SDM error 0x%llx\n", fid, ret[0]);
++		return -EIO;
++	}
++	return 0;
++}
 +
 +static void sdm_qspi_close(void)
 +{
-+	smc_send_mailbox(MBOX_QSPI_CLOSE, 0, NULL, 0, NULL, NULL);
++	sdm_call(SIP_ASYNC_QSPI_CLOSE, 0, 0, 0, SDM_OP_MS, NULL);
 +}
 +
 +static int sdm_qspi_open(void)
 +{
 +	int ret;
 +
-+	ret = smc_send_mailbox(MBOX_QSPI_OPEN, 0, NULL, 0, NULL, NULL);
++	ret = sdm_call(SIP_ASYNC_QSPI_OPEN, 0, 0, 0, SDM_OP_MS, NULL);
 +	if (ret) {
 +		/* A session left open by an earlier failure: close it and try once more. */
 +		sdm_qspi_close();
-+		ret = smc_send_mailbox(MBOX_QSPI_OPEN, 0, NULL, 0, NULL, NULL);
++		ret = sdm_call(SIP_ASYNC_QSPI_OPEN, 0, 0, 0, SDM_OP_MS, NULL);
 +	}
 +	if (ret) {
-+		printf("sdmflash: open: %d\n", ret);
++		printf("sdmflash: open failed\n");
 +		return ret;
 +	}
-+	sdm_args[0] = 0;
-+	ret = smc_send_mailbox(SDM_QSPI_SET_CS, 1, sdm_args, 0, NULL, NULL);
++	ret = sdm_call(SIP_ASYNC_QSPI_SET_CS, 0, 0, 0, SDM_OP_MS, NULL);
 +	if (ret) {
-+		printf("sdmflash: select: %d\n", ret);
++		printf("sdmflash: select failed\n");
 +		sdm_qspi_close();
 +	}
 +	return ret;
@@ -140,17 +242,20 @@ new file mode 100644
 +
 +static int sdm_info(void)
 +{
-+	static u32 info[16] __aligned(64);
-+	u32 n, rlen = ARRAY_SIZE(info);
++	u64 out[2];
++	u32 n;
 +	int ret;
 +
 +	ret = sdm_qspi_open();
 +	if (ret)
 +		return ret;
-+	ret = smc_send_mailbox(SDM_QSPI_DEV_INFO, 0, NULL, 0, &rlen, info);
-+	printf("sdmflash: info: %d, %u words:", ret, rlen);
-+	for (n = 0; !ret && n < rlen && n < ARRAY_SIZE(info); n++)
-+		printf(" %08x", info[n]);
++	memset(sdm_info_buf, 0, sizeof(sdm_info_buf));
++	flush_dcache_range((ulong)sdm_info_buf, (ulong)sdm_info_buf + sizeof(sdm_info_buf));
++	ret = sdm_call(SIP_ASYNC_QSPI_DEV_INFO, (ulong)sdm_info_buf, 0, 0, SDM_OP_MS, out);
++	invalidate_dcache_range((ulong)sdm_info_buf, (ulong)sdm_info_buf + sizeof(sdm_info_buf));
++	printf("sdmflash: info: %d, %llu bytes:", ret, ret ? 0 : out[1]);
++	for (n = 0; !ret && n < out[1] / 4 && n < ARRAY_SIZE(sdm_info_buf); n++)
++		printf(" %08x", sdm_info_buf[n]);
 +	printf("\n");
 +	sdm_qspi_close();
 +	return ret;
@@ -165,14 +270,12 @@ new file mode 100644
 +	if (ret)
 +		return ret;
 +	while (!ret && done < len) {
-+		sdm_args[0] = addr + done;
-+		sdm_args[1] = SDM_QSPI_ERASE_BYTES / 4;
-+		ret = smc_send_mailbox(SDM_QSPI_ERASE, 2, sdm_args, 0, NULL, NULL);
++		ret = sdm_call(SIP_ASYNC_QSPI_ERASE, addr + done, SDM_QSPI_ERASE_BYTES / 4, 0,
++			       SDM_ERASE_MS, NULL);
 +		if (ret)
-+			printf("sdmflash: erase at 0x%x: %d\n", addr + done, ret);
++			printf("sdmflash: erase at 0x%x failed\n", addr + done);
 +		else
 +			done += SDM_QSPI_ERASE_BYTES;
-+		schedule();
 +	}
 +	sdm_qspi_close();
 +	printf("sdmflash: erased 0x%x bytes at 0x%x: %s\n", done, addr, ret ? "FAILED" : "OK");
@@ -181,7 +284,8 @@ new file mode 100644
 +
 +static int sdm_rw(bool wr, u32 addr, u8 *mem, u32 len)
 +{
-+	u32 n, rlen, done = 0;
++	u32 n, done = 0;
++	u64 out[2];
 +	int ret;
 +
 +	ret = sdm_qspi_open();
@@ -189,32 +293,48 @@ new file mode 100644
 +		return ret;
 +	while (!ret && done < len) {
 +		n = min_t(u32, (len - done) / 4, SDM_QSPI_CHUNK_WORDS);
-+		sdm_args[0] = addr + done;
-+		sdm_args[1] = n;
 +		if (wr) {
++			sdm_args[0] = addr + done;
++			sdm_args[1] = n;
 +			memcpy(&sdm_args[2], mem + done, n * 4);
-+			ret = smc_send_mailbox(SDM_QSPI_WRITE, 2 + n, sdm_args, 0, NULL, NULL);
++			flush_dcache_range((ulong)sdm_args, (ulong)&sdm_args[2 + n]);
++			ret = sdm_call(SIP_ASYNC_QSPI_WRITE, (ulong)sdm_args, (2 + n) * 4, 0,
++				       SDM_OP_MS, NULL);
 +		} else {
-+			rlen = n;
-+			ret = smc_send_mailbox(SDM_QSPI_READ, 2, sdm_args, 0, &rlen,
-+					       (u32 *)(mem + done));
-+			if (!ret && rlen != n) {
-+				printf("sdmflash: read at 0x%x: %u words of %u\n",
-+				       addr + done, rlen, n);
++			flush_dcache_range((ulong)(mem + done), (ulong)(mem + done + n * 4));
++			ret = sdm_call(SIP_ASYNC_QSPI_READ, addr + done, (ulong)(mem + done), n * 4,
++				       SDM_OP_MS, out);
++			invalidate_dcache_range((ulong)(mem + done), (ulong)(mem + done + n * 4));
++			if (!ret && out[1] != n * 4) {
++				printf("sdmflash: read at 0x%x: %llu bytes of %u\n",
++				       addr + done, out[1], n * 4);
 +				ret = -EIO;
 +			}
 +		}
 +		if (ret)
-+			printf("sdmflash: %s at 0x%x: %d\n", wr ? "write" : "read",
-+			       addr + done, ret);
++			printf("sdmflash: %s at 0x%x failed\n", wr ? "write" : "read", addr + done);
 +		else
 +			done += n * 4;
-+		schedule();
 +	}
 +	sdm_qspi_close();
 +	printf("sdmflash: %s 0x%x bytes at 0x%x: %s\n", wr ? "wrote" : "read", done, addr,
 +	       ret ? "FAILED" : "OK");
 +	return ret;
++}
++
++/* Never returns. LED: steady = done; slow blink = nothing erased; fast blink = flash erased. */
++static void sdm_halt(int mode, const char *msg)
++{
++	unsigned long t = 0;
++
++	disable_ctrlc(1);
++	for (;; t++) {
++		if (!(t % 300))
++			printf("%s\n", msg);
++		sdm_led_set(mode == 0 ? 1 : mode == 1 ? (int)((t / 5) & 1) : (int)(t & 1));
++		mdelay(100);
++		schedule();
++	}
 +}
 +
 +static int do_sdmflash(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
@@ -229,6 +349,19 @@ new file mode 100644
 +		sdm_qspi_close();
 +		return CMD_RET_SUCCESS;
 +	}
++
++	if (argc == 3 && !strcmp(argv[1], "led")) {
++		sdm_led_set(!strcmp(argv[2], "on") ? 1 : !strcmp(argv[2], "off") ? 0 : -1);
++		return CMD_RET_SUCCESS;
++	}
++
++	if (argc == 3 && !strcmp(argv[1], "ctrlc")) {
++		disable_ctrlc(strcmp(argv[2], "on") != 0);
++		return CMD_RET_SUCCESS;
++	}
++
++	if (argc == 4 && !strcmp(argv[1], "halt"))
++		sdm_halt(!strcmp(argv[2], "ok") ? 0 : !strcmp(argv[2], "cycle") ? 1 : 2, argv[3]);
 +
 +	if (argc == 4 && !strcmp(argv[1], "erase")) {
 +		addr = hextoul(argv[2], NULL);
@@ -256,4 +389,7 @@ new file mode 100644
 +	   "sdmflash read <flash offset> <address> <bytes>\n"
 +	   "sdmflash erase <flash offset> <bytes>   (multiples of 0x10000)\n"
 +	   "sdmflash write <flash offset> <address> <bytes>\n"
-+	   "sdmflash close");
++	   "sdmflash close\n"
++	   "sdmflash led on|off|toggle   (the HPS LED; it also blinks during flash work)\n"
++	   "sdmflash ctrlc on|off\n"
++	   "sdmflash halt ok|cycle|fail <message>   (never returns: LED steady, slow or fast blink)");

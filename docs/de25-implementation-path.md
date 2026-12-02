@@ -84,7 +84,7 @@ All retrieved or read **2026-08-22** unless stated.
   public — cited as `PORT tree, path`. **Read only; never executed, modified, or checked out.**
 - `github.com/altera-fpga/linux-socfpga` branch `socfpga-6.18.20-lts` (the org formerly
   `altera-opensource`), and `github.com/terasic/linux-socfpga` branch `de25-nano-6.12.11-lts`.
-- Mainline U-Boot at tag `v2026.07`; mainline TF-A at tag `v2.15.0`.
+- Mainline U-Boot at tag `v2026.07`; mainline TF-A at tag `v2.15.0` (v2.16.0 since 2026-12-01).
 - LKML, both retrieved and read this pass:
   - Khairul Anuar Romli, **“[PATCH v6 1/2] dt-bindings: fpga: stratix10: add support for Agilex5”**,
     `lkml.iu.edu/2511.2/10025.html`, dated **2025-11-18** **[V]**.

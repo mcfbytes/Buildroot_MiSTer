@@ -51,7 +51,7 @@ danger is not `saveenv`, it is the environment **load** path.
 | Component | Pin | Why not Buildroot's own | Hash provenance |
 |---|---|---|---|
 | U-Boot | **v2026.07** (released 2026-07-07) | N/A as of **DU1 (2026-09-14)** -- switched to `BR2_TARGET_UBOOT_LATEST_VERSION=y`. Buildroot 2026.08 bundles 2026.07 as its own `LATEST_VERSION` default (`boot/uboot/Config.in:88`), the same version this file already pinned by hand, so the custom pin and `board/mister/de25nano/patches/uboot/uboot.hash` no longer buy anything -- removed in the same commit. (Historical reason, now stale: Buildroot 2026.05.2 shipped 2026.04.) | Buildroot's own `boot/uboot/uboot.hash` (header says "Locally computed") now carries the line `sha256 78e8bfc382fe388f9b55aa1daf8c563522a037779b5d4c349d1415e381f1243e u-boot-2026.07.tar.bz2` -- byte-identical to the value this repo independently GPG-verified against Thomas Rini's release signature on 2026-09-02 (EDDSA key `F3CEA8743D60E0192F9B4C7A2BE2A0F50ABFE40A`; the DE10 leg of the same fact is `docs/uboot-mainline-port.md` §3.6). `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` still fails closed on any future drift; it just checks against Buildroot's line instead of ours now. **[V, DU1 2026-09-14]** |
-| TF-A | **v2.15.0** | Buildroot 2026.05.2 tops out at v2.12, which has **no Agilex 5 platform** — a custom version is the only route, not a preference | **TOFU, honestly labelled.** trustedfirmware.org publishes no release tarballs and no signed manifest. Anchored on annotated tag `v2.15.0` (object `9ad327a8…`) → commit `da738d5eae93af342fdc4995dd3c05acb4c9d757`, confirmed from a **second, independent clone**. The tag *is* PGP-signed (RSA `5D6F8960…`, Olivier Deprez/Arm) but that key is on **neither** keys.openpgp.org nor keyserver.ubuntu.com (both 404, 2026-09-02), so the signature could **not** be verified **[V that it is unverifiable today]** |
+| TF-A | **v2.16.0** (since 2026-12-01; v2.15.0 before) | Buildroot 2026.05.2 tops out at v2.12, which has **no Agilex 5 platform** — a custom version is the only route, not a preference | **TOFU, honestly labelled.** trustedfirmware.org publishes no release tarballs and no signed manifest. Anchored on annotated tag `v2.15.0` (object `9ad327a8…`) → commit `da738d5eae93af342fdc4995dd3c05acb4c9d757`, confirmed from a **second, independent clone**. The tag *is* PGP-signed (RSA `5D6F8960…`, Olivier Deprez/Arm) but that key is on **neither** keys.openpgp.org nor keyserver.ubuntu.com (both 404, 2026-09-02), so the signature could **not** be verified **[V that it is unverifiable today]** *v2.16.0: tag signature verified against the tagger's GitHub-published key; details in `arm-trusted-firmware.hash`.* |
 
 Both hash files live under the existing `BR2_GLOBAL_PATCH_DIR`
 (`board/mister/de25nano/patches/`), the same mechanism the kernel's `linux.hash` uses —
@@ -70,11 +70,11 @@ shapes worth knowing:
   (`package/pkg-download.mk:119`), so the excuse does not apply and the same exit 3 results **[V]**.
 
 **Filename gotcha, ATF only.** Buildroot's git backend names its tarball
-`arm-trusted-firmware-v2.15.0-**git4**.tar.gz`, where `4` is `BR_FMT_VERSION_git` — the archive
+`arm-trusted-firmware-v2.16.0-**git4**.tar.gz`, where `4` is `BR_FMT_VERSION_git` — the archive
 *format* version. A Buildroot bump that changes it changes both the filename and the hash, and the
 build fails closed until both are re-derived **[V]**.
 
-**The version pairing (U-Boot 2026.07 + TF-A v2.15.0) is [U]** — this is ADR 0029 D4's "left open"
+**The version pairing (U-Boot 2026.07 + TF-A v2.16.0) is [U]** — this is ADR 0029 D4's "left open"
 item, and building green does not close it. Terasic and Altera document only vendor forks
 (`u-boot-socfpga socfpga_v2023.10` + `arm-trusted-firmware socfpga_v2.10.0`).
 
@@ -83,17 +83,16 @@ U-Boot `2025.01-gd0f8813fd6bf` — the head of Terasic's public `github.com/tera
 branch `de25-nano-v2025.01` — with TF-A `v2.12.0(release):de25_nano_revA_v1.0`, Terasic's public
 `arm-trusted-firmware` branch `de25-nano-v2.12.0`. That TF-A is Altera's downstream
 `socfpga_v2.12.0` plus **exactly one change**: the boot and crash console moved from UART0 to
-UART1 (`plat/intel/soc/common/include/platform_def.h`). We carry the same two-line change
-against v2.15.0 (`board/mister/de25nano/patches/arm-trusted-firmware/0001-…uart1.patch`) so
-BL31's banner and any panic are visible on the header UART at bring-up (§11). Upstream v2.15.0
-already contains the rest of Altera's Agilex 5 downstream work (the `mailbox_init()` re-init in
+UART1 (`plat/intel/soc/common/include/platform_def.h`). We make the same change, on v2.16.0 with
+the build option `SOCFPGA_UART_CONFIG=1` (on v2.15.0 a carried patch did it), so BL31's banner and
+any panic are visible on the header UART at bring-up (§11). Upstream already contains the rest of Altera's Agilex 5 downstream work (the `mailbox_init()` re-init in
 `bl31_plat_setup.c`, the handoff offsets), which is why nothing else is carried. The factory
 SPL's own config, from the same public branch: `SPL_FIT_SIGNATURE=y` with no keys (hash-only),
 `SPL_LOAD_FIT_ADDRESS=0x82000000`, `SPL_ATF_NO_PLATFORM_PARAM=y`, `HANDOFF=y` +
 `BLOBLIST_ADDR=0x72000` (the value §4.4 guessed, confirmed), boot order mmc→flash0→nand, and
 `plat->dualport = 0` forced in `sdram_agilex5.c`.
 
-**Cortex-A76 errata (2026-11-24).** TF-A v2.15.0's `agilex5` `platform.mk` turns on one erratum,
+**Cortex-A76 errata (2026-11-24).** TF-A's `agilex5` `platform.mk` (v2.15.0 and v2.16.0) turns on one erratum,
 `ERRATA_A55_1530923`. The #318 boot log reported four A76 workarounds as "missing" on this
 silicon: 1946160, 2356586, 2743102 and 3888013. The defconfig enables those four through
 `BR2_TARGET_ARM_TRUSTED_FIRMWARE_ADDITIONAL_VARIABLES`.
@@ -117,8 +116,8 @@ silicon: 1946160, 2356586, 2743102 and 3888013. The defconfig enables those four
 | `board/mister/de25nano/uboot-dts/socfpga_agilex5_de25nano-u-boot.dtsi` | U-Boot additions: `stdout-path`, mmc caps, FIT tweaks (§5, §6) |
 | `board/mister/de25nano/patches/uboot/0001-configs-socfpga_soc64-guard-mtdids-mtdparts-env.patch` | carried U-Boot patch: env build fix (§8) |
 | `board/mister/de25nano/patches/uboot/0002-mmc-sdhci-cadence-pulse-resets-in-probe.patch` | carried U-Boot patch: SD reset pulse (§8) |
-| `board/mister/de25nano/patches/arm-trusted-firmware/0001-…uart1.patch`, `0002-…fpga-config-address-contract.patch` | the two carried TF-A patches (§8) |
-| `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` | TOFU hash for the v2.15.0 git tarball |
+| `board/mister/de25nano/patches/arm-trusted-firmware/0002-…fpga-config-address-contract.patch` | the carried TF-A patch (§8) |
+| `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` | hashes for the v2.16.0 git tarball and the dtc release its `contrib/dtc` needs (§8) |
 | `Makefile` (`de25` recipe) | post-build assertions for `images/bl31.bin` and `images/u-boot.itb` |
 
 **Why `uboot-dts/` is a subdirectory.** The U-Boot board file and the *kernel* board file share a
@@ -701,11 +700,12 @@ assert.
 
 ---
 
-## 8. The carried patches — three U-Boot, two TF-A
+## 8. The carried patches — three U-Boot, one TF-A
 
 **The third U-Boot patch (2026-12-01):** `0003-arm-socfpga-sdmflash-command.patch` adds `sdmflash`
 (`CONFIG_CMD_SOCFPGA_SDMFLASH`): info, read, erase in 64 KiB units, write in 4 KiB chunks, close,
-range-checked against the 16 MiB flash. It is a port of jclark/de25-nano-debian's command (MIT;
+range-checked against the 16 MiB flash, through TF-A's asynchronous calls (§14), plus the HPS
+LED and the halts the update script ends on. It is a port of jclark/de25-nano-debian's command (MIT;
 the licence is in the patch header) onto mainline v2026.07. Neither mainline U-Boot nor Altera's
 fork has an equivalent: the fork's RSU code writes through `spi_flash_*`, which needs the flash
 handed to the HPS, and the factory image keeps it with the SDM. §14 has the rest.
@@ -728,12 +728,31 @@ without it.
   CAPS0 `0x00200000` / CAPS1 `0x6`, timers okay. **Not run on hardware.**
 - **Upstreamable**, not submitted.
 
-TF-A carries `patches/arm-trusted-firmware/0001-plat-intel-agilex5-route-bl31-console-to-uart1.patch`
-(2026-09-14): two macro values, boot and crash console to UART1, the header UART. Terasic's own
-BL31 makes exactly this change (§2). Visibility only; `bl31.bin` and `u-boot.itb` hashes in §5b
-are from the build with this patch alone.
+**TF-A v2.16.0 (2026-12-01).** BL31's boot and crash consoles go to UART1, the header UART, which is
+the change Terasic's own BL31 makes (§2). On v2.15.0 that took a carried patch,
+`0001-plat-intel-agilex5-route-bl31-console-to-uart1` (2026-09-14). v2.16.0 has a build option for
+it, `SOCFPGA_UART_CONFIG=1`, set in the defconfig, so the patch is gone. `bl31.bin` and
+`u-boot.itb` hashes in §5b are from the v2.15.0 build with that patch alone.
 
-**The second TF-A patch (2026-11-17):**
+v2.16.0 also brings upstream commit `9578fa2d` ("synchronize mailbox CIN update with doorbell"): a
+mailbox command longer than the 32-word FIFO now has its write pointer published before each
+doorbell. `sdmflash`'s 1,026-word writes are such commands (§14).
+
+v2.16.0 builds libfdt and zlib from git submodules (`contrib/dtc`, `contrib/zlib`), which
+Buildroot's git tarball leaves out (`git archive` packs no submodule content). `external.mk` fills
+them:
+- dtc from kernel.org's `dtc-1.8.1.tar.xz`, the exact release the submodule pins (tag `b9ba3602`
+  → commit `8f48565e`), hashed in `arm-trusted-firmware.hash` from kernel.org's
+  `sha256sums.asc`. Buildroot's own dtc is 1.7.2, older than the pin, also in 2026.11-rc3.
+- zlib from Buildroot's `libzlib` source (1.4; TF-A pins 1.3.2), via
+  `ARM_TRUSTED_FIRMWARE_PATCH_DEPENDENCIES` as qt5webengine does, so Buildroot's own
+  `libzlib.hash` checks it. zlib reaches only BL2, which we build and do not ship: `bl31.elf` has
+  no zlib symbol, and `bl31.bin` was identical with either version.
+
+Buildroot 2026.11-rc3 still tops out at TF-A v2.12, so this pin and these two stay until a
+Buildroot release carries TF-A ≥ v2.16 with its submodules.
+
+**The TF-A patch, `0002` (2026-11-17; the number is kept, since docs cite it):**
 `patches/arm-trusted-firmware/0002-plat-intel-agilex5-fpga-config-address-contract.patch`. It is
 what lets a vanilla kernel program the fabric. One file, `plat/intel/soc/common/socfpga_sip_svc.c`,
 Agilex 5 only:
@@ -912,7 +931,7 @@ Then, in order:
 | Expect | Means |
 |---|---|
 | any output at all on uart1 @115200 8N1 | the alias/`stdout-path` pair is right. **Silence here is the failure this board file exists to prevent** |
-| **`NOTICE:  BL31: v2.15.0…` lines on the header UART** | **expected as of 2026-09-14 — their absence is now a finding.** The carried patch `patches/arm-trusted-firmware/0001-plat-intel-agilex5-route-bl31-console-to-uart1.patch` points TF-A's boot and crash consoles at UART1 (`0x10C02100`, the header), which is exactly the one change Terasic's own BL31 makes against Altera's downstream branch. *Historical text follows — it described the unpatched build:* absence was not failure because TF-A's Agilex 5 platform registers its console at `PLAT_INTEL_UART_BASE`, which is `PLAT_UART0_BASE = 0x10C02000` **[V `plat/intel/soc/common/include/platform_def.h:156`, `plat/intel/soc/agilex5/include/socfpga_plat_def.h:154`, `bl31_plat_setup.c:61`]** — that is **uart0**, not the DE25's header UART at `0x10C02100`. So BL31 runs and says nothing on the cable you are watching. Do not read a missing BL31 banner as "BL31 did not run"; the thing that proves BL31 ran is the U-Boot banner on the next line, because U-Boot is BL33 and only BL31 gets there. (If you need BL31's own output, uart0 is exposed on the HPS header pins, or `PLAT_INTEL_UART_BASE` can be re-pointed in a TF-A rebuild — neither is needed for a normal bring-up.) |
+| **`NOTICE:  BL31: v2.15.0…` lines on the header UART** | **expected as of 2026-09-14 — their absence is now a finding.** `SOCFPGA_UART_CONFIG=1` (TF-A v2.16.0; on v2.15.0 a carried patch did the same) points TF-A's boot and crash consoles at UART1 (`0x10C02100`, the header), which is exactly the one change Terasic's own BL31 makes against Altera's downstream branch. *Historical text follows — it described the unpatched build:* absence was not failure because TF-A's Agilex 5 platform registers its console at `PLAT_INTEL_UART_BASE`, which is `PLAT_UART0_BASE = 0x10C02000` **[V `plat/intel/soc/common/include/platform_def.h:156`, `plat/intel/soc/agilex5/include/socfpga_plat_def.h:154`, `bl31_plat_setup.c:61`]** — that is **uart0**, not the DE25's header UART at `0x10C02100`. So BL31 runs and says nothing on the cable you are watching. Do not read a missing BL31 banner as "BL31 did not run"; the thing that proves BL31 ran is the U-Boot banner on the next line, because U-Boot is BL33 and only BL31 gets there. (If you need BL31's own output, uart0 is exposed on the HPS header pins, or `PLAT_INTEL_UART_BASE` can be re-pointed in a TF-A rebuild — neither is needed for a normal bring-up.) |
 | `U-Boot 2026.07 …` banner | the FIT parsed, BL31 ran, BL33 entered — i.e. the whole §2 pairing works. This is the [U] that only hardware closes |
 | `DRAM:  1 GiB` | `dram_init()` took the `fdtdec` branch (§4.4). If instead U-Boot dies before the banner with `Missing SPL hand-off info`, `CONFIG_HANDOFF` came back on |
 | `Loading Environment from FAT... ` then either `OK` or `Unable to read "uboot.env" from mmc0:1...` | §10. **`Loading Environment from UBI` must NEVER appear.** If it does, stop and do not boot again until the config is fixed — that message means the QSPI is being attached |
@@ -1013,7 +1032,8 @@ design) ends up on the generation's firmware and HPS-first phase-1 (ADR 0035, "S
 
 | Part | Where | Role |
 |---|---|---|
-| `sdmflash` | patch `0003`, `CONFIG_CMD_SOCFPGA_SDMFLASH=y` in `uboot.fragment` | the SDM's QSPI mailbox commands through BL31's `INTEL_SIP_SMC_MBOX_SEND_CMD` |
+| `sdmflash` | patch `0003`, `CONFIG_CMD_SOCFPGA_SDMFLASH=y` in `uboot.fragment` | the SDM's QSPI mailbox commands through BL31's asynchronous SiP calls (below); also the HPS LED and the final halt |
+| BL31 | TF-A **v2.16.0** | needed for writes: upstream `9578fa2d` publishes the mailbox write pointer before each doorbell, which a 1,026-word write command depends on |
 | preboot | `CONFIG_PREBOOT` in `uboot.fragment` | sources `de25-qspi/flash.scr` from p1 if it is there, on every boot |
 | `flash.scr` | `board/mister/de25nano/de25-qspi-flash.cmd`, wrapped by `post-image.sh` | acts only when `de25-qspi/write-on-boot.rpd` is on p1 |
 | the image | `package/de25-qspi-image` (`BR2_PACKAGE_DE25_QSPI_IMAGE`, **on** in the defconfig since 2026-12-01) | downloads Altera's 26.3 DE25-Nano `ghrd.hps.jic` and `ghrd.hps.rbf` from rocketboards (pinned SHA-256s), and `jic2rpd.py` converts the `.jic` into the raw flash bytes, 2,502,656 B (below) |
@@ -1025,21 +1045,65 @@ design) ends up on the generation's firmware and HPS-first phase-1 (ADR 0035, "S
    crc32 must match.
 2. **Delete the request** before the flash is touched. Whatever happens next, nothing reruns by
    itself.
-3. Read the whole flash (about 75 s at jclark's measurement). If its start already equals the
-   image, say so and boot on: nothing is written.
+3. Read the whole flash twice and compare the two reads, so the backup JTAG recovery depends on
+   is not a silent misread. If its start already equals the image, say so and boot on: nothing
+   is written.
 4. Save the whole old flash to p1 as `de25-qspi/saved-<crc32>.rpd`, unless that file is already
    there, then read it back and check its crc32.
-5. Erase all 16 MiB, write the image, read it back and compare. On a failure here, erase and
+5. A test write that changes no bit: write `0xFF` over the last 4 KiB block. On NOR flash,
+   programming only clears bits, so all-ones changes nothing (MT25QU128 has no on-die ECC to
+   disturb). It sends the same 1,026-word command the real write uses, before anything is
+   erased.
+6. Erase all 16 MiB, write the image, read it back and compare. On a failure here, erase and
    write once more.
-6. Success: print the power-cycle instruction and stop. The SDM reads the flash only at power-on.
-7. Failure: record the step in `de25-qspi/write-on-boot-failed.txt`. Before the erase, boot on:
-   nothing changed. After it, stop with the JTAG instructions and the saved file's name.
+7. Success: `sdmflash halt ok`, which repeats the power-cycle instruction on serial and holds the
+   LED steady. The SDM reads the flash only at power-on.
+8. Failure: record the step in `de25-qspi/write-on-boot-failed.txt` (if p1 has room for it).
+   After the erase: `sdmflash halt fail`, with the JTAG instructions, the saved file's name and a
+   fast-blinking LED. Before the erase, if an SDM command failed: `sdmflash halt cycle`, with a
+   slow-blinking LED and a request to power-cycle. Booting Linux then could meet a mailbox BL31
+   left mid-command, and a power cycle clears it. The request is already gone, so the next boot
+   is normal. Before the erase with every SDM command fine (a FAT or crc problem): boot on.
+
+**What the user sees.** All of this runs in U-Boot, before Linux, so before the exFAT partition is
+grown and before anything lights HDMI. **The screen stays blank throughout; that is expected.**
+The HPS LED is the only signal without a serial cable:
+
+| HPS LED | Meaning |
+|---|---|
+| on, then blinking | checking, reading, saving, writing. Do not unplug |
+| steady on, nothing else happening | done. Unplug the power, wait five seconds, plug it in again |
+| slow blink (1 Hz), forever | stopped before any erase. Power-cycle; the board boots normally |
+| fast blink (5 Hz), forever | failed after the erase: the board needs a JTAG reflash |
+| off, then Linux boots | nothing written (already up to date, or a FAT/crc problem) |
+
+Once Linux runs, its `hps_led0` (gpio-leds) owns the same LED and blinks it for its own
+reasons; that is not the update.
+
+The whole update takes a few minutes, most of it the read and the 16 MiB save. The script turns
+Ctrl-C off while it runs, and both halts are C loops, so a stray key on serial cannot cut a step
+short.
+
+**How `sdmflash` talks to the SDM.** BL31's synchronous `INTEL_SIP_SMC_MBOX_SEND_CMD` waits about
+0.4 s for a reply. After that it returns a timeout and leaves the late reply in the mailbox for
+the next command, with the same job ID, so every reply after it is off by one. A 64 KiB erase can
+take up to about 1 s. So `sdmflash` uses TF-A's asynchronous calls instead
+(`ALTERA_SIP_SMC_ASYNC_QSPI_*`, `0x420000CC`–`D4`, SVC v3, on by default for agilex5). Each job
+gets its own ID (client 2, jobs 0–14) and is polled with `ALTERA_SIP_SMC_ASYNC_RESP_POLL` against
+its own deadline: 15 s per 64 KiB erase (about 1 s at most for a 64 KiB sector, but 6.4 s if the
+SDM erased it as sixteen 4 KiB sub-sectors), 5 s for anything else. A job past its deadline is
+still polled for up to 60 s more. Its late reply must be collected: TF-A frees a job's
+descriptor only when a poll finds its reply, and a later job reusing the ID would otherwise take
+that stale reply as its own. With no reply at all, every later call fails at once and
+`sdm_wedged=1` is set. Note that a poll returns
+`STATUS_ERROR` (4) both for "not yet" and for a parser error (`smc_ret()` with no arguments), so
+`sdmflash` treats 4 as pending until the deadline.
 
 **What it does not guarantee.** Steps 5–6 are the exposed window (gate B4). A power cut there
 leaves a flash the SDM cannot start from, and the board needs a JTAG reflash: the saved file or
-the factory image (`docs/user/de25-recovery.md`). The output is serial-only. The HPS LED pattern
-jclark uses needs `CONFIG_LED` and a `hps_led0` node in our U-Boot device tree, which it does not
-have yet.
+the factory image (`docs/user/de25-recovery.md`). The LED is `portb` 17 on HPS `gpio1`, enabled in
+our U-Boot device tree for this alone; whether the pin is muxed to the LED before our image is
+in the flash depends on the phase-1 already there, which is unverified.
 
 **The image (2026-12-01).** The owner chose Altera's stock 26.3 image over merging our own SPL. It
 has been run on this board, it can be checked by hash, and recovery is a public file. A `.jic` is
@@ -1065,7 +1129,14 @@ U-Boot SPL, which is GPL-2.0, so a release that ships it names its source: Alter
 **Owed** *(the package is on by owner decision, 2026-12-01; these gate telling users it is safe)*:
 - Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1 (gate B6): JTAG-load
   `ghrd.hps.jic` on the owner's board and boot our card, with no flash write;
-- one run on the owner's board with JTAG at hand. That run also measures the window;
+- one run on the owner's board with JTAG at hand. That run also measures the window, the read
+  time and the slowest sector erase, and checks the LED;
+- the asynchronous calls and TF-A v2.16.0 on hardware: both are new since the #318 tester's runs;
+- **`reset` in U-Boot and `reboot` in Linux under v2.16.0**, before a tester gets it. v2.16 turns
+  the MMU off before sending the SDM its reset command (`socfpga_psci.c`, Altera commit
+  `1b4506bc`), which takes a spinlock with exclusive accesses to non-cacheable memory. If the
+  interconnect has no global monitor for that, reboots hang (power-cycle recovers; not a
+  brick). The fix would be a small patch moving `disable_mmu_icache_el3()` after the send;
 - the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
   flash, step 3 fails before any erase and the board boots on, which is safe. But a later
   generation would then need another route (D2.16).

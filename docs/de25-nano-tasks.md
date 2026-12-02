@@ -99,6 +99,9 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
     25.1.1 core over 26.3.0 SDM firmware was refused with a matching hash, and through Linux the
     refusal hung the service layer for good ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md)
     §12). D2.11's loader needs the same check. The kernel hang itself is a candidate upstream fix.
+    The running version is readable through BL31's `INTEL_SIP_SMC_FIRMWARE_VERSION`, exposed by
+    the service layer as `COMMAND_FIRMWARE_VERSION`, so the loader can publish it. Its encoding
+    needs one readout per version (same §12).
   - First board: record the address in U-Boot's `Loading Device Tree to` line. It must be below
     `0x9DF0_0000` (§11 there).
 - **D2.10.** Gates added or changed: **B2b** (hash across compiles; test 1 passed 2026-11-28,

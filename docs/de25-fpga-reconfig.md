@@ -1041,6 +1041,17 @@ keeps polling while BL31 answers OK or BUSY, with no overall timeout, and never 
 `completed` never catches up with `generation`. The pre-load check (item 3) is therefore the only
 clean refusal. The kernel bug is worth reporting upstream once traced.
 
+**The running SDM firmware version can be read [source-read 2026-12-01, not run].** Our BL31
+(TF-A v2.15.0) answers `INTEL_SIP_SMC_FIRMWARE_VERSION` (`0xC200001F`), a fast SMC. It sends the
+SDM a `CONFIG_STATUS` mailbox command and returns word 1 masked with `0x00FFFFFF`
+(`socfpga_sip_svc.c:660-680`, `socfpga_mailbox.h:227-229`). The 7.4 service layer has it as
+`COMMAND_FIRMWARE_VERSION`, returned in `kaddr1` (`stratix10-svc.c:605`, `:785`). No in-tree
+driver calls it. So `de25-fpga-load` could publish it as a `firmware_version` attribute, and the
+pre-load check could compare it with the manifest's `generation.sdm_firmware`. Still owed:
+- how the 24-bit value encodes a release (`25.1.1` and `26.3.0`): read on one board at each
+  version;
+- that the call stays safe while the SDM is refusing or hung.
+
 **What this leaves for core switching:**
 
 1. **The loader.** *Packaged 2026-11-27* as `package/de25-fpga-load` (Appendix A of

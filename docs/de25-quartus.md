@@ -185,8 +185,13 @@ PLL tie-off logic in that bank.
 Platform Designer, with no pin, memory or clock change, moved the HPS IO hash
 (`EA2C2695…` → `23B85775…`). The IO hash stayed the same. So a base generation must already
 expose every bridge and interrupt a core may use (LW, H2F, F2SDRAM, FPGA-to-HPS, the `f2h_irq`
-lines); exposing one later is a new generation (ADR 0036). Which of these Altera's 26.3
-baseline exposes, as built into generation 1's cores, is **[U]**.
+lines); exposing one later is a new generation (ADR 0036). Altera's 26.3 baseline
+`agilex_hps.ip`, used unchanged, already exports all of them: `lwhps2fpga`, `hps2fpga`,
+`f2sdram`, `fpga2hps` (ACE5-Lite, 256-bit) and all 64 `f2h_irq` lines. Cores that drive LW,
+F2SDRAM, a live `fpga2hps` master and `f2h_irq` 11/12 all read `DF9589F2…` at `0x6A374`
+**[V: the core framework's 26.3.0 Build 114 builds, 2026-12-02]**. The hash follows what the HPS
+component exports, not whether fabric logic drives it. A design that exports a different set
+(Terasic's GHRD, for one) has a different hash.
 
 ## 6. What a core build must do
 

@@ -271,8 +271,8 @@ mkdir -p "$payload/linux" "$binaries_dir/$SETUP_DIR"
 gzip -n -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.gz.tmp"
 mv "$payload/linux/linux.img.gz.tmp" "$payload/linux/linux.img.gz"
 note "staged $PAYLOAD_DIR/linux/linux.img.gz ($(wc -c <"$payload/linux/linux.img.gz" | tr -d ' ') bytes)"
-# Main and the Menu core land in /media/fat's root (package/de25-main, package/de25-menu-core).
-for f in de25-main/MiSTer de25-menu/menu.rbf; do
+# Main, the Menu core and its manifest (Main reads <core>.json) land in /media/fat's root.
+for f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
 	[ -f "$binaries_dir/$f" ] || continue
 	cp -p "$binaries_dir/$f" "$payload/${f#*/}"
 	note "staged $PAYLOAD_DIR/${f#*/}"

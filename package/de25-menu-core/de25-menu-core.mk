@@ -27,7 +27,7 @@ endef
 
 define DE25_MENU_CORE_INSTALL_IMAGES_CMDS
 	$(INSTALL) -D -m 0644 $(@D)/menu_DE25.core.rbf $(BINARIES_DIR)/de25-menu/menu.rbf
-	$(INSTALL) -D -m 0644 $(@D)/menu_DE25.core.json $(BINARIES_DIR)/de25-menu/menu_DE25.core.json
+	$(INSTALL) -D -m 0644 $(@D)/menu_DE25.core.json $(BINARIES_DIR)/de25-menu/menu.json
 endef
 
 $(eval $(generic-package))

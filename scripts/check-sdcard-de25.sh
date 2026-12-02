@@ -483,7 +483,7 @@ else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
 				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' \
-				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' \
+				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
 				-e 'de25-boot/' -e 'de25-boot/core.scr' -e 'de25-boot/boot.raw.gz' \
 				-e 'de25-boot/install.raw.gz' -e 'de25-boot/install-flag.bin' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \

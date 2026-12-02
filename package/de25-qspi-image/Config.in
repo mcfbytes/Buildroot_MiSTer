@@ -1,0 +1,10 @@
+config BR2_PACKAGE_DE25_QSPI_IMAGE
+	bool "de25-qspi-image"
+	depends on BR2_aarch64
+	help
+	  Altera's DE25-Nano 26.3 flash image (ghrd.hps.jic), converted
+	  to the raw bytes the flash holds. The SD card then carries a
+	  request that U-Boot's first boot writes to the board's QSPI,
+	  SDM firmware included, once (docs/de25-uboot.md §14).
+
+	  Enabling this makes every card built a flash-writing card.

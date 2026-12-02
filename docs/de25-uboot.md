@@ -1016,7 +1016,8 @@ design) ends up on the generation's firmware and HPS-first phase-1 (ADR 0035, "S
 | `sdmflash` | patch `0003`, `CONFIG_CMD_SOCFPGA_SDMFLASH=y` in `uboot.fragment` | the SDM's QSPI mailbox commands through BL31's `INTEL_SIP_SMC_MBOX_SEND_CMD` |
 | preboot | `CONFIG_PREBOOT` in `uboot.fragment` | sources `de25-qspi/flash.scr` from p1 if it is there, on every boot |
 | `flash.scr` | `board/mister/de25nano/de25-qspi-flash.cmd`, wrapped by `post-image.sh` | acts only when `de25-qspi/write-on-boot.rpd` is on p1 |
-| the request | `de25-qspi/write-on-boot.rpd` + `write-on-boot.txt` (its crc32), staged by `post-image.sh` from `board/mister/de25nano/qspi/hps.rpd` and its pinned `hps.rpd.sha256` | absent until a generation image is committed there; until then the card carries the script and no request |
+| the image | `package/de25-qspi-image` (`BR2_PACKAGE_DE25_QSPI_IMAGE`, **off** in the defconfig) | downloads Altera's 26.3 DE25-Nano `ghrd.hps.jic` and `ghrd.hps.rbf` from rocketboards (pinned SHA-256s), and `jic2rpd.py` converts the `.jic` into the raw flash bytes, 2,502,656 B (below) |
+| the request | `de25-qspi/write-on-boot.rpd` + `write-on-boot.txt` (its crc32), staged by `post-image.sh` | only when that package is on; otherwise the card carries the script and no request |
 | the audit | `MISTER_DE25_QSPI_PREBOOT` in `external.mk` | the build fails if `sdmflash` is compiled in and `CONFIG_PREBOOT` is not that exact line |
 
 **The script, in order.** Each step runs only if all before it passed.
@@ -1040,9 +1041,30 @@ the factory image (`docs/user/de25-recovery.md`). The output is serial-only. The
 jclark uses needs `CONFIG_LED` and a `hps_led0` node in our U-Boot device tree, which it does not
 have yet.
 
-**Owed before the request ships on a card:**
-- the generation image itself, with our own SPL merged in (`sof_with_hps`), so the SPL it carries
-  is one we build (gate B6);
+**The image (2026-12-01).** The owner chose Altera's stock 26.3 image over merging our own SPL. It
+has been run on this board, it can be checked by hash, and recovery is a public file. A `.jic` is
+the Programmer's container, not a flash image:
+- a header of tagged records: `JIC`, the Programmer version, device `A5EB013BB23BCS`, flash
+  `MT25QU128`;
+- record `0x1C`: a 12-byte sub-header, then the 16 MiB flash image with **every byte
+  bit-reversed**;
+- a trailer and a checksum.
+
+Writing the file as it is would put that header at flash offset 0. `jic2rpd.py` instead takes
+record `0x1C`, un-reverses the bits and checks the result byte for byte against `ghrd.hps.rbf`:
+four identical SDM firmware (CMF) copies at `0x0`/`0x80000`/`0x100000`/`0x180000`, the HPIO and
+HPS sections at `0x200000`, and `0xFF` everywhere else. It also checks HPS IO hash `DF9589F2…4B1F`
+at `0x200348`, then trims the trailing `0xFF`: the script erases all 16 MiB first, so the flash
+ends up identical. No Quartus is involved, so CI builds it like any other package.
+
+**Licence.** The baseline's licence (pinned in `de25-qspi-image.hash`) is MIT-style: Altera
+devices only, which this image is, plus export-control terms. The image also carries Altera's
+U-Boot SPL, which is GPL-2.0, so a release that ships it names its source: Altera's
+`u-boot-socfpga` at the 26.3 GSRD tag.
+
+**Owed before the package is turned on:**
+- Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1 (gate B6): JTAG-load
+  `ghrd.hps.jic` on the owner's board and boot our card, with no flash write;
 - one run on the owner's board with JTAG at hand. That run also measures the window;
 - the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
   flash, step 3 fails before any erase and the board boots on, which is safe. But a later

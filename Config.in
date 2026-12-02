@@ -75,6 +75,7 @@ endmenu
 
 menu "FPGA loading (out-of-tree)"
 	source "$BR2_EXTERNAL_MISTER_PATH/package/de25-fpga-load/Config.in"
+	source "$BR2_EXTERNAL_MISTER_PATH/package/de25-qspi-image/Config.in"
 endmenu
 
 menu "Input-device userspace tooling"

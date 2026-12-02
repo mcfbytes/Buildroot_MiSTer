@@ -112,6 +112,8 @@ route instead of a Linux writer:
   "blank part first". Gate B4 measures that window, and an RSU-style order stays a later
   refinement.
 
+The image is Altera's stock 26.3 DE25-Nano `ghrd.hps.jic`, SPL included (owner, 2026-12-01). It is
+converted at build time by `package/de25-qspi-image`, which ships off until the owner's board run.
 Details and what is owed: [`de25-uboot.md`](../de25-uboot.md) §14.
 
 - **The user is told first.** The release notes, the card's `README.txt` and

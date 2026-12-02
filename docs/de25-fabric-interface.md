@@ -117,7 +117,8 @@ A core with video carries the scan-out block at LW `0x1_2000` (CPU `0x2001_2000`
 HDMI at a fixed 1080p60 and sets up the ADV7513 itself, about 200 ms after the host releases the
 fabric. It shows the core's own picture until software sets `CTRL`, then scans out a linear
 XRGB8888 framebuffer in HPS DDR over the F2SDRAM port, scaled by the largest whole factor up to
-4× that fits and centred on black **[S: from our first RTL of the block, simulated only]**.
+4× that fits and centred on black **[S: from our first RTL of the block, simulated only;
+unconfirmed for the Menu core's block]**.
 
 **Register map** (word offsets from the block's base):
 

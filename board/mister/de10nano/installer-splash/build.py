@@ -52,9 +52,9 @@ def sprite(path, size):
     return path
 
 
-def label(path, text, w, h, fill, gravity="center", interline=1):
-    TEXT[path] = (text, w, h, fill, gravity, interline)
-    run(["magick", "-background", "none", "-fill", fill, "-font", FONT_B,
+def label(path, text, w, h, fill, gravity="center", interline=1, font=FONT_B):
+    TEXT[path] = (text, w, h, fill, gravity, interline, font)
+    run(["magick", "-background", "none", "-fill", fill, "-font", font,
          "-interline-spacing", str(interline),
          "-size", f"{w}x{h}", "-gravity", gravity, f"label:{text}",
          "-trim", "+repage", f"PNG32:{path}"])
@@ -193,9 +193,9 @@ def compose(base, parts, scale, out):
             cmd += ["(", big, ")", "-geometry",
                     f"+{x*scale + (px - bw)//2}+{y*scale + (px - bh)//2}", "-composite"]
     for p, x, y in words:
-        text, w, h, fill, gravity, interline = TEXT[p]
+        text, w, h, fill, gravity, interline, font = TEXT[p]
         big = p[:-4] + "-big.png"
-        run(["magick", "-background", "none", "-fill", fill, "-font", FONT_B,
+        run(["magick", "-background", "none", "-fill", fill, "-font", font,
              "-interline-spacing", str(interline * scale),
              "-size", f"{w*scale}x{h*scale}", "-gravity", gravity, f"label:{text}",
              "-trim", "+repage", f"PNG32:{big}"])

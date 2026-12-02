@@ -26,7 +26,9 @@ def main(out):
     s.sprite(cat, cat_s)
     name = s.label(t("name.png"), "MiSTer", 200, 30, s.PINK)
     sub = s.label(t("sub.png"), "Starting up...", 200, 11, s.WHITE)
-    cred = s.label(t("cred.png"), "MiSTer Kun by HeWhoisRed", 150, 10, s.DIM, "east")
+    # Credit, not caption: small, italic, tucked into the corner.
+    cred = s.label(t("cred.png"), "MiSTer Kun mascot\ncreated by HeWhoisRed", 66, 10, s.DIM, "east",
+                   font="DejaVu-Sans-Oblique")
     nw, nh = s.sz(name)
     sw, sh = s.sz(sub)
     cw, ch = s.sz(cred)

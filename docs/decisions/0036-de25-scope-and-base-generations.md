@@ -193,7 +193,7 @@ manifest is `<name>.core.json` beside `<name>.core.rbf`; the boot core's is
 | Key | `base` | `core` | Meaning |
 |---|---|---|---|
 | `format`, `kind` | required | required | `1`; `"base"` or `"core"`. Any other value: nothing in the file is entered |
-| `generation.hps_io_hash`, `generation.hash_offset` | required | required | what a generation is matched by; `quartus` and `base` are informational, and other `generation` keys are optional |
+| `generation.hps_io_hash`, `generation.hash_offset` | required | required | what a generation is matched by; `quartus` and `base` are informational, and other `generation` keys are optional. *2026-12-01:* optional `sdm_firmware` (e.g. `"26.3.0"`): the SDM firmware version the generation's `.jic` installs. The SDM refused a core when this differed from the core's, despite a matching hash (ADR 0035 §5). A checker that knows the running SDM version compares it |
 | `sha256` | required | required | of the `.rbf`, lower case |
 | `name`, `rbf` | optional | required | the core's name; the file name the loader is given |
 | `shell` | `null` | object or `null` | **its keys belong to the framework that defines the shell**; this image reads none of them |

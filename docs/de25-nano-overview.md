@@ -107,8 +107,8 @@ Menu core (D2.14), a basic UI (D2.15), the loader's interface and the quiesce co
 one scan-out block at LW `0x1_2000` for the base image and every core (ADR 0036 §5 item 1). Tasks, the critical
 path and the bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
 
-**Known anomalies, recorded, not explained:** after a forced warm reset, every core load prints
-`S2F/LWS2F bridge enable: Timeout hdskack` until a power cycle, and still succeeds
+**Known anomalies, recorded, not explained:** after a warm reset, the first core load prints
+`S2F/LWS2F bridge enable: Timeout hdskack`, and still succeeds
 (ADR 0035 §5).
 
 ## 6. Two boards

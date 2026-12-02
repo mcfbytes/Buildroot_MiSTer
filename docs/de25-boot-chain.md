@@ -48,7 +48,8 @@ is contrasted against — [`boot-chain.md`](boot-chain.md).
 | Does RSU fit 16 MB? (§8.4) | **By size, yes [V]:** the factory image ends at `0x3450a1`. Not built, and it cannot protect the first rewrite (ADR 0035 D6) |
 | Is "nothing we ship writes QSPI" still the rule? (§1, §5) | **Today, yes:** nothing in the tree writes it. The plan is one write, by the card's first boot (ADR 0035 D4) |
 | What happens at power-on with an HPS-first image? | The fabric is empty until something loads a core; a warm reboot keeps the loaded core **[V]** |
-| Must MSEL move to `111` to flash over JTAG? (§1, §6) | **[U].** The owner's bench settles it ([`de25-nano-tasks.md`](de25-nano-tasks.md), bench order step 2) |
+| Must MSEL move to `111` to flash over JTAG? (§1, §6) | **No, on one board [V 2026-12-01, #318].** Both of the tester's `.jic` flashes, with the on-board USB-Blaster III, were done at the factory `001`. Whether `111` fails was not tried |
+| Does the Programmer version matter? | **Yes [V 2026-12-01, #318].** After a flash with the 26.3.0 Programmer, 25.1.1 cores were refused (`0xf0010056`). The same `.jic` flashed with the 25.1.1 Programmer fixed it. Flash with the generation's Programmer version |
 | Do reboots after a flash rewrite start the new image? | **[U]**: ADR 0035 gate B8 |
 
 The chain link by link, today and planned, is the table in

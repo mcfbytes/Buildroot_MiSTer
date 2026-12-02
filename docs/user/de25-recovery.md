@@ -22,7 +22,7 @@ only things that could not be undone.
 |---|---|
 | A PC | Windows or Linux, 64-bit. Not a Mac: Altera publishes no macOS version |
 | A USB-C cable | a data cable, to the board's **USB-Blaster** port (TBD: which connector, with a photo) |
-| The Programmer | Altera's free **Quartus Prime Pro Programmer and Tools**, version 25.1.1 or newer (TBD: the version this project's run used). It is a separate, much smaller download than Quartus, and needs **no licence** |
+| The Programmer | Altera's free **Quartus Prime Pro Programmer and Tools**, **exactly the version the image names**: 25.1.1 for Terasic's factory image, and for MiSTer's the version on its release page. A different version can install its own chip firmware, and then cores stop loading with an error that does not mention versions. It is a separate, much smaller download than Quartus, and needs **no licence** |
 | A flash image (`.jic`) | Terasic's factory image, or MiSTer's, below |
 
 You do not need a JTAG adapter: one is built into the board.
@@ -49,11 +49,11 @@ image the board is ready for MiSTer cards with no further flash step.
 2. **Check the image's SHA-256** against the table above or the release page.
 3. **Power the board and connect the USB-C cable** to the USB-Blaster port. No SD card is
    needed.
-4. **The MSEL switch (SW5): TBD.** Terasic's guide names no switch change. Altera's manual for
-   the chip describes a JTAG-only position (`111`), and the factory position is `001`. The
-   project's own run will settle whether `001` is enough. If the next step fails with the
-   switches as shipped, set SW5 to `111`, repeat it, and set SW5 **back to `001`** afterwards:
-   the board does not start from its flash at `111`.
+4. **Leave the MSEL switch (SW5) at the factory `001`.** Programming worked with it there on a
+   tester's board. Only if the next step fails, set SW5 to `111`, repeat the step, and set SW5
+   **back to `001`** afterwards: the board does not start from its flash at `111`.
+   If two Quartus versions are installed, close the other one's `jtagd` and replug the USB cable
+   before programming.
 5. **Program.** In the folder holding the `.jic`:
 
    ```

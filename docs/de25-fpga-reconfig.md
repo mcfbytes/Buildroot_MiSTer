@@ -1003,7 +1003,7 @@ remains unread and **[U]**.
 | 10 | Does the 0045 write-combine throughput floor reproduce on Agilex 5/ARMv8? | Map the shared aperture Device-nGnRnE vs Normal-NC and measure streaming read/write each way — the same test that produced the DE10's ~100/~54 MB/s | **D2.5**; feeds the DP that replaces DP-9's Claim B |
 | 11 | What runtime doorbell/aperture mechanism the DE25 uses (the actual purpose of 0043–0045) | Gated on L0's register-access model and on a GHRD; not resolvable by desk research. **Needs its own DP**, plus the plan §6 DP-9 wording edit (§8) | **L0 watch (D0.4)** → its own DP, *not* DP-9 |
 | 12 | Does Terasic's GHRD wire LPDDR4A to the HPS hard EMIF by default, or is that a per-design Platform Designer choice? *UM* §3.7.4 says the bank *can*, and that the FPGA may claim it if the HPS does not | Inspect the System CD's `golden_top` / `.qsys` once obtained | **D0.1** (BSP quality already flagged unassessed) |
-| 13 | Phase-1/phase-2 version-skew tolerance across Quartus/SDM versions | Not stated in any reachable Altera doc; treat as project-side convention per `de25-boot-chain.md` §5 until a doc says otherwise | **D0.1 Q2**, **D2.2** |
+| 13 | Phase-1/phase-2 version-skew tolerance across Quartus/SDM versions | *2026-12-01 [V, #318 bench]:* **none observed.** A 26.3.0 SDM firmware refused a 25.1.1 core with `0xf0010056`, even though the HPS IO hash matched. Treat the SDM firmware version as part of a generation (ADR 0036 §7) | **D0.1 Q2**, **D2.2** |
 | 14 | Does the Agilex 5 `svc` node need `iommus = <&smmu 10>` (upstream has it; 6.18.44's DTSI has no `smmu` node)? *(2026-11-17: the binding requires it only for `intel,agilex5-svc`. We inherit it and it is inert with the SMMU disabled. Whether the SMMU is needed by the hardware is T0/T1.)* | Read the *A5-series* DTS patch against whichever DTSI it targets; test both forms on hardware | **D0.3** desk, **D2.5** confirm |
 | 15 | Can the ADV7513's control I2C be muxed onto the HPS bus (*UM* Figure 3-13, not text-extractable)? | Read the figure from the PDF as an image, or the System CD schematic | **D0.1**; does not change DP-10 (§7.4) |
 | 16 | *(added 2026-11-17)* Silicon revision, the revision-A scratch bit, the SDM remap registers and the SMMU's reset state | Test T0 in [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §8: register reads at the U-Boot prompt | **first bench session** |
@@ -1022,14 +1022,31 @@ our `u-boot.itb`. The full record is [ADR 0035](decisions/0035-de25-own-qspi-ima
 | Repeated loads | 20 in a row in one session: clean, LW-bridge reads stable (`devmem 0x20000000` = `3`), no hang. §6.1 row 4a's second-configuration hang did not reproduce |
 | Warm reboots | 10, a load and an LW-bridge read after each: no SError |
 | Fabric across resets | **An HPS-first image configures nothing at power-on**, even with a core in QSPI. A **warm reboot keeps** the loaded fabric; a power cycle clears it |
-| Known anomaly | After the first `reboot -f`, every load prints `S2F/LWS2F bridge enable: Timeout hdskack` (BL31) until a power cycle: it reconfigures a live fabric. Every such load still reached "operating" |
+| Known anomaly | The first load after a warm reset prints `S2F/LWS2F bridge enable: Timeout hdskack` (BL31): it reconfigures a fabric that survived the reset. Later loads in the session are clean (refined 2026-12-01). Every such load still reached "operating". Total: 30 loads (20 + 10) |
+
+**Our loader on the bench (#318, 2026-12-01, card `de25-test-20261128`).** Every load returned
+`rc=0` and reached "operating", with the LEDs running. The cold load took 2180 ms. The first load
+after a warm reboot took 2791 ms, with the `hdskack` lines; four more took 2106 ms each and were
+clean. `nosuch.rbf` returned `-ENOENT` at once and left the manager in `firmware request error`.
+The next valid load returned it to "operating".
+
+**A refused load can hang the service layer.** Before that run, a 25.1.1 core was refused by
+SDM firmware that a 26.3.0 Programmer had written. U-Boot reported `0xf0010056`, "Bitstream
+Section Compatibility Update Error". Through Linux, `s10_ops_write()` logged `timeout waiting for
+svc layer buffers`, then `stratix10_svc_done()` blocked in `kthread_stop()` for good (D-state).
+The likely cause, from the 7.4-rc5 source and not yet traced on a board: the service thread is
+inside `svc_thread_cmd_data_claim()`. That loop (`drivers/firmware/stratix10-svc.c:437-466`)
+keeps polling while BL31 answers OK or BUSY, with no overall timeout, and never checks
+`kthread_should_stop()`. So a refused load holds the FPGA manager's lock until a reboot, and
+`completed` never catches up with `generation`. The pre-load check (item 3) is therefore the only
+clean refusal. The kernel bug is worth reporting upstream once traced.
 
 **What this leaves for core switching:**
 
 1. **The loader.** *Packaged 2026-11-27* as `package/de25-fpga-load` (Appendix A of
    [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md), plus a log line per load). It
-   builds against our 7.4-rc4 kernel with no warnings and passes `checkpatch --strict`; it has
-   not been run on a board. Use on the bench:
+   builds with no warnings and passes `checkpatch --strict`. It passed #318's bench on
+   2026-12-01 (above). Use on the bench:
 
    ```
    modprobe de25-fpga-load
@@ -1045,5 +1062,6 @@ our `u-boot.itb`. The full record is [ADR 0035](decisions/0035-de25-own-qspi-ima
    equivalent is untested: what Main must stop, and whether the `hdskack` path needs a settle.
    The public port needed 3 s before and 5 s after ([`de25-reference-implementation.md`](de25-reference-implementation.md)).
 3. **The pairing guard.** A core whose HPS IO hash differs from the phase-1's is refused by the
-   SDM. The loader should check before asking (D2.9 item 2), so the error is legible.
+   SDM. The loader should check before asking (D2.9 item 2), so the error is legible. It must
+   also check the SDM firmware version: a refusal on that hung the service layer (above).
 

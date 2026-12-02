@@ -88,8 +88,9 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
 | **Stop all HPS→fabric traffic before a load, and stop the fabric's own DDR masters before a load or a reboot.** For the base design's framebuffer: write `CTRL` 0, wait for `STATUS` bit 2 (idle). Do not rely on reconfiguration to stop a master | a load turns the F2SDRAM bridge off with no drain, and a warm reboot keeps the fabric running while the HPS resets DDR; a burst abandoned mid-flight may hang the HPS until a power cycle | [P: never tried with a master active; the full quiesce contract is open, D2.11] |
 | **After a failed or refused load, treat the bridges as off** until a later load succeeds | the secure firmware re-enables the bridges only after a successful load; a bridge access before then is an SError | [S: from the firmware source] |
 | **Settle after a load before the first bridge access** | the public DE25 port needed about 3 s before and 5 s after; our bench saw no failure with a plain settle, and the figures for our image are not measured | [U for our image] |
-| **Check the HPS IO hash before loading** | a mismatched core is refused by the SDM with a cryptic status | [P: D2.9 item 2, D2.11] |
-| **After a warm reboot, expect `S2F/LWS2F bridge enable: Timeout hdskack` from BL31 on each load** until the next power cycle | every load after a warm reset reconfigures a running fabric; every such load still reached "operating" in 32 bench loads | [V], to be explained |
+| **Check the HPS IO hash and the SDM firmware version before loading** | the SDM refuses a mismatched core. A core refused for an SDM firmware mismatch (`0xf0010056`) hung the kernel's service layer for good, with no errno | [P: D2.9 item 2, D2.11; the hang V on #318's bench] |
+| **Expect `S2F/LWS2F bridge enable: Timeout hdskack` from BL31 on the first load after a warm reboot** | that load reconfigures a fabric that survived the HPS reset. Later loads in the same session, and a cold boot's, are clean. Every such load reached "operating" in 30 bench loads and the loader run | [V], to be explained |
+| **`firmware request error` is not a stuck fabric** | a name the loader cannot find returns `-ENOENT` and leaves the manager in that state. The fabric is untouched, and the next valid load returns it to "operating" | [V 2026-12-01] |
 | **One writer.** Only one program loads cores and owns the bridges at a time | two writers on the same registers corrupt each other | standing rule |
 
 ## 5. Address map (HPS side)
@@ -148,7 +149,7 @@ board, so that write is made under the first row whatever our own image sets.
 | Item | Where it is tracked |
 |---|---|
 | The quiesce and settle contract around a load | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
-| The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. What a mismatched load does through this loader (errno, a stall or a hang, the bridges after) is untested | D2.9 item 2, D2.11; the owner's bench |
+| The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. A hash-mismatched load through this loader is untested. A load the SDM refused for its firmware version hung the service layer (ADR 0035 §5, "SDM firmware") | D2.9 item 2, D2.11; the owner's bench |
 | GPO/GPI registers (the Cyclone V HPS-to-fabric control words) on Agilex 5 | not designed |
 | The video register block's LW offset, and a vsync interrupt line | [`de25-base-image.md`](de25-base-image.md) §6–§7 |
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |

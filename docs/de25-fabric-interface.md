@@ -130,10 +130,21 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 This is the host's view. The one full table (every reserved tile, UIO names, mapping rules) is
 [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §5 and §7; other documents link
 there and do not repeat it. Agilex 5 has no Cyclone V-style GPO/GPI registers in the HPS FPGA
-manager, so the Menu core's shell provides a GPO word in its shell page, at LW `0x1_0100` (CPU
-`0x2001_0100`). Bits 31:30 = `10` release the core from reset. U-Boot never writes it, so under
-U-Boot the core stays in reset and its own DDR traffic does not start **[P: from the shell's
-design; not yet run on a board]**. GPI is not designed.
+manager, so the Menu core's shell provides them in its pair page **[P: from the shell's sources;
+not yet run on a board]**:
+
+- **Shell gate first.** `FABRIC_CTRL` (LW `0x1_0014`) bit 0 is RELEASE: a store of 1 sets it, a
+  store of 0 is ignored, and only a shell reset clears it. Until it is set, the core's LW window
+  reads `0xDEADBEEF` and drops stores everywhere outside the pair page.
+- **GPO** at LW `0x1_0100` (CPU `0x2001_0100`). Bits 31:30 keep the DE10's reset combination:
+  `01` asserts the core's reset; `10` releases it only on a transition from `00` (write `00`,
+  then `10`, as the DE10 host does). The reset request powers up asserted, so the core stays in
+  reset until a host does that; U-Boot never writes GPO, and on the DE25 Main does it after
+  adopting the core. GPO stores are queued, at most 16 words not yet presented to the core;
+  `PAIR_STAT` (LW `0x1_0114`) reports the level, an overflow flag (write 1 to clear) and a
+  saturating overflow count.
+- **GPI** at LW `0x1_0104`. With GPO bit 31 clear it reads the core magic `0x5CA623A4`; with it
+  set it reads the core's status bits 30:0, bit 31 reading 0.
 
 ## 6. Video
 
@@ -234,7 +245,6 @@ QSPI handover.
 |---|---|
 | The quiesce and settle contract around a load | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
 | The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. A hash-mismatched load through this loader is untested | D2.9 item 2, D2.11; the owner's bench |
-| GPI (fabric-to-HPS status words) on Agilex 5 | not designed |
 | A vsync interrupt line for the scan-out block | the core's shell; none yet |
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
 | The loader's interface for cores outside `/lib/firmware` | D2.11 |

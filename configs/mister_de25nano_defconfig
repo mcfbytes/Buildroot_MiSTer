@@ -11,8 +11,8 @@
 # post-build.sh (so root's password is the DE10's too). Only the hardware
 # differs: kernel, DTS, TF-A, U-Boot and the image, plus a DE25 overlay layered
 # after the DE10's that carries only the /dev/mister rules for UIO nodes the
-# DE10 has no twin of. Still no MiSTer binaries
-# (no aarch64 Main_MiSTer exists). The card is the DE10's two-stage layout
+# DE10 has no twin of. Since 2026-12-01 the card also carries a prebuilt Main
+# and the Menu core (package/de25-main, package/de25-menu-core). The card is the DE10's two-stage layout
 # (ADR 0029 D11): stage-1 initramfs, linux.img on exFAT, a first-boot
 # installer of its own (docs/de25-sdcard.md).
 #
@@ -83,5 +83,7 @@ BR2_PACKAGE_MISTER_USERSPACE=y
 BR2_PACKAGE_MISTER_INITRAMFS_BOARD_OVERLAY="$(BR2_EXTERNAL_MISTER_PATH)/board/mister/de25nano/initramfs-overlay"
 BR2_PACKAGE_MISTER_INITRAMFS_INSTALLER=y
 BR2_PACKAGE_DE25_FPGA_LOAD=y
+BR2_PACKAGE_DE25_MAIN=y
+BR2_PACKAGE_DE25_MENU_CORE=y
 BR2_PACKAGE_DE25_QSPI_IMAGE=y
 BR2_PACKAGE_ITSALIVE=y

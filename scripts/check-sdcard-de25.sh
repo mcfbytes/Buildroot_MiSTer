@@ -483,6 +483,7 @@ else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
 				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' \
+				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 		else

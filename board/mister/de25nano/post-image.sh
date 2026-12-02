@@ -268,13 +268,31 @@ mkdir -p "$payload/linux" "$binaries_dir/$SETUP_DIR"
 gzip -n -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.gz.tmp"
 mv "$payload/linux/linux.img.gz.tmp" "$payload/linux/linux.img.gz"
 note "staged $PAYLOAD_DIR/linux/linux.img.gz ($(wc -c <"$payload/linux/linux.img.gz" | tr -d ' ') bytes)"
+# Main and the Menu core land in /media/fat's root (package/de25-main, package/de25-menu-core).
+for f in de25-main/MiSTer de25-menu/menu.rbf; do
+	[ -f "$binaries_dir/$f" ] || continue
+	cp -p "$binaries_dir/$f" "$payload/${f#*/}"
+	note "staged $PAYLOAD_DIR/${f#*/}"
+done
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 
-Put it in the DE25-Nano and power on once. The first boot takes a few
-minutes: it grows this partition to fill the card, formats it exFAT
-(label MiSTer_Data) and installs Linux onto it, then reboots. Do not
-power off while it runs; if you do, the next power-on starts it again.
+READ THIS FIRST. The first boot updates the board's flash chip, once,
+to the start-up image MiSTer cores need. The screen stays dark; the
+board's HPS LED shows what is happening:
+  blinking         working -- DO NOT UNPLUG
+  steady on        done -- unplug, wait five seconds, plug in again
+  slow blink       stopped, nothing changed -- unplug and plug in again
+  fast blink       failed after erasing -- the board needs a JTAG
+                   restore (docs/user/de25-recovery.md in the source)
+The old flash is saved on this card's first partition first. To skip
+the update, delete de25-qspi/write-on-boot.rpd from that partition
+before the first boot.
+
+After that, the next boot takes a few minutes: it grows this partition
+to fill the card, formats it exFAT (label MiSTer_Data) and installs
+Linux onto it, then reboots. If power is lost during THAT part, the
+next power-on starts it again.
 
 Optional: files placed here before that first boot are kept --
 wpa_supplicant.conf (Wi-Fi), samba.sh, and Scripts/ or config/.

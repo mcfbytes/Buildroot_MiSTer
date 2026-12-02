@@ -1,0 +1,8 @@
+config BR2_PACKAGE_DE25_MENU_CORE
+	bool "de25-menu-core"
+	depends on BR2_aarch64
+	help
+	  The DE25-Nano Menu core (menu.rbf), checked at build time
+	  against the HPS IO hash of the flash image the card writes.
+	  The installer copies it to the root of /media/fat, where
+	  Main loads it.

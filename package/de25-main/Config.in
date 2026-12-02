@@ -1,0 +1,7 @@
+config BR2_PACKAGE_DE25_MAIN
+	bool "de25-main"
+	depends on BR2_aarch64
+	help
+	  The DE25-Nano Main binary, a prebuilt static aarch64 release.
+	  The installer copies it to /media/fat/MiSTer, which inittab
+	  starts at every boot.

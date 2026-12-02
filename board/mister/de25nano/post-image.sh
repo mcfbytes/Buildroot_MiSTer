@@ -277,6 +277,11 @@ for f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
 	cp -p "$binaries_dir/$f" "$payload/${f#*/}"
 	note "staged $PAYLOAD_DIR/${f#*/}"
 done
+# Game cores, already in their /media/fat folders (package/de25-*-core).
+if [ -d "$binaries_dir/de25-cores" ]; then
+	cp -pR "$binaries_dir/de25-cores/." "$payload/"
+	note "staged $PAYLOAD_DIR: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+fi
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 

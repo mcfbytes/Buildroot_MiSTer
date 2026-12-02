@@ -107,7 +107,7 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
     `0003`, ported from jclark/de25-nano-debian, MIT) and the preboot script `de25-qspi/flash.scr`
     write the generation's image on first boot ([`de25-uboot.md`](de25-uboot.md) §14, ADR 0035 D4
     amendment). Owed:
-    - the image: Altera's stock 26.3 `ghrd.hps.jic`, now `package/de25-qspi-image` (off). Owed: its SPL booting our card (B6);
+    - the image: Altera's stock 26.3 `ghrd.hps.jic`, now `package/de25-qspi-image`, on by default since 2026-12-01. Owed: its SPL booting our card (B6);
     - the first run on the owner's board, with JTAG at hand (B4, B8);
     - the HPS LED progress signal;
     - the #318 notice, before the tester's card ships. It must be below

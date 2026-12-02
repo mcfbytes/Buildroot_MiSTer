@@ -1016,7 +1016,7 @@ design) ends up on the generation's firmware and HPS-first phase-1 (ADR 0035, "S
 | `sdmflash` | patch `0003`, `CONFIG_CMD_SOCFPGA_SDMFLASH=y` in `uboot.fragment` | the SDM's QSPI mailbox commands through BL31's `INTEL_SIP_SMC_MBOX_SEND_CMD` |
 | preboot | `CONFIG_PREBOOT` in `uboot.fragment` | sources `de25-qspi/flash.scr` from p1 if it is there, on every boot |
 | `flash.scr` | `board/mister/de25nano/de25-qspi-flash.cmd`, wrapped by `post-image.sh` | acts only when `de25-qspi/write-on-boot.rpd` is on p1 |
-| the image | `package/de25-qspi-image` (`BR2_PACKAGE_DE25_QSPI_IMAGE`, **off** in the defconfig) | downloads Altera's 26.3 DE25-Nano `ghrd.hps.jic` and `ghrd.hps.rbf` from rocketboards (pinned SHA-256s), and `jic2rpd.py` converts the `.jic` into the raw flash bytes, 2,502,656 B (below) |
+| the image | `package/de25-qspi-image` (`BR2_PACKAGE_DE25_QSPI_IMAGE`, **on** in the defconfig since 2026-12-01) | downloads Altera's 26.3 DE25-Nano `ghrd.hps.jic` and `ghrd.hps.rbf` from rocketboards (pinned SHA-256s), and `jic2rpd.py` converts the `.jic` into the raw flash bytes, 2,502,656 B (below) |
 | the request | `de25-qspi/write-on-boot.rpd` + `write-on-boot.txt` (its crc32), staged by `post-image.sh` | only when that package is on; otherwise the card carries the script and no request |
 | the audit | `MISTER_DE25_QSPI_PREBOOT` in `external.mk` | the build fails if `sdmflash` is compiled in and `CONFIG_PREBOOT` is not that exact line |
 
@@ -1062,7 +1062,7 @@ devices only, which this image is, plus export-control terms. The image also car
 U-Boot SPL, which is GPL-2.0, so a release that ships it names its source: Altera's
 `u-boot-socfpga` at the 26.3 GSRD tag.
 
-**Owed before the package is turned on:**
+**Owed** *(the package is on by owner decision, 2026-12-01; these gate telling users it is safe)*:
 - Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1 (gate B6): JTAG-load
   `ghrd.hps.jic` on the owner's board and boot our card, with no flash write;
 - one run on the owner's board with JTAG at hand. That run also measures the window;

@@ -7,4 +7,4 @@ config BR2_PACKAGE_DE25_QSPI_IMAGE
 	  request that U-Boot's first boot writes to the board's QSPI,
 	  SDM firmware included, once (docs/de25-uboot.md §14).
 
-	  Enabling this makes every card built a flash-writing card.
+	  With this on, every card built writes the flash on first boot.

@@ -347,7 +347,7 @@ the rest.
   row 11 in `ci-tests.sh`'s DE25 section: no `fw_env.config` in the DE25 rootfs names an MTD
   device. Cite the two docs in the hook's error text.
   **Done when:** re-adding `CONFIG_ENV_IS_IN_UBI=y` to the fragment fails the build naming
-  `de25-uboot.md` §7 **[V]**; `de25-boot-chain.md` §5's final bullet and its §9.3 open-concern row
+  `de25-uboot.md` §7 **[V]**; `de25-boot-chain.md` §5's final bullet and its §9 open-items table
   record what is now enforced, with the commit cited.
   **Status 2026-09-14 (933a2d2), two amendments learned by doing it:** (a) a bare
   `CONFIG_ENV_IS_IN_UBI=y` never reaches the resolved `.config` (kconfig drops it — `MTD_UBI` and

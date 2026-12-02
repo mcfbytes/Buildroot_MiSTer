@@ -1,8 +1,9 @@
-# DE25-Nano history — the record before 2026-11-28
+# DE25-Nano history
 
-**What this is.** Text moved out of [`de25-nano-tasks.md`](de25-nano-tasks.md) on 2026-11-28 so
-that file holds only live work. Nothing here was edited in the move: statuses, file names and
-"what to do next" lists are as of their own dates, and several are superseded. For the current
+**What this is.** The DE25-Nano history record. Most of it is text moved out of
+[`de25-nano-tasks.md`](de25-nano-tasks.md) on 2026-11-28 so that file holds only live work.
+Nothing here was edited in the move: statuses, file names and "what to do next" lists are as of
+their own dates, and several are superseded. For the current
 state read [`de25-nano-overview.md`](de25-nano-overview.md); for live tasks,
 [`de25-nano-tasks.md`](de25-nano-tasks.md).
 
@@ -13,6 +14,9 @@ Other documents cite these sections by name ("Wave 4", "DU7", "Testing on a borr
 written, and its finished rows; Waves 1 to 6 (2026-09-02 to 2026-11-17), with the DU7 boot-path
 record inside Wave 4; "What to do next — 2026-08-22"; the overview's state table and open
 questions as they stood before its rewrite.
+
+The last section, "How the plan evolved", holds the history moved out of the subject documents
+when they were rewritten on 2026-12-02 to state only current facts and the plan.
 
 ---
 
@@ -700,3 +704,843 @@ What is still unknown for *our* model specifically:
    reconfiguration from our Linux, and the measurement the core-switching question needs
    ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §11).
 5. Only then decide the golden-image question (§5.3), with numbers.
+
+---
+
+## How the plan evolved (moved from the subject documents, 2026-12-02)
+
+On 2026-12-02 the subject documents were rewritten to state only current facts and the plan. The
+history they carried is collected here by subject, oldest first within each subject. Section
+numbers (§) refer to those documents as they stood before the rewrite. Evidence tags ([V], [U],
+[S]) are as originally written. Kernel configuration and the board device tree have their own
+subsections after Tasks.
+
+### Flash image and QSPI
+
+- **2026-08 (D0.1, [`de25-boot-chain.md`](de25-boot-chain.md)).** Policy: nothing we ship writes
+  QSPI, fail-closed, and RSU does not fit. Three postures were weighed:
+  1. Pin to the factory QSPI and never write it. Recommended for v1, first as "close to forced",
+     amended by the refutation pass to "chosen fail-closed", with a revisit trigger if a sub-16 MB
+     RSU layout is ever proven. The kernel config's RSU rationale rested on it: the seam is
+     permanent, and an interrupted write is a brick with no recovery.
+  2. Our own QSPI image, bench-only at first; no power-loss-safe update shown to fit.
+  3. Hybrid: fall back to 2 only if the factory SPL proved incompatible.
+
+  The DP-1 ADR at D2.7 was to record the choice.
+- **2026-08, other facts of that pass.**
+  - Factory image shape: the body said HPS-first (§2 step 2, §7 row 13); the other port's F2 said
+    "fully configured".
+  - MSEL 111: the first pass asserted it.
+  - Device name: UM p.8 and the demo `flash.cdf` print A5EB013BB23BE4SR1, the BSP says
+    A5EB013BB23BE4SCS (the "OPN discrepancy").
+  - RSU on the kernel side: mainline `socfpga_agilex5.dtsi` (826 lines) had no `firmware { svc }`
+    node, only `service_reserved: svcbuffer@0` at line 23, while `socfpga_agilex.dtsi:63-72` had
+    one.
+  - Q4 residual: Intel 852610 minima and the JIC non-0xFF extent proxy.
+- **2026-08 plan details later dropped.**
+  - The origin of the D2.2 ordering rule: vendor scripts make erase-first the path of least
+    resistance (`flash_erase.bat` is `quartus_pgm -o "ri;..."`).
+  - Verifying the board against the published JIC with `quartus_pgm` verify-only (`pvi` action
+    letters) or an HPS-side MTD read (qspi node `socfpga_agilex5.dtsi:476-488`,
+    `spi-cadence-quadspi.c:2213`, SoCDK DTS `:68-97`).
+  - The demo-batch row-13 `flash.cdf` contents
+    (`ActionCode(Cfg) Device PartName(A5EB013BB23BE4SR1) ... SEC_Device(MT25QU128)`).
+  - "Do not write hash-pinned in DE25 release docs until a verify or readback succeeds on
+    hardware."
+  - An optional question for Terasic about microSD routing and MSEL values beyond 001/111.
+  - The "Revisit trigger for the DP-1 ADR".
+- **2026-09-14 (DU2).** Half of the "no release writes QSPI" rule became code: `external.mk`
+  `MISTER_UBOOT_DE25_QSPI_AUDIT` and the ci-tests `fw_env.config` check.
+- **2026-09-23.** The board-identity assertion was implemented for the DE10 installer and updater
+  (`lint.yml` runs its test on every PR). ADR 0027 Decision 4 had no implementation before that.
+- **2026-11-17.** The RSU caveat was out of date: mainline's dtsi has shipped the service node
+  since 7.x, our board DTS makes it bind, and the service driver creates the `stratix10-rsu`
+  device at probe (7.3.4 `stratix10-svc.c:2099`). Only `# CONFIG_INTEL_STRATIX10_RSU is not set`
+  keeps RSU out. The kernel-config doc had said that not shipping the driver was stronger than
+  relying on there being no `intel,stratix10-rsu` node; there is no such node and none is needed,
+  so Kconfig is the only gate. The same day the reconfiguration doc added row 17: run
+  `quartus_pfg -i` on the factory JIC (nobody had yet).
+- **2026-11-25 (ADR 0035).** T1 on #318 found that no core loads against the factory flash, which
+  invalidated posture 1. Posture 2 became the plan: exactly one thing writes QSPI, the first-boot
+  installer, once, with a read-back verify. Row 17 was answered: `quartus_pfg -i` on the factory
+  JIC prints a hash for an HPS-first image, and no matching RBF exists. Bench gates were set
+  (see Tasks, D2.10).
+- **2026-11-26 (#318).** `quartus_pfg -i` reads `HPS_AFTER_INIT_DONE` and `-o hps=1` refuses it,
+  so the factory image is FPGA-first; the 2026-11-17 "nobody has run it" note closed. The OPN
+  question was answered for one board. B0 (a)-(c) and B2 passed; D2 = HPS-first (ADR 0035 §5).
+- **2026-11-27.** "RSU does not fit" was superseded: the factory image occupies about 3.3 MiB, so
+  a fallback slot fits by size (gate B5).
+- **2026-11-28.** The factory layout is standard, not RSU, so RSU cannot protect the converting
+  write (ADR 0035 D6). The card doc still said "nothing on this card references QSPI", with the
+  checker's grep of `extlinux.conf` as the only automated enforcement, and a dated note that the
+  one planned write (ADR 0035 D4) was not implemented yet. Tasks rule 5 (2026-11-28): QSPI writes
+  run first on the owner's board after the recovery drill.
+- **2026-12-01.** The first-boot write became the rule (ADR 0035 D4). The flash path is
+  `sdmflash` through the SDM, not a Linux-side handover, which superseded gate B3 and its three
+  disagreeing accounts of the `QSPI_OPEN` handover. The owner chose Altera's stock 26.3
+  `ghrd.hps.jic` over merging our own SPL; `package/de25-qspi-image`
+  (`BR2_PACKAGE_DE25_QSPI_IMAGE`) is on in the defconfig by owner decision. The card ships
+  `de25-qspi/flash.scr`. Also found on #318 that day:
+  - Programmer version matters: a flash with 26.3.0 left 25.1.1 cores refused (0xf0010056);
+    flashing with 25.1.1 fixed it. The factory 25.1.1 firmware refuses 26.3 cores.
+  - MSEL: #318's two JTAG flashes used 001 and did not record it at first; both worked at 001 on
+    one board; 111 was not tried. The GSG restore names no MSEL change.
+- **2026-12-02.** B6 (our own SPL) deferred, since Altera's SPL ships. The kernel-config RSU text
+  now follows the ADR 0035 path: U-Boot writes QSPI once on first boot, and Linux never does.
+
+### Boot chain and boot core
+
+- **Sources, retrieved 2026-08-19 and 2026-08-21.** UM rev. 2025-09-05 (51 pp.), GHRD rel-25.1,
+  RB-boot, T-res (Terasic's build record of the BSP), T-guide (community, not Terasic; its FSBL
+  claim superseded by inspecting RP-A), RSU-ex, mainline U-Boot, the local kernel tree
+  linux-6.18.44, Intel 813773 (TOC only). RP-A is 183,940,156 B; the copy in the session
+  scratchpad was then the project's only one. Terasic's fork tags: `de25_nano_revA_v1.0`.
+  terasic.com.tw was TLS-unreachable on the refutation pass, so the download list was
+  re-verified via the dl2.terasic.com index. Dead ends: Intel 813762/813763, 814346/786901 and
+  852610, all 403. First-pass Intel-boot (813762) and Intel-cfg (667140, 704696) citations were
+  kept only where a second source carried the claim. The SDM-internal boot sequence stayed [U]
+  because 813762 is unobtainable.
+- **2026-08-21 (D0.1).** Desk research of the boot chain: a synthesis pass, then an adversarial
+  refutation pass with three lenses (mechanism, guards, severity/completeness). No hardware
+  touched. The six §8 questions were each resolved to [V] or parked with a named blocker and an
+  inheriting task; the accept-criterion table (§8.7) listed each Q's outcome, blocker and
+  inheriting task (D2.1, D2.2). The Q4 and Q6 research legs returned placeholder content and
+  were discarded; those answers were sourced independently.
+- **Refutation record (2026-08-21, §9).** 21 claims, three lenses. AMEND = majority refuted; OPEN
+  CONCERN = exactly one refuter; STANDS otherwise.
+  - Amended:
+    - no-System-CD: the name survives in GSG/UM and denotes the Resource Package.
+    - no-QSPI-hash: the factory JIC is published (`golden_top_hps.jic` sha256 `e3d20c2d...`,
+      16,777,447 B; non-0xFF content 3,007,196 B = 2.87 MiB; `golden_top_hps.sof` 1,474,367 B).
+    - four-term contract: term 1 cited the wrong Kconfig symbol. `ENV_FAT_DEVICE_AND_PART` is the
+      env file's location; the SPL partition is `SYS_MMCSD_FS_BOOT_PARTITION`. The env location
+      was split out as a fifth term.
+    - RSU kernel side exists: line range corrected to `stratix10-svc-client.h:153-159`, not
+      152-156; not "geometry only".
+    - unbrickable-conditional: Terasic publishes the image and the GSG documents the restore.
+    - row 3: the `dd` leg is SD-only; mmcblk and the QSPI controller are separate (strand-class).
+    - row 7: premise false.
+    - row 8: "none demonstrated or documented", not "none fits".
+    - posture-1-forced: became "chosen fail-closed".
+  - Citation defects fixed: `stratix10-svc.c:172-191` for COMMAND_RECONFIG (actually
+    `svc_pa_to_va()`); `stratix10-svc-client.h:152-156` for COMMAND_RSU_* (actually 153-159);
+    `stratix10-soc.c:186-196` (the COMMAND_RECONFIG send is `:195`). One Q5 source, an Intel PDF
+    cited as sections 14.3.3.3-14.3.3.5 under a mismatched document number, could not be
+    re-retrieved; its numbers were dropped and its claim carried as [U].
+  - Open concerns (one refuter each): §5 no-release-writes-QSPI (Guards; partly resolved
+    2026-09-14, identity half 2026-09-23 on the DE10 side); row 2 (Guards; overstated,
+    strand-class; no test matrix exists); row 4 (Guards; "switches stay at default" appeared in no
+    user doc); row 6 (Severity; tests negative).
+  - Stood: §5 seam-exists; DDR-not-ours; RSU-does-not-fit at reference sizing; RSU-residual;
+    rows 1, 5, 5-residual, 9; FSBL-is-SPL.
+  - Not challenged: §1-§3 and §8 prose; rows 10-16 (the refuters' own missing-vector findings);
+    row 12's UBI auto-format mechanism [U] and row 15's same-compilation doctrine [U]; everything
+    sourced from terasic.com.tw; every Intel-document claim; everything on hardware (no board was
+    touched in August).
+  - Corrections owed to sibling docs (§10): [`de25-nano-plan.md`](de25-nano-plan.md) §1 listed
+    ATF BL2 as the FSBL (it is U-Boot SPL; corrected 2026-11-28); the DP-3 caveat hardens; the
+    DP-1 ADR must record posture 1 as chosen fail-closed with a sub-16 MB RSU layout as the
+    revisit trigger; ADR 0027 Decision 4's identity assertion needed an implementation task (done
+    for the DE10 2026-09-23).
+- **Rows 5 and 12 (2026-08).** Which of fat/ubi is priority 0 is set by linker-list ordering;
+  RB-boot's log shows FAT first in practice ([V] empirically, [U] as a read-the-linker-script
+  claim). The SoCDK DTS defines a partition labelled `root` (`socfpga_agilex5_socdk.dts:91-93`),
+  matching `ENV_UBI_PART="root"`.
+- **Q3 residual blockers (2026-08).** Whether Terasic's SPL came from mainline or their fork
+  (closed for the published build: no signature node); the baked `spl-boot-order` (closed);
+  `board_fit_config_name_match()` (`board/socfpga/socfpga.c` 404'd over the web; still unread).
+- **2026-09-14.** FIT acceptance closed by reference ([`de25-uboot.md`](de25-uboot.md) §12).
+- **2026-11-17.** The public DE25 port (Terasic 6.12.11 vendor kernel) agrees with F5 and adds an
+  SMMU command-queue stop after a full fabric load. BL31 then carried two local patches (UART1
+  console, FPGA-config address handling); the 2026-12-02 text names TF-A patch 0002 (FPGA service
+  path).
+- **2026-11-24 (D2.9, operator spec).** U-Boot was to load a boot core:
+  1. the DE25 U-Boot default env gains a `core=`/`fpgaload` pair like
+     `board/mister/de10nano/uboot.env:89-92` (load mmc plus `fpga load` of a phase-2 Menu
+     `*.core.rbf` from FAT; no bridge enable and no Cyclone V pokes, since TF-A owns the bridges);
+  2. a phase-1/phase-2 hash or version check before `fpga load`;
+  3. a failed load still boots Linux, with the fabric empty;
+  4. a release artifact ships the matched pair (Menu `core.rbf` plus the phase-1 `.jic`/`.rpd`
+     from the same Quartus compile), written once by the first-boot installer (ADR 0035 D4; JTAG
+     fallback);
+  5. ItsAlive runs after U-Boot's load, as on the DE10;
+  6. (added 2026-11-30) after a successful `fpga load`, append `de25.boot_core=<sha256 of
+     core.rbf>` to bootargs, never on failure (ADR 0036 §7).
+- **2026-11-24 to 2026-11-27 (#318).** The bench produced the boot-chain §0 answers: the factory
+  SPL loads our `u-boot.itb` 10/10, the factory flash layout, and warm reset keeps the fabric.
+  Q5 (warm reboot), PARKED since August, was answered 2026-11-27.
+- **2026-11-26 (#318).** U-Boot's `fpga load` (F1) and the HPS-first warm-reboot SError (F2) did
+  not reproduce on #318's HPS-first image. F6 was not tested.
+- **2026-11-27.** D2.9 item 1 became mandatory: an HPS-first image configures no fabric at
+  power-on, and U-Boot `fpga load` is proven (#318 T1). A warm reboot keeps the loaded fabric, so
+  the guard must cover a running core.
+- **2026-11-28.** A "§0 measured" table was added on top of the unchanged 2026-08 body, with the
+  rule "where §0 and the body disagree, §0 is right". ADR 0035 planned U-Boot loading a boot core
+  (D2).
+- **2026-12-02.** The boot-chain rewrite folded §0 into the body and says F6 "not seen". D2.9 as
+  built: the kernel argument is `loaded`, not the SHA-256, and Main checks against `menu.json`.
+  Item 5 was dropped: ItsAlive is not used for DE25 boot or install pictures.
+
+### Base design and generations
+
+- **First base recipe (de25-quartus).** The first base recipe was built on Terasic's GHRD with
+  `alterafpga/quartus-pro:25.3.1-patch1.02-agilex5` (Pro 25.3.1 Build 100, patch 1.02, from
+  Altera on Docker Hub, 17.5 GB). That recipe and container were later retired.
+- **2026-11-28 (ADR 0036 D2).** D2.13 was added: build the base pair (phase-1 `.jic`, boot
+  `core.rbf`) from `fpga/de25-base/` and Altera's baseline. The second review of
+  `fpga/de25-base/` (2026-11-28, fixes in `c1d4e84`) left a table of open items; it is kept as
+  open items on the scan-out contract. The bench order noted that in that design the bridge
+  clock's PLL is held in reset by nINIT_DONE (`src/clocks_and_resets.sv`); with the HDL retired
+  this stays [U] for Altera's baseline. #318's clean reads at 0x2000_0000 were on Terasic's GHRD,
+  whose reset structure we have not seen.
+- **2026-12-02.** `fpga/de25-base/` was retired (see
+  [`de25-base-image.md`](de25-base-image.md)). Phase-1 is Altera's stock `.jic`; the boot core is
+  the Menu core, built in its own repo. `quartus-image.sh`, `quartus-run.sh` and the SHA-1 list
+  left with it and can be recovered from commit `1487d75`. ADR 0035 had already retired the base
+  image's own splash.
+
+### Fabric interface and video
+
+- **2026-08-21 (D0.2, [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md)).** Desk research with no
+  hardware, passed by two refuters; the DP-9 verdict and the UX conclusion survived, amended.
+  - Headline: mechanism sound, latency unmeasured, authentication open and possibly fatal,
+    repeated configuration suspect. UX: "low-to-moderate confidence, parity with the DE10, not
+    imperceptibility".
+  - Four risks, in order: VAB authentication; repeated reconfiguration (*AXE5*); Agilex 5 absent
+    from 6.18.44 but in the upstream *A5-series*; no overlay loader in mainline.
+  - Estimate for the reconfiguration transaction: ~10 ms to ~1 s with a multi-second tail, "low
+    confidence"; never measured, later replaced by the 2.1 s bench figure. Old §6.1 rows: (1)
+    config time = bitstream ÷ (config clock × bus width), ~250 MHz clock [U, doc 683673 returned
+    403]; (2) the Agilex 5 datasheet "Configuration Bit Stream Sizes" A5EB013 row unread [U];
+    (6) *RB-A7* and the *A5-overlay* recipe set `config-complete-timeout-us = 30000000`. §6.2
+    table: storage read of 1-4 MB 50-500 ms; `request_firmware` plus copy under 50 ms; SDM fabric
+    write 2-300 ms, or at least 1 s in 1 s steps; overlay apply/remove unmeasured. Raw
+    arithmetic: 2.5 MB at 250 MHz × 4-8 lanes gives 2-5 ms. Row 4a was added by the refutation
+    pass because the draft cited *AXE5* only for its favourable timing; the sentence "nothing in
+    the evidence puts it above one second" was refuted on its own citations and deleted. The
+    "real risk" was overlay apply/remove cost, with no mainline precedent at MiSTer's cycle
+    frequency; the bench has not tested the overlay path, and the module path is unaffected.
+  - §3: the 6.18.44 analysis. Leg 2 read the shared 6.18.44 binding enum as intent to cover
+    Agilex 5; that was unsupported and demoted to [U], and the *A5-series* later supported the
+    same conclusion from a source that says it. *A5-series* consequence 2, the
+    `iommus = <&smmu 10>` question for 6.18.44 (no smmu node), was resolved on 7.2: the node
+    exists and the board file disables it. §3.2: legs 1 and 2 conflicted over the configfs
+    workflow; for the bare developer OS (ADR 0027 D6) option (c) alone sufficed, and core
+    switching needed (a) or (b).
+  - §4: the 6.18-era DTS listing authored the whole `svc` node, with [U] on the gen-1 string and a
+    two-string `compatible` commented "upstream will prefer". §4.1 recommended adding the
+    `OF_OVERLAY` check to `scripts/check-kernel-defconfig-sync.sh` when D1.2 parameterised it.
+    §4.2 said the svc node needs `compatible = "intel,agilex-svc"` authored; that is true only on
+    a 6.18 base where the whole subtree is authored, since on 7.x it is inherited. §4.3: the
+    benign race was corrected from "will fail" to "will almost always fail"; a one-line experiment
+    for D2.5, to run more than once.
+  - §5.2 authentication: the evidence was "very likely permissive out of the box", to be settled
+    before hardware money was spent or in the first hour of D2.5.
+  - §7.3 framed a port of `MiSTer_fb` as needing four things "not this repo's to decide", with the
+    framebuffer window address pending a GHRD; LPDDR4B would force the HPS to read through H2F,
+    which is structurally worse. §7.4 closed DP-10: the transmitter is fabric-owned and not a
+    2.0-class part, so "if HDMI 2.0 is HPS-reachable" was a wrong premise. DP-10 stays tabled
+    with its question closed, and plan §6's "[U, D0.1]" tag can be retired. "HDMI 2.0" came from
+    the *UM*'s marketing line.
+  - §8, DP-9 verdict: confirmed on the decision, refuted on the rationale, scope narrowed. Claim A
+    (fpga-region is the proper reconfiguration architecture) CONFIRMED. Claim B (fpga-region
+    stands "in place of" `0043`-`0045`) REFUTED: the overlay notifier fires only on PRE_APPLY and
+    POST_REMOVE. All four legs agreed and both refuters upheld it. "Confirming DP-9 because it
+    was written down would have been the failure mode here." Not done by D0.2: the DP-9 wording
+    in [`de25-nano-plan.md`](de25-nano-plan.md) §6, plus a new DP for the runtime signalling,
+    aperture and coherency contract (called a blocking follow-up, gated on an L0 aarch64 HAL and
+    a GHRD; candidates: (a) a doorbell-style UIO binding again, (b) per-core DT fragments shipped
+    with each `.rbf`, (c) a native Intel binding). Patch `0045`'s throughput floor is about
+    100 MB/s write and 54 MB/s read on Cyclone V; it was not ported then for lack of a GHRD and
+    is now in `board/mister/de25nano/linux-patches/`.
+  - §9, where the legs disagreed: userspace overlay loading (leg 2: configfs is the practical
+    flow; leg 1: `of_overlay_fdt_apply` has no generic caller; both right about their object);
+    `intel,agilex-soc-fpga-mgr` on Agilex 5 (leg 2 demoted to [U], later supported by the
+    *A5-series*); Agilex 5 H2F/LWH2F windows (leg 4's [V] from search snippets demoted to [U]: the
+    TRM was never read); DP-9's proviso (legs 1 and 4 "met only for loading", legs 2 and 3 "met,
+    doorbell purpose unaddressed"; resolved as the split verdict).
+  - §10, refutation lenses: (1) evidence chain, re-opening every cited file at every line; (2) UX
+    viability, adversarial. Neither conclusion was overturned. Line fixes: `fpga_bridges_disable`
+    at `fpga-bridge.c:190` (was 181); `fpga_image_info_alloc`'s `devm_kzalloc` at
+    `fpga-mgr.c:115`; the svc compatible table at `:1133-1136`; the manager match table to
+    `:452`; `CONFIG_FPGA` as a `menuconfig` at `Kconfig:6`. No fabricated citation. Eleven
+    corrections: (1) *AXE5* is adverse evidence; (2) delete "nothing puts it above one second";
+    (3) scope "only mainline path" to this manager, citing `dfl-fme-pr.c:146`; (4) drop "HDMI
+    2.0" for the ADV7513; (5) "will fail" became "will almost always fail"; (6) the `MiSTer_fb`
+    port-cost [V] restated as inference; (7) "very unlikely to be perceived" replaced by parity
+    with the DE10, with the DE10 baseline flagged unmeasured; (8) the two *UM*-verified
+    peripheral facts (USB OTG is HPS-side, HDMI is fabric-side); (9) both
+    `of_overlay_fdt_apply()` callers apply and remove once per device lifetime (refining the
+    refuter's "never remove"); (10) scope *AXE5* to the SDM-write phase; (11) "no parsing or
+    validation work", not "no per-core kernel work". Not applied: the plan §6 edit (out of
+    scope, carried as an action item). Weakest links afterwards: *AXE5* not re-fetchable;
+    *A5-overlay* at snippet grade yet doing real work in §3.2 and §4.2; every Intel-document claim
+    unread.
+  - §11 row 6: the configfs patch was to be classified against
+    [`patch-provenance.md`](patch-provenance.md); its origin is the 2014 Antoniou series, and the
+    shipping form was never located. Row 7: the A5EB013 `core.rbf` size and SDM config clock were
+    to come from building a GHRD core.
+- **2026-11-17.** BL31 (TF-A v2.15.0) was read; "What BL31 does with those addresses" went into
+  §2.5. §3.1 gained a 7.3.4 vs v7.4-rc1 table, keeping the 6.18.44 analysis as written (7.3.4
+  lacked `intel,agilex5-svc` in the service match table); §4.1 and §4.2 gained "as shipped"
+  notes. The §4 [U] on the gen-1 string was answered in part on 7.3.4: the string changes
+  nothing in the driver and is correct for our BL31's physical-address contract. §5.2 gained
+  "authentication does not depend on the path"; port reports said unsigned cores load on shipped
+  boards (boot-chain §7b F5). Tests T0 and T1 of
+  [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §8 (register state, a U-Boot
+  prompt load) were to run first, because they decide whether the Linux steps work with the SMMU
+  off. The plan had assumed an overlay loader: apply and remove 20 times with an LWH2F read after
+  each, check that an overlay with no timeout fails, a truncated RBF is diagnosable and a second
+  overlay is refused, run the unsigned-core test "FIRST, it is binary" (step 5), and a DE10
+  control run. The preferred trigger became a direct `fpga_mgr_load()` module
+  ([`de25-implementation-path.md`](de25-implementation-path.md) §7). §11 row annotations: row 2,
+  the binding settled from source, BL31's address handling blocking function on stock firmware,
+  hardware run = T3; row 6, a board module calling `fpga_mgr_load()` drafted but not landed;
+  row 14, the binding requires `iommus` only for `intel,agilex5-svc`, which we inherit, inert
+  with the SMMU disabled; row 16 (new), silicon revision, the revision-A scratch bit, the SDM
+  remap registers and the SMMU reset state, read by T0 as the first bench session.
+- **2026-11-24 (card and DTS).** The image laid out LPDDR4 as the third-party DE25 port does, so
+  its MENU fabric and its Main build could be tried on this card. That port's own boot service
+  (`mister-fb`) waited for its MENU fabric and wrote `0x9E00_0000`, the scaler scratch base, into
+  the fbcfg mailbox; until then ascal is gated and its Main falls back to the Cyclone V scaler
+  constant. This image had no such service, so it was done by hand with `devmem` (lines in
+  [`de25-sdcard.md`](de25-sdcard.md)), and a boot service would have needed a DE25-only overlay.
+  The port also loads `stratix10_rsu` for core switching. Every window its Main maps through
+  `/dev/mem` is above `mem=` and `no-map`, which `CONFIG_STRICT_DEVMEM=y` needs. The kernel-config
+  doc had left `STRICT_DEVMEM` to "the Main_MiSTer port", since the image then shipped no MiSTer
+  binaries.
+- **2026-11-26/27 (#318).** The bench answered §1's four risks (§12 added). 30 loads on the
+  HPS-first image; the stale §6.1 row 4a hang did not reproduce. Option (b) of §3.2 was proven by
+  #318's bench module (32 cores). The authentication question (§5.2) was answered. Row 7:
+  `core.rbf` is 1,581,056 B. T1 and T3 passed.
+- **2026-11-27.** `package/de25-fpga-load` was packaged: no build warnings, `checkpatch --strict`
+  clean. Its source was Appendix A of de25-vendor-kernel-delta.md.
+- **2026-11-28 ([`de25-fabric-interface.md`](de25-fabric-interface.md)).** Hash test 1 passed at
+  the desk; hash test 2 "not run". The owner set the video contract (ADR 0036 §5 item 1): one
+  scan-out block at LW 0x1_2000 in every core with video; the public DE25 port's fbcfg word (LW
+  0x1_0200) not adopted. The LW map for a host program's shell was "agreed ... from its design,
+  not yet compiled". The scan-out register map came from our first RTL of the block, simulated
+  only. The loader was tagged "[S: built, not yet run on a board]", cited at
+  `package/de25-fpga-load/src/de25-fpga-load.c` (§3); §4's quiesce rule referred to "the base
+  design's framebuffer"; §7 described the first-boot installer as "the one planned writer"
+  running on a factory board. The reconfiguration doc's status banner was updated.
+- **2026-11-30.** Hash test 2 partly passed: a framework core keeps the hash.
+- **Before 2026-12-01.** The refused-load hang was seen after a 26.3.0 Programmer reflash.
+- **2026-12-01.** `de25-fpga-load` passed #318's bench (closing "the loader" as item 1 of "What
+  this leaves for core switching"), and the SDM firmware refusal was recorded (row 13). Refined:
+  the `hdskack` message appears only on the first load after a warm reset.
+- **2026-12-02.** The `fpga/de25-base` RTL was retired, and the scan-out register map moved to
+  [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 (it had been described in
+  de25-uboot.md §15 against that HDL). §4's quiesce rule now names the scan-out block; §7 now
+  says the flash write is U-Boot's `sdmflash` on the card's first boot.
+
+### Card and installer
+
+- **2026-09-03 (ADR 0029 D11).** The DE10's two-stage layout was chosen as the target; the interim
+  card was to stay "until a board has booted it".
+- **Until 2026-11-24, the two-partition developer card.** p1 FAT32 (`0x0c`, 256 MiB) plus p2 =
+  `rootfs.ext4` written verbatim and mounted directly (`root=/dev/mmcblk0p2 rw`, no `loop=`), with
+  no initramfs and no installer. It kept the first hardware contact small, and it was the card
+  the tester booted 10/10 (#318). Section 2 of [`de25-sdcard.md`](de25-sdcard.md) was "History:
+  the interim developer card"; ADR 0029:332 still points at "§2" for the switch. The "missing
+  `u-boot.itb`" section said that until D2.2 landed `BR2_TARGET_UBOOT` +
+  `BR2_TARGET_ARM_TRUSTED_FIRMWARE` there was no FIT in `output-de25/images/`.
+- **Checker history.** A review found the checker passing cards that could not boot. It treated
+  extra p1 files as informational, so a `/boot.scr` carrying a flash-erase rode along. It never
+  opened `u-boot.itb`, so 4 KiB of `/dev/urandom` under that name passed, as did a FIT re-signed
+  `sha256,rsa2048` with `required = "conf"` that the keyless factory SPL would refuse on every
+  boot. Two checks were added. The p1 sizing note said the slack was for "a `core.rbf`, a
+  `uboot.env` and any future boot-time fabric bitstream". §9 rows struck: "U-Boot's extlinux
+  search path" (settled from `u-boot-initial-env` of the shipped build) and "a `uboot.env` on p1
+  is needed" (settled "no", [`de25-uboot.md`](de25-uboot.md) §10; the checker's allow-list now
+  rejects it).
+- **2026-11-24.** The two-stage layout was written and replaced the developer card before the
+  first `de25-*` pre-release, so no published card uses a layout users would have to discard.
+  p1's type became `0x1c` (hidden). The kernel append line later gained `loop=`, `mem=479M`, the
+  UIO of_id and `${de25_boot}`. A note said that if the factory SPL rejected `0x1c`, the fix was
+  one byte (`partition-type = 0xc` in `genimage-sdcard.cfg` and `BOOT_PART_TYPE` in the
+  checker). Until 2026-11-26 checklist row 2 and the §9 table called the MBR and `0x1c`
+  acceptance "never tested on hardware by anyone" (D0.1 Q3).
+- **2026-11-26.** The two-stage card booted on the tester's board on the untouched factory flash:
+  the factory SPL accepts the hidden `0x1c` p1, the installer runs once, and the board reboots
+  from exFAT (ADR 0035 §5, gate B0 a-c). Old status paragraph: "D2.4's card half. The
+  two-partition developer card (p1 FAT32, p2 ext4) booted on a tester's board 10/10 on 2026-11-24
+  (issue #318). The layout below replaced it on 2026-11-24 and booted on that board on
+  2026-11-26."
+- **2026-11-28, checklist row 3.** The row first said no `NOTICE: BL31:` lines were expected,
+  because TF-A's Agilex 5 platform prints on UART0. Corrected: TF-A patch 0001 routes BL31's
+  console to uart1, so the lines are expected and their absence is a finding.
+- **2026-11-28 ([`user/de25-recovery.md`](user/de25-recovery.md)).** First written as "Draft,
+  2026-11-28". The MiSTer image was described only as "the version on its release page".
+- **2026-12-01 ([`user/de25-first-boot.md`](user/de25-first-boot.md)).** Banner "Draft, updated
+  2026-12-01": cards built from master since then write the flash on first boot, and that step
+  had not yet run on a board. Earlier text claimed the flash would hold "MiSTer's start-up image"
+  (it is Altera's stock 26.3 DE25-Nano image), and that the screen is dark because "the factory
+  image cannot drive HDMI" (the flash step simply runs before Linux). The LED row said "on, then
+  blinking" during the flash step, and the "every later start" row named a "MiSTer Kun 'starting
+  up' picture". Its README.txt section was a "Proposed for the release that writes the flash"
+  text, with a longer warning, placeholders for recovery and release URLs, and a statement that
+  Terasic demo cards may not boot, noting that "today's cards carry a shorter text".
+- **2026-12-02.** The README.txt shipped by `board/mister/de25nano/post-image.sh` carries the LED
+  patterns and skip instructions, so that proposal was dropped. The recovery guide's status line
+  became "Status as of 2026-12-02" and names Altera's 26.3 `ghrd.hps.jic` (ADR 0035,
+  `package/de25-qspi-image`).
+
+### U-Boot
+
+From [`de25-uboot.md`](de25-uboot.md).
+
+- **2026-09-02, "Status as written".** Built and shape-verified; "never run on hardware"; every
+  claim tagged [V]/[U]; "Nothing here has touched a DE25-Nano". This was D2.4's buildable half
+  ("What to do next" item 1 above) and closed implementation-path §8 Q6 in the negative. The
+  title said "the config that makes a QSPI write impossible", which stayed this build's property
+  until 2026-12-01.
+- **2026-09-02 build record (§5b, §6).**
+  - Artifacts: `u-boot.itb` 728,168 B sha256 `49f1c7dd…`; `bl31.bin` 53,304 B sha256
+    `863073b2…`; `Image` 20,711,432 B, Linux 7.2.2; DTB 17,138 B; `rootfs.ext4` → `rootfs.ext2`
+    256 MiB. FIT `Created: Sun Aug 23 16:00:00 2026`. §6.1 listing: uboot 654,016 B crc
+    `1806e9a2`, atf 53,304 B crc `690a1fc1`, fdt-0 23,176 B crc `89c5e5a4`. §6.3: atf 53,304 B
+    (0xD038), uboot 650,048 B (0x9EB40), FIT 728,168 B (0xB1C68).
+  - Earlier sizes: 731,728 B before the review fixes, 728,176 B after `CONFIG_BLOBLIST` came out
+    and the mmc node grew. What changed between the two passes was not re-derived [U].
+  - Byte stability: repeated `make de25` runs hours apart gave identical artifacts, twice in the
+    wave-2 tree (728,176 B) and twice in a clean tree after `distclean` including
+    `uboot-dirclean` (728,168 B).
+  - Housekeeping: `images/socfpga_agilex5_socdk.dtb` was a stale leftover from before D2.3 (when
+    the defconfig still pointed at mainline's socdk placeholder), and the Makefile's `*.dtb` glob
+    printed it as current. Deleted.
+  - §12b: the same pass landed the DE25 kernel-config switch in
+    `configs/mister_de25nano_defconfig` (`BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y`,
+    `board/mister/de25nano/linux.config`, `board/mister/common/linux-mister.fragment`), because
+    the kernel track had left the shared defconfig alone; `board/mister/de25nano/linux.fragment`
+    was `git rm`'d in the same commit.
+- **2026-09-02 document text.**
+  - §3: the defconfig stanza row listed only ATF/U-Boot/host-tools; the file table did not list
+    patch 0003, the scripts, the QSPI image package or the audit ("Doc drift still owed").
+  - §4.4 was headed "a coupling no earlier document names" ("New finding, and it is
+    load-bearing"); §4.4b "…which removes a latent overlap" ("Checked, not assumed [V]"). The
+    `BLOBLIST_ADDR=0x72000` that §4.4 guessed was later confirmed from the factory SPL's public
+    branch config. §4.5, "§8 Q6, answered", quoted implementation-path §6.1's reasoning that
+    `# CONFIG_SPL is not set` would "genuinely eliminate SPL compilation" ([U]) before showing it
+    does not work. §4.6: "§8 Q7's p2-filesystem decision is now free of any U-Boot change"; the
+    reference board hand-rolled libexfat because its 2025.01 base predates `fs/exfat`.
+  - §7: measured against boot-chain §7 rows 1, 5, 10, 11, 12 ("the task's checklist"). The
+    `linux_qspi_enable` row carried "Correction to an earlier draft of this table, which said
+    'nothing invokes it'"; the `MTD` row said "Needed the §8 patch". Third lock: "Nothing in this
+    build ships `fw_setenv` (the defconfig has no packages at all), but that is an accident of
+    scope, not a guard"; §5's release-blocking CI check was unimplemented.
+  - §9 flow: "factory U-Boot SPL (Terasic, U-Boot 2025.01)", "BL31 (TF-A v2.15.0)", Linux with
+    `root=/dev/mmcblk0p2 loop=…` and no preboot. §9.2 was headed "D2.4's other half —
+    confirmations for that track". §10: "which is §7 row 5's assertion, satisfied without
+    shipping anything".
+  - §11: rows said "hand-off to Linux 7.2.2". The BL31-banner row said absence was not failure:
+    TF-A's Agilex 5 platform registered its console at `PLAT_INTEL_UART_BASE` =
+    `PLAT_UART0_BASE = 0x10C02000` (`platform_def.h:156`, `socfpga_plat_def.h:154`,
+    `bl31_plat_setup.c:61`), uart0, not the header UART at `0x10C02100`; the U-Boot banner was
+    the proof BL31 ran, and for BL31's own output use uart0 on the HPS header pins or re-point
+    `PLAT_INTEL_UART_BASE`.
+  - §12 ledger: "U-Boot 2026.07 + TF-A v2.15.0 boot this board under the factory SPL" was [U],
+    needing hardware; narrowed 2026-09-14: the SPL→BL31→BL33 interfaces are the generic
+    FIT/`bl_params` ones, so it is a compatibility question, not a contract question. "The SD
+    controller works with our conservative `&mmc` block" and "U-Boot's SD access uses socdk's
+    silicon-validated Agilex 5 PHY timings, at default speed only" were [U].
+  - §13 raised owner decisions 1-7 with "Recommendation" text.
+- **Before 2026-09-14.** U-Boot was pinned by hand to 2026.07 because Buildroot 2026.05.2 shipped
+  2026.04; `boot/uboot/uboot.hash` covered only 2026.04, so 2026.07 failed
+  `BR2_DOWNLOAD_FORCE_CHECK_HASHES` with exit 3. TF-A was pinned to v2.15.0 because Buildroot
+  2026.05.2 topped out at v2.12. Its hash provenance was "TOFU, honestly labelled": annotated tag
+  `v2.15.0` (object `9ad327a8…`) → commit `da738d5eae93af342fdc4995dd3c05acb4c9d757`, confirmed
+  from a second independent clone; the tag was PGP-signed (RSA `5D6F8960…`, Olivier Deprez/Arm)
+  but the key was on neither keys.openpgp.org nor keyserver.ubuntu.com (both 404, 2026-09-02),
+  so it was unverifiable [V that it was unverifiable].
+- **2026-09-14.**
+  - DU1: switched to `BR2_TARGET_UBOOT_LATEST_VERSION=y`. Buildroot 2026.08 bundles 2026.07 as its
+    default (`boot/uboot/Config.in:88`), so the custom pin and
+    `board/mister/de25nano/patches/uboot/uboot.hash` were removed. Buildroot's own hash line
+    (header "Locally computed") validates [V, DU1]. `u-boot.itb` was byte-identical across the
+    switch (725,568 B, sha256 `f4e5c924…`); the FIT timestamp moved with the Buildroot bump
+    (`SOURCE_DATE_EPOCH` is `BR2_VERSION_EPOCH`).
+  - DU2: §13 item 7, the §5 CI check, was done as `external.mk` `MISTER_UBOOT_DE25_QSPI_AUDIT`.
+  - DU3: at commit `933a2d2`, three from-scratch `make O=<dir> mister_de25nano_defconfig && make
+    O=<dir> BR2_JLEVEL=12 uboot` runs (two into 30-character paths `…/DU3/a` and `…/DU3/b`, one
+    into a 55-character path `…/DU3/c-path-length-control-tree`) produced one `u-boot.itb`,
+    725,568 B, sha256 `d5f487046ac9549349d918756c7bfc7611136d8966f8d047cfc484ca3a52ee97`, and one
+    `bl31.bin`, 53,304 B, sha256
+    `2052e4c9a62c1a2a947ee20886c6419eb5f802a1338bd12e22a99c916cc0250c`; `strings` found no build
+    path in any FIT. The one moving input: `output-de25` with a toolchain built one commit
+    earlier (`1b24868`) gave 725,568 B, sha256
+    `f4e5c924dc20b51b2347dfd5786f7de23613ebfd445bd80009fcb19be6b1963e`, differing in exactly 12
+    bytes (`beta-31-g933a2d2-dirty` vs `beta-30-g1b24868-dirty`, plus the 4-byte crc32 of the
+    `uboot` node); `atf` crc32 `efc1cf2a`, `fdt-0` crc32 `64e75874`;
+    `U-Boot 2026.07 (Sep 04 2026 - 15:16:40 +0000)` and `bl31.bin` `2052e4c9…` identical in all
+    four builds.
+  - DU6: the v2.15.0 tag was verified with the tagger's GitHub-published key
+    (https://github.com/odeprez.gpg; `git tag -v v2.15.0` Good signature, RSA-4096
+    `5D6F 8960 43AD EFDF 7B76 BFAA 89C0 8CFD B867 3E0C`). The first DU6 round had cited a
+    fabricated WKD URL, and the verifier corrected it.
+  - The factory pairing was first read from the FIT on Terasic's factory SD image. TF-A patch
+    `0001-plat-intel-agilex5-route-bl31-console-to-uart1` was added; afterwards `bl31.bin`
+    53,304 B sha256 `f270b16f967998020fda69fe2caf3aac84d68d107a9446d19286aa9b827c6d42` and
+    `u-boot.itb` 725,568 B sha256
+    `0bbe02da1aec5a3833cee880f54ff2a2d9b9f1268f2d0b695459bcde50f147f0`. DU3's cross-tree identity
+    predates that patch. The §11 BL31 row became "expected as of 2026-09-14 — their absence is now
+    a finding".
+  - The §12 row "the factory SPL accepts our unsigned crc32 FIT" became [V by reference], with a
+    residual [U]: nobody had booted a third-party FIT under an untouched factory flash (reports
+    from another DE25-Nano port all involve a reflashed QSPI). "The TF-A v2.15.0 tag signature is
+    authentic" became [V, DU6].
+  - §13 dispositions: keep patch 0001 (against `CONFIG_MTD=y`, "one-line change either way", now
+    §13 item 1); HANDOFF off and 1 GiB declared; `&mmc` at 25 MHz as shipped, faster needing the
+    DE25's real vqmmc GPIO ("a hardware-session observation"); no seeded `uboot.env`; keep
+    `FS_EXFAT=y` (ADR 0029 D11); stay on DISTRO_DEFAULTS until first boot.
+- **2026-11-17.** TF-A patch 0002 added. Its text said "Not rebuilt through Buildroot. The §5b
+  hashes predate this patch… re-record §5b at the next `make de25`" and "Not run on hardware";
+  the §5b hashes were "from the v2.15.0 build with that patch alone". The §8 heading said "one
+  TF-A" until then. The §5.1 node table row noted it had listed `cap-sd-highspeed` and 50 MHz
+  until 2026-11-17, while the file had been at 25 MHz since 2026-09-14; the §13 `&mmc` lift to
+  50 MHz high speed was to be done in two steps, "both stages together, since 2026-11-17".
+- **2026-11-23 (#318, PR #319).** §5.1 `&mmc` was rewritten after the first hardware report. The
+  replaced text reasoned from source alone (DS at 25 MHz, "no UHS without a regulator"), with the
+  pre-#318 caps mask `<0x00000000 0x00200000>` and the rule that both stages must end in the same
+  SD mode (written for 7.3.4, which could not program the PHY). A tester's board failed SD on
+  about 2 of 5 cold boots in that state and booted 10 of 10 at UHS SDR50 with PR #319. We took
+  that PR's device-tree changes and left out its U-Boot driver patches (the `sdhci.c` cell-order
+  patch and the Terasic ComboPHY driver port). The tester's 7.4-rc3 kernel mounted its root after
+  an SDR50 U-Boot; the Linux row of de25-dts-rationale U3 stays open there. The tester's
+  experiment with reset-manager offset 0x14 stopped the SP timer, and the rollback "golden"
+  setting was the tester's. U-Boot patch 0002 was added ("Verified by … Not run on hardware";
+  "Drop it if a DE25 boots reliably without it"); the §8 heading had said "one U-Boot" until
+  then.
+- **2026-11-24 (#318).** 10/10 cold boots under the factory SPL; the shipped `&mmc` state, not
+  itself run before, passed the retest. The boot log reported four A76 errata workarounds
+  missing; the defconfig was changed to enable them. §12 rows became [V, #318].
+- **2026-11-26.** Booted from the hidden p1; `fpga load` works at the prompt over an HPS-first
+  flash image. The bench-diagnostic paragraph had said it is "not a product path (boot-chain §7b
+  F1), but one load at the prompt is test T1 in de25-vendor-kernel-delta.md §8".
+- **2026-11-28 banner.** The build boots a DE25-Nano under the factory SPL; the body's "never run
+  on hardware" and several §12 [U] rows were answered and dated in place. ADR 0035 planned two
+  changes: U-Boot loads a boot core (D2), and the first-boot write might need a QSPI handover
+  (gate B3). §6's reservation paragraph said that once U-Boot loads the boot core (D2.9), a core
+  writing its window while U-Boot runs would overwrite U-Boot, so hold the core in reset until
+  Linux starts.
+- **2026-12-01.**
+  - TF-A moved from v2.15.0 to v2.16.0, signature verified against Manish V Badarkhe's
+    GitHub-published key (details in `arm-trusted-firmware.hash`). `SOCFPGA_UART_CONFIG=1`
+    replaced TF-A patch 0001. Note at the time: Buildroot's own dtc is 1.7.2, older than the pin,
+    also in 2026.11-rc3. The tester confirmed TF-A patch 0002 on hardware.
+  - U-Boot patch 0003 (`sdmflash`) added. ADR 0035 D4 made one write part of the plan; §1 said
+    "Every lock below still holds". §14 and §15 headings carried "(2026-12-01)". §14: "the
+    package is on by owner decision". §15 intro: "The owner's choice, for parity with the
+    DE10-Nano"; the install picture was "the MiSTer Kun boot screen otherwise"; step 5 was "Found
+    by the review of this change, from the sources"; step 6 read "as its documentation orders";
+    "Main (v0.7.0 on) adopts the running core"; the hush-traps paragraph said "U-Boot's (old)
+    hush", with the sandbox run on this date. The old owed item named gate B6 for the
+    "Altera SPL loads our itb" check.
+- **2026-12-02.** §6 now states that the §15 script leaves the core's DDR master stopped. The
+  `fpga load` paragraph now describes the §15 path. Gate B3 superseded (the SDM does the flash
+  I/O), B6 deferred.
+
+### Quartus
+
+From [`de25-quartus.md`](de25-quartus.md).
+
+- **#318's bench Quartus** was Pro 25.1.1 Build 125, which is why the same project gave a
+  different hash under 26.3 than under 25.1.1.
+- **The first container**, `alterafpga/quartus-pro:25.3.1-patch1.02-agilex5`, is under Base
+  design above.
+- **2026-11-28.** The doc carried "Status 2026-11-28" and was Proposed under ADR 0036. Hash test 1
+  passed; the section 5 and 6 results were recorded. Section 3 said of the Nios V licence "today
+  both [licences] are needed"; it now says only that our own base may drop that processor later.
+  Section 8 said "Still owed: ... a load over Altera's `ghrd.hps.jic` on a board"; it now reads
+  "a load over one phase-1 on a board".
+- **2026-12-02.** `quartus-image.sh`, `quartus-run.sh` and the SHA-1 list left the repo with
+  `fpga/de25-base/` (recoverable from commit `1487d75`).
+
+### Tasks
+
+From [`de25-nano-tasks.md`](de25-nano-tasks.md).
+
+- **2026-08-19.** The later phases were written with the gate "an upstream framework exists"; the
+  D3 heading carried "(gate: upstream framework exists)". The header named the "Parent plan
+  (2026-08)". ADR 0036 changed the gate for the work toward a booting card (2026-11-28).
+- **D2.7.** Was "superseded: ADR 0029 D4, then ADR 0035 and ADR 0036"; now listed as decided.
+- **D2.10 (2026-11-25).** Bench gates in order: B0 two-stage card on factory flash; B1 fuse
+  status; B2 #318's posture-2 plan plus warm reboots; B3 Linux writes QSPI via the SDM mailbox;
+  B4 write time; B5 RSU fit; B6 our mainline SPL; B7 SDM firmware licence. Results and changes
+  through 2026-12-02 are under Flash image and QSPI. Added or changed 2026-11-28: B2b (hash
+  across compiles; test 1 passed 2026-11-28), B3 (three accounts of the handover to reconcile),
+  B4 (write order, exposed window), B6 (our SPL before the first public `.jic`), B8 (reset after
+  the write). 2026-12-01: U-Boot `sdmflash` (patch 0003, ported from jclark/de25-nano-debian,
+  MIT) plus preboot script `de25-qspi/flash.scr` (ADR 0035 D4 amendment) landed. 2026-12-02: LED
+  progress signal and the #318 notice done.
+- **D2.5 (2026-11-26 / 2026-12-01).** Proof done on #318's bench through a bench module: ~2.1 s
+  per 1.58 MB load, 30 loads (20 + 10). On 2026-12-01 our `de25-fpga-load` passed there too.
+- **D2.11 (2026-11-27).** Module packaged as `package/de25-fpga-load`; the pairing check and bench
+  run remained.
+- **2026-11-28.** Status block: "The OS layer is done and runs on a tester's board (#318). Nothing
+  of ours on the fabric or flash side has run on hardware yet: the base image, de25-fpga-load,
+  the HDMI block, any QSPI write. The owner's own board is on order." Rule 5 was dated then. The
+  header pointed here for "Everything before 2026-11-28 (Phases D0 and D1, Waves 1 to 6, the DU7
+  record)". D2.13 added (see Base design). D2.14, D2.15 and D2.16 added; D2.14 originally also
+  settled "the video contract (ADR 0036 §5 item 1) with the base design", and D2.15 originally
+  "does not wait for D2.14". D0.4 note: "still not started; it would have caught the 26.3
+  baseline sooner".
+- **Critical path and bench order before the rewrite.**
+  - Old item 4: "Altera's public 26.3 pair over JTAG; T1 at the U-Boot prompt; T3 through
+    de25-fpga-load; the cold and warm matrix". Old items 6 and 7 were separate (scan-out block;
+    U-Boot boot core). Old item 12: "D2.10 on the factory flash: B3, B4 on scratch space, B8, the
+    ordered write, B6, the known-image gate, the LED pattern". These were merged and rewritten for
+    the first-boot-write path.
+  - Old bench step 3: "Boot the current card on the factory flash (B0); B0 (d); B1". Step 4:
+    "Altera's public pair over JTAG... T1, then T3 with de25-fpga-load" (with the bridge-clock
+    note under Base design). Step 7: "read the flash from the HPS (B3); write scratch data in the
+    blank region above the image (B4); B8; the ordered real write; the power-cut campaign".
+- **2026-12-02, "State on 2026-12-02".** D2.9 built and sandbox-run; D2.10 write built and on by
+  default; D2.13 shrinks to the core side; D2.14 has its Menu core; D2.15 partly covered by the
+  prebuilt Main v0.7.0. The status block was replaced; rule 5 kept as a plain rule without its
+  date.
+
+### Kernel configuration
+
+From [`de25-kernel-config.md`](de25-kernel-config.md).
+
+- **Wave 1.** arm64's in-tree `defconfig` plus a 38-symbol delta fragment
+  (`board/mister/de25nano/linux.fragment`, commit `6dd5604`): the config mainline CI-tests, so
+  unnamed symbols tracked upstream, and it built green. It was a generic distro kernel: 1,481
+  modules, 1,640 `.ko.xz` files (90 MB), `Image` 41.9 MB; about 50 unrelated SoC families, PCI,
+  ACPI, DRM/GPU, KVM, enterprise NICs, media capture. Resolved config
+  (`output-de25/build/linux-7.2.2/.config`): `HIDRAW`, `INPUT_JOYDEV`, `UHID`, `INPUT_UINPUT`,
+  `HID_NINTENDO`, `JOYSTICK_XPAD`, `HID_PLAYSTATION`, `HID_GUNCON2/3`, `HID_FTEC`,
+  `HID_GAMECUBE_ADAPTER`, `LEDS_USER`, `NLS_KOI8_R`, `MODULE_COMPRESS_XZ`, `AFFS_FS`,
+  `ATARI_PARTITION`, `USBIP_CORE` all off; `HZ_1000` off (250 Hz); `SECCOMP=y` (a divergence from
+  the DE10, not a fault). Five of the six patch-gated pad drivers were compiled in by the carried
+  patches and left off; only `HID_VADER4` happened to default on.
+- **2026-09-02, wave 2 (`feature/de25-wave2`).** The kernel config was implemented and the wave-1
+  fragment deleted, its load-bearing comments folded into the doc. Result at 7.2.2: 92 modules,
+  91 `.ko.xz` at 2.44 MiB, `Image` 20.7 MB (DE10: 91 files at 2.23 MiB); `comm` over the two
+  `/lib/modules` trees gave 91 common, 0 on either side alone. Split: 51 base lines plus 409
+  fragment lines (460), 404 of the 409 verbatim in the DE10's file. All 475 DE10 `linux.config`
+  setting lines resolved to their stated value in `output/build/linux-6.18.48/.config`. 460
+  asked-for, 0 dropped, verified in a pristine scratch tree and in the Buildroot build
+  (`output-de25k/build/linux-7.2.2/.config`, after `LINUX_KCONFIG_FIXUP_CMDS`); the two differed
+  by 35 toolchain-identity lines because the scratch run used the host gcc. The fragment no-op
+  check's first run (live DE10 tree) had zero redefinition lines and an empty diff; the only
+  difference from the tree's own `.config` was `CONFIG_CC_VERSION_TEXT`, hence its two-run
+  design. A prose-in-comment false "redefined" warning during authoring became fragment header
+  rule 5. Four candidates (`ACPI`, `SERIAL_8250_DEPRECATED_OPTIONS`, `NET_VENDOR_CIRRUS`,
+  `NET_VENDOR_FARADAY`) failed the check and became the "do not add" table. §4 then had 51 setting
+  lines.
+- **2026-09-02, 7.2.3.** Renovate's RT bump moved the shared `linux.hash` and the DE25 pin
+  followed (`linux-dirclean`, fresh hash-verified download): 460/0 again; 34/34 patches at `-F0`,
+  0 fuzz, 0 rejects (79 hunks moved by offset only); 92 `=m`, 91 `.ko.xz`, 2,565,868 B of
+  modules; `Image` 20,711,432 B (same length as 7.2.2, not byte-identical); module name set
+  identical to the DE10's 6.18.48 tree (91 vs 91). The board DTB was byte-identical, so
+  `socfpga_agilex5.dtsi` did not move in the point release.
+- **2026-09-03, firmware.** The DE25 config named no `BR2_PACKAGE_LINUX_FIRMWARE_*` while the
+  shared fragment built the whole Wi-Fi/Bluetooth set, so drivers would bind and fail at
+  `request_firmware()`. The DE10's 29 selections were the menu; it was an owner decision because
+  the DE25 is a bare developer OS (ADR 0027) and the set is tens of MB. The owner chose to mirror
+  the DE10: the block moved out of `de10nano-image.fragment` into the new
+  `package/mister-firmware/Config.in`, which `DE25NANO_FRAGMENTS` gained (31 symbols).
+  `xow-firmware` did not come along, since it depends on `BR2_PACKAGE_XONE`, not then built for
+  the DE25. 85.6 MiB used of the 256 MiB ext4 rootfs (33%), so
+  `BR2_TARGET_ROOTFS_EXT2_SIZE="256M"` stood. The DE10 golden hash did not move.
+- **2026-09-11.** `scripts/check-kernel-fragment-noop.sh` had no caller and was removed with ADR
+  0030. The DE10 kept its own `linux.config`; the shared fragment stayed the DE25's layer.
+- **2026-10-19, 7.3** (fresh `output-de25/`; the pin had followed Renovate's RT bumps 7.2.2,
+  7.2.3, 7.3). 481 asked-for, 0 dropped, no `merge_config.sh` warnings ("`MEDIA_SUPPORT` not
+  set"). 100 `=m`, 98 `.ko.xz` at 3.4 MiB, `Image` 22,046,728 B. The module set matched the DE10
+  except the 7.x-only `rtw89` USB drivers, the DE10-only out-of-tree packages, and `ledtrig-timer`
+  (via 7.3's new `RTW89_LEDS`, `imply LEDS_TRIGGER_TIMER`). Two changes seen in the 32-bit RT
+  config were not DE25 concerns: `PROC_SYSCTL` folded into `SYSCTL`, and ARM `ATAGS` went behind
+  `EXPERT`. Not run on hardware.
+- **Before 2026-11-17, SD.** Mainline 7.3.4's `sdhci-cadence` was an SD4HC driver with no SD6HC
+  code. `MMC_SDHCI_CADENCE` bound the block through a local compatible and never programmed its
+  PHY, so Linux ran on U-Boot's PHY state. That is why both device trees held the card at default
+  speed and no `cdns,phy-*` property could go on the Linux node. §5.3 listed `UIO` off "as on
+  every DE25 config so far", waiting for a fabric design (DP-9). §4 row 4 said the board was
+  pinned to 7.2 for the Agilex 5 clock driver.
+- **2026-11-17.** At 7.3.4 (scratch tree, host tools, no kernel compiled): asked-for 488 (54 +
+  434) became 494 (60 + 434), 0 dropped; "redefined" warnings 1 (`MEDIA_SUPPORT`) → 0; the
+  resolved difference was five PHY symbols plus `QCOM_NET_PHYLIB` becoming `=y`.
+  `# CONFIG_MEDIA_SUPPORT is not set` was deleted from the base, since the shared fragment sets
+  `MEDIA_SUPPORT=m` for the Sinden camera's UVC stream. `UIO` turned on for `/dev/mister`. The pin
+  moved from the RT 7.3.y line to 7.4-rc3, local-only; `linux.hash` became a DE25-local
+  hand-computed sha256 for the cgit `-rc` tarball, no longer tied to `linux-rt.hash`; 492
+  requested lines survived `olddefconfig` and `make de25` built from scratch. The board DTS began
+  to bind `altr,agilex5-sd6hc`. §10 items 8 and 9 were added for the 7.4 move; item 9 said patch
+  `0101` and the SD4HC shim go and `mmc0` is rewritten (done).
+- **2026-11-23, 7.4-rc4.** Nothing DE25-specific changed except stmmac fixes for the XGMAC2
+  (ECC/parity setup for `asp == 0x2`, a DMA-error interrupt path, RX checksum/drain fixes) and new
+  xpad IDs, which forced a DE25-local copy of patch 0017. The FB lines were "Resolved on 7.4-rc4
+  against master".
+- **2026-11-24.** The four framebuffer lines of §3a, the latest addition (66 setting lines). CMA
+  "Re-checked 2026-11-24 when the framebuffer landed". §10 item 12 added.
+- **2026-11-30, 7.4-rc5.** rc4 to rc5 touched no Agilex 5/socfpga DTS, `sdhci-cadence`, Stratix
+  10 or FPGA path; it brought three dwc2 fixes, arm64 errata and CPU-feature updates, and
+  reset-core fixes. All 42 patches applied unchanged; 498 requested lines survived.
+- **2026-12-02.** `STRICT_DEVMEM` amended: the card ships a prebuilt Main that uses only
+  `/dev/fb0` and `/dev/mister`, so the secure default stays. §7's notes that
+  `xow-firmware`/xone were absent and the rootfs was 256 MiB are history: the image carries
+  xone, rtl8852cu and aic8800, ships 121 modules, and has a 512 MiB rootfs.
+
+### Board device tree
+
+From [`de25-dts-rationale.md`](de25-dts-rationale.md).
+
+- **2026-09-02 (D2.3 desk half), 7.2.2.** Written against `linux-7.2.2` unpacked from
+  `dl/linux/linux-7.2.2.tar.xz`: "Nothing below was written from memory", every result pasted
+  from section 1's commands. The method applied `0101-mmc-sdhci-cadence-agilex5-40-bit-dma-mask`
+  and `0102-firmware-stratix10-svc-match-agilex5-svc` with `patch -p1` and ran `dtbs_check`
+  twice (stock 7.2.2, then patched).
+  - dtc: 0 / 0 / 6 for baseline and ours, as now. A verbatim transcription of the references
+    (`ethernet-phy@0 { reg = <1>; }` in TERASIC, ALTERA and PORT) would have added a
+    `unit_address_vs_reg` warning; fixed before commit (D3).
+  - dtbs_check, stock 7.2.2: 9 warnings, the five `fpga-mgr` ones plus four on
+    `mmc@10808000` (`intel,agilex5-sd4hc` not in the enum; failed to match any schema for
+    `['intel,agilex5-sd4hc', 'cdns,sd4hc']`; `clocks: [[7, 40], [7, 78]] is too long`;
+    `Unevaluated properties are not allowed ('clock-names', 'dma-coherent', 'iommus' were
+    unexpected)`). With `0101` + `0102`: 5. Class counts (a) 9 / (b) 0 / (c) 0 stock, (a) 5 /
+    (b) 0 / (c) 0 shipped. An earlier revision classed the four `mmc0` warnings "(c')" (ours,
+    deliberate, fixable only in a binding we carry a patch to); the class emptied when `0101`'s
+    binding hunk added the properties.
+  - Four class (c) findings fixed before the file was first written: the
+    `ethernet-phy@0`/`reg = <1>` mismatch (D3), the `hps0` LED child name (D2), the `mmc0@` node
+    name (D1), and `reset-names`/`fifo-depth`, which `cdns,sdhci.yaml` does not declare.
+  - `0101`'s binding hunk: `cdns,sdhci.yaml` declared `clocks: maxItems: 1` and no
+    `clock-names`/`iommus`/`dma-coherent` under `unevaluatedProperties: false`. The hunk (which
+    already added `intel,agilex5-sd4hc` to the vendor enum) added `clocks` `minItems: 1 /
+    maxItems: 2`, `clock-names` (`biu`, `ciu`), `iommus: maxItems: 1`, `dma-coherent: true`.
+    Precedent: two clocks are really wired on Agilex 5; `iommus: maxItems: 1` as in
+    `dwc2.yaml:93` on the same SoC; `dma-coherent: true` as in nine `mmc/*.yaml` bindings
+    (`arasan,sdhci.yaml:127`, `fsl,esdhc.yaml:78`, `sdhci-am654.yaml:53`, ...). With it,
+    `mmc@10808000` had zero warnings.
+  - The five `fpga-mgr` warnings were shown clearable by applying Khairul's v6 `oneOf`/`items`
+    shape to a scratch tree and reverting; that patch had not landed at 7.2 or `master`.
+  - The 7.2.2 blob: `svc` `compatible = "intel,agilex5-svc"`, phandles `0x17` (fpga-mgr), `0x04`
+    (smmu), `0x03` (service_reserved), `0x06` (rstmgr), `0x07` (clkmgr), `0x16` (portb);
+    `s10_init()` at `stratix10-soc.c:471`, `stratix10_svc_init()` at `stratix10-svc.c:2086`;
+    `mmc@10808000` `max-frequency = <0x17d7840>` (25 MHz).
+  - SMMU: owner decision ADR 0029 D10 (2026-09-02). The section argued SMMU-on cannot work on
+    mainline and SMMU-off is the only shape that can.
+  - Memory: 1 GiB was first quoted from the "factory SPL DTB", and boot-chain §3's
+    `[V SPL-dtb]` overstated it; downgrade to `[V, vendor DTS constant] / [U, hardware]`.
+    [`de25-reference-implementation.md`](de25-reference-implementation.md) (~line 664) asked
+    "Does the DE25-Nano HPS actually have 2 GiB of DRAM?": every DE25 bootloader source says 1
+    GiB, and the port's `x86ram@b0000000 + 0x10000000` ends at `0xC000_0000`, the top of 1 GiB,
+    which our `mister-core@b0000000` reserves too; the port's Linux node over-claims 2x.
+    First-boot action: capture U-Boot's `DDR:` lines.
+  - Console: the task brief said "uart0 status okay (console)"; the file enables uart1 (a
+    documented deviation). U1 went [U] → [V] when the DE25 U-Boot tree settled it.
+- **SD4HC-era rows (to 2026-11-17).**
+  - `compatible`: kept exactly `"intel,agilex5-sd4hc", "cdns,sd4hc"`, vendor string first, so
+    `0101`'s `items: [enum, const]` form installed the 40-bit DMA mask. The block is really an
+    SD6HC; mainline 7.3.4 had no SD6HC code, so this was a deliberate shim onto the SD4HC
+    driver, working only because it never touched the PHY. A lone `cdns,sd4hc` would still bind
+    (`sdhci_cdns_probe()` falls back to `&sdhci_cdns_drv_data`) but without the mask and with four
+    dtbs_check warnings.
+  - `resets` kept `<&rst SDMMC_RESET>` as inert (`sdhci-cadence` takes it only under
+    `MMC_CAP_HW_RESET`); `reset-names = "reset"` dropped (undeclared; the driver looked it up by
+    index); `fifo-depth`: zero hits in `sdhci-cadence.c`.
+  - `clocks`: mainline used only index 0 (`devm_clk_get_enabled(dev, NULL)`,
+    `sdhci-cadence.c:557`); gate clock `agilex_gateclk_ops` at `clk-gate-s10.c:279`, defined
+    `:117`.
+  - 40 × `cdns,phy-*`: the SD4HC driver knew only eleven `cdns,phy-input-delay-*` /
+    `cdns,phy-dll-delay-*` names (`sdhci-cadence.c:108-119`), none among the forty; adding them
+    would have run its PHY write handshake against an SD6HC block.
+  - `max-frequency = 25000000` as first-boot risk control: 7.3.4 programmed none of the SD6HC
+    PHY, so Linux inherited U-Boot's PHY state at default speed, 25 MHz. PORT reached a working
+    SD only at this cap; ALTERA's `200000000` was a no-op ceiling. Divergence D8 read "Lift once
+    [U3] clears, in both stages together". U3's procedure: after a clean sustained `dd`, climb one
+    step at a time in both stages: (1) high-speed timing at 25 MHz, drop the bit-21 mask in both
+    device trees and re-add `cap-sd-highspeed`; (2) 50 MHz in both; watch for `unrecognised SCR
+    structure version` / `-EINVAL` at init, the port's symptom.
+  - U7: if the capability register already reported a different non-zero base, the override would
+    make every derived clock wrong (25 MHz would really be 12.5 MHz at a 100 MHz base). Check
+    `cat /sys/kernel/debug/mmc0/ios` against a raw `SDHCI_CAPABILITIES` read on first boot.
+  - U9: `memory-region = <&service_reserved>` is dead on mainline (`stratix10-svc.c:865-876`,
+    `:952-960`); check the debug print before the first reconfiguration.
+  - `&qspi`: "Not in the 3.1 node set; TERASIC and PORT both leave QSPI disabled ... Nothing in
+    wave 1 needs it." `linux,default-trigger`: "Out of wave-1 scope (bare developer OS, no MiSTer
+    binaries)".
+  - The svc node kept `intel,agilex5-svc` and carried `0102`, a one-line match-table addition,
+    because that string was in the binding's enum but in no driver's match table at 7.3.4 or
+    earlier. The override had been the documented fallback. `0102`'s message claimed Agilex 5
+    speaks the Agilex SMC protocol unchanged, which was wrong. The vendor treats the agilex5
+    string as semantic, which had been the argument for keeping it.
+- **2026-11-17, after the vendor-kernel comparison
+  ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md)).** Five board-file changes:
+  1. `/firmware/svc` became `compatible = "intel,agilex-svc"` and patch `0102` was dropped (ADR
+     0034). Implementation-path 3.1 had gone "override" → "keep `intel,agilex5-svc` and carry
+     `0102`" → override again.
+  2. The SMMU claim was wrong as written: with stock TF-A v2.15.0, mainline cannot program the
+     fabric in any SMMU mode (two address-handling mismatches in BL31), and by the same reading
+     `iommu.passthrough=1` would not help either; the fix is in BL31. Read from source, not run.
+     ADR 0034 kept D10; D10's re-open condition (upstream `svc` growing IOMMU-aware buffer
+     handling) is met from v7.4, so it was re-examined at the pin move. Implementation-path 2.6
+     and 8 Q1 and ADR 0029 D9/D10 had said SMMU-off is the only configuration and
+     `iommu.passthrough=1` the runtime equivalent; the four-step test was replaced by T0-T5.
+     Implementation-path 3.1 and 2.6 step 4 had `&smmu okay` and called the two legs
+     "symmetric".
+  3. `dma-coherent` removed from `mmc0` and deleted on `gmac0` for first boot (both had been
+     kept with [U2] open).
+  4. `mmc0` default speed only: `cap-sd-highspeed` removed and the caps mask widened to
+     `0x0020ff00` (TERASIC's `0xff00` plus bit 21), divergence D11 ("Default speed only, matching
+     U-Boot, because Linux cannot reprogram the PHY for another mode"). `__sdhci_read_caps()` at
+     `sdhci.c:4161-4174`; `sdhci_cdns_ops` had no `.get_max_clock`, so a zero base-clock field
+     would fail probe with "Hardware doesn't specify base clock frequency". The earlier text named
+     only bit 21 as the enable and kept the property as harmless, but with the bit masked the
+     property alone would still enable high speed (`mmc_of_parse()` at
+     `drivers/mmc/core/host.c:350`; `sdhci.c:4572`). In U-Boot, "leaving `cap-sd-highspeed` out
+     keeps U-Boot at default speed" was wrong too: its SDHCI core enables high speed from bit 21
+     regardless of DT (`drivers/mmc/sdhci.c:977-978`), so the U-Boot DTS masks that bit.
+  5. The long comment blocks moved from the DTS into the rationale doc.
+
+  Also that day: the hwmon row was corrected (mainline has `socfpga-hwmon`, 7.3.4
+  `drivers/hwmon/socfpga-hwmon.c:444-447`); the `&smmu` row noted the 7.2 dtsi disabled the node
+  and the 7.3.4 dtsi enables it (`socfpga_agilex5.dtsi:379-388`), where earlier revisions had
+  called the disabled SMMU "mainline 7.2's own default"; U9 closed from source (inherited
+  properties at 7.3.4 `stratix10-svc.c:919-923,1010`). Section 4.1 citations at 7.3.4:
+  `stratix10-svc.c:919-923,1010`, `:626-629`, `:833-851`, `:321-332`;
+  `stratix10-soc.c:256,296-297`; `stratix10-svc-client.h:71`. Section 4.3: `arm-smmu-v3.c`
+  `:1925-1934`, called from `:1955` (two-level tables) and `:4489` (linear); `of_iommu.c:28-29`.
+  Section 4.2: "An earlier port recorded successful U-Boot loads on this board; a later note from
+  the same source says a U-Boot load wedged the SDM (boot-chain §7b F1)"; vendor-kernel-delta §8
+  replaced the SMMU-off/SMMU-on test order with register reads and `fpga load` at the U-Boot
+  prompt first, then Linux. Implementation-path 8 Q2: the `mmc0` DMA-width risk is real but
+  unreachable with the SMMU off; the real first-boot SD risk was PHY timing, hence the 25 MHz
+  cap. Implementation-path 2.5: five warning lines from two schemas plus the summary; Khairul's
+  v6 shape clears all five.
+- **2026-11-17, re-run at 7.3.4 (old 2.6).** Pristine `linux-7.3.4` with the DE25 series (39
+  patches, no `0102`) applied with `patch -F0`, dtschema 2026.9, before and after the change.
+  Line citations into `linux-7.2.2` in sections 1-3 were not re-anchored. `dtc` W=1: 0 warnings;
+  `dtbs_check`: the same 5 `fpga-mgr` warnings, two now naming the parent
+  `svc (intel,agilex-svc)`. The `/mister` group (`gpio-keys`, extended-tree checks): dtc 0
+  warnings, dt-validate only generic-uio noise beside the five. Blob diff: `svc` compatible
+  `intel,agilex5-svc` → `intel,agilex-svc`; `ethernet@10810000` lost `dma-coherent`;
+  `mmc@10808000` lost `cap-sd-highspeed` and `dma-coherent`; `sdhci-caps-mask`
+  `<0x2000 0xff00>` → `<0x2000 0x20ff00>`.
+- **2026-11-17, SD4HC to SD6HC at 7.4-rc3 (old 2.7).** `compatible` →
+  `"altr,agilex5-sd6hc", "cdns,sd6hc"`; `resets` one entry → three; `reset-names` added; `clocks`
+  `biu, ciu` → `ciu, biu`. Unchanged then: no `dma-coherent`, default speed at 25 MHz,
+  `no-1-8-v`, caps mask clearing bit 21. The probe-time reset retired the "inherited PHY" risk.
+  `W=1` 0 warnings; `dtbs_check` the same five; not run on hardware. Kernel patch `0101` was
+  dropped: `altr,agilex5-sd6hc` carries the same 40-bit mask. Section 4.4 ("What this does to
+  8 Q2") had called `0101` "still correct and still wanted" for the SMMU-on leg and a schema-clean
+  two-string compatible, not load-bearing as shipped. Section 6 still listed as unproven: that
+  the board boots ("a desk validation ... Every runtime claim is a citation into driver source"),
+  that the fabric can be programmed (patch verified by build and host harness only; T1 and T3 the
+  experiment), that `mmc0` works on 7.3.4 ([U12]), and that SMMU-off works ([U10], [U11]). U10
+  was to be settled by T1 and T3; U11 by T0 (`md.l` of `0x10D12210`, `0x10D1225C`,
+  `0x10D12280`/`284`, `0x16000020`, `0x16000044` at the U-Boot prompt); U12 by T0 (dump
+  `HRS`/PHY, write `0x01` to `0x1080822f`, dump again).
+- **2026-11-23.** U-Boot alone ended in UHS SDR50 (#318); the tester's 7.4-rc3 kernel with the
+  DTS unchanged mounted its root after it.
+- **2026-11-24 (old 2.8).** `mmc0` moved to SD high speed at 50 MHz: `max-frequency`
+  `<25000000>` → `<50000000>`, `cap-sd-highspeed` restored, `sdhci-caps-mask`
+  `<0x00002000 0x0020ff00>` → `<0x00002000 0x0000ff00>`. Throughput: 12.0 MB/s at default speed
+  25 MHz against 23.5 / 23.6 MB/s after. The HPS on-chip RAM became a `mister_ocram` UIO node.
+  U3, U11 and U12 closed (U11 and U12 by the #318 T0 capture); the board boots, and T1 and T3
+  passed 2026-11-26. Reserved regions: "same addresses, our names". Video layout: the scaler
+  scratch covered the old `ddr-low`/handoff addresses, so those moved down 32 MiB to
+  `0x9DF0_0000` and `0x9DFF_F000`, and `mem=` went from `511M` to `479M`.

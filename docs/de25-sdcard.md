@@ -1,12 +1,13 @@
 # DE25-Nano SD card — layout, build, write, first boot
 
-**Status:** D2.4's card half. The two-partition developer card (p1 FAT32, p2 ext4) booted on a
-tester's board 10/10 on 2026-11-24 (issue #318). The layout below replaced it on 2026-11-24 and
-**booted on that board on 2026-11-26**, on the untouched factory flash: the factory SPL accepts
-the hidden p1, the installer runs once, and the board reboots from the exFAT volume
-([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) §5, gate B0 a–c). Owed: how
-an installed card looks on a Windows PC (B0 d). Sentences below that say "not yet on hardware"
-are dated where they stand.
+**Status as of 2026-12-02.** The two-stage card (hidden FAT p1, exFAT p2) booted on a tester's
+board on the untouched factory flash ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)
+§5, gate B0 a–c, #318 [V]). Everything newer has not run on a board yet: the first-boot QSPI
+write, U-Boot loading the Menu core, the boot picture, Main on the DE25 and TF-A v2.16. The
+owner's first board run is planned for 2026-12-04. Owed: how an installed card looks on a Windows
+PC (B0 d). The goal ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)): write the card, power
+on, reach the MiSTer menu, with no PC step. JTAG is the recovery
+([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 
 Files this document describes:
 
@@ -14,13 +15,15 @@ Files this document describes:
 |---|---|
 | `board/mister/de25nano/genimage-sdcard.cfg` | the layout, as genimage input |
 | `board/mister/de25nano/post-image.sh` | `BR2_ROOTFS_POST_IMAGE_SCRIPT`: generates `extlinux.conf`, stages the payload, runs genimage, runs the checker |
+| `board/mister/de25nano/de25-qspi-flash.cmd`, `de25-boot-core.cmd` | the U-Boot scripts on p1 (§2) |
 | `board/mister/de25nano/initramfs-overlay/usr/libexec/mister-installer/install` | the DE25 first-boot installer (§3) |
 | `scripts/check-sdcard-de25.sh` | fail-closed static verification of the produced image |
 
 Cross-refs: [`de25-boot-chain.md`](de25-boot-chain.md) §2/§3/§7/§8.3,
-[`de25-implementation-path.md`](de25-implementation-path.md) §6/§6.3/§8 Q7,
-[ADR 0029](decisions/0029-de25-implementation-path.md) D3/D4,
-[`de25-history.md`](de25-history.md) "Testing on a borrowed board".
+[`de25-uboot.md`](de25-uboot.md) §14 (QSPI update) and §15 (boot core),
+[`de25-implementation-path.md`](de25-implementation-path.md) §8 (Q2, Q5),
+[ADR 0029](decisions/0029-de25-implementation-path.md) D3/D4/D11,
+[`de25-history.md`](de25-history.md).
 
 ---
 
@@ -28,26 +31,26 @@ Cross-refs: [`de25-boot-chain.md`](de25-boot-chain.md) §2/§3/§7/§8.3,
 
 The DE10's two-stage card ([ADR 0029](decisions/0029-de25-implementation-path.md) D11): the
 user-visible partition is exFAT, Linux is `linux/linux.img` on it, loop-mounted by the stage-1
-initramfs, and `/media/fat` is that partition, so ROMs and settings are copied to the card from
-a PC exactly as on a DE10. The one difference is forced by the boot firmware: the factory SPL
-reads `u-boot.itb` from FAT on **partition 1**, so the boot partition comes first and the data
-partition is p2, where the DE10 has data on p1 and its raw `0xA2` boot partition on p2.
+initramfs, and `/media/fat` is that partition. ROMs and settings are copied from a PC exactly as
+on a DE10. The one difference is forced by the boot firmware: the factory SPL reads `u-boot.itb`
+from FAT on **partition 1**, so the boot partition comes first and the data partition is p2. The
+DE10 has data on p1 and its raw `0xA2` boot partition on p2.
 
-`output-de25/images/sdcard-de25.img`, MBR, ~529 MiB, as shipped:
+`output-de25/images/sdcard-de25.img`, MBR, as shipped:
 
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
 | — | — | MBR at LBA 0 | 1 MiB gap | — | the gap also holds entry 3 |
 | 3 | `/dev/mmcblk0p3` | `0xda` | 512 KiB at LBA 1024 | — | the installer flag ([`installer-init.md#the-flag`](installer-init.md#the-flag)); deleted by the first boot |
-| 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 512 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `mister-payload/linux/linux.img.gz` |
+| 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 512 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/`, `mister-payload/` (§2) |
 | 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | 16 MiB | FAT, label **`MISTERSETUP`** | `README.txt` |
 
-and after the first boot (§3):
+After the installer has run (§3):
 
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
-| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | unchanged | unchanged |
-| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), plus the user's pre-seed files; `/media/fat` |
+| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
+| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -57,7 +60,7 @@ can edit and grow, and who do not need to copy files from a PC: Windows cannot r
 
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
-| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, the DTB, `extlinux/extlinux.conf`; no payload |
+| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, the DTB, `extlinux/extlinux.conf`, `de25-qspi/`; no payload |
 | 2 | `/dev/mmcblk0p2` | `0x83` (Linux) | 512 MiB as shipped, then the rest of the card | ext4, label **`rootfs`** | `rootfs.ext4` itself, mounted `rw` |
 
 There is no installer and no flag entry. The kernel arguments name `root=/dev/mmcblk0p2 rw` and
@@ -81,20 +84,22 @@ runs step 2 again, because it compares the filesystem with the partition, not wi
 first boot grows entry 2 and the filesystem to the end and that p2 is clean after the power cut,
 and that the second boot changes nothing.
 
-**There is no `0xA2` partition.** The `0xA2` type byte is the *Cyclone V BootROM's* raw-partition
-contract ([`boot-chain.md`](boot-chain.md) §2.1) and has no meaning on Agilex 5: here the SDM
-boots the FSBL out of QSPI and the FSBL reads a **filesystem** — "No 0xA2 analogue [V]",
-[`de25-boot-chain.md`](de25-boot-chain.md) §2. `check-sdcard-de25.sh` fails the image if one
-appears, because it is a reliable symptom of DE10 layout lore being transplanted.
+### No `0xA2` partition
 
-**Nothing on this card references QSPI.** Not `extlinux.conf`, not a U-Boot script, not an
-`fw_env.config`. A QSPI write on this board is brick-class with JTAG-and-a-PC recovery and no
-RSU safety net (§6, §7 rows 1/5/10/11/12 of the boot-chain doc). The checker greps
-`extlinux.conf` for `sf probe`, `ubi` and `mtd`; that grep is thin, and it is deliberately the
-*only* automated enforcement that exists today — the wider rule is still policy enforced by
-prose (boot-chain §5, §9.3). *(2026-11-28: still true of this card. The plan is one QSPI write
-by the first-boot installer, [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)
-D4; nothing implements it yet.)*
+The `0xA2` type byte is the *Cyclone V BootROM's* raw-partition contract
+([`boot-chain.md`](boot-chain.md) §2.1) and has no meaning on Agilex 5. Here the SDM boots the
+FSBL out of QSPI and the FSBL reads a **filesystem** ("No 0xA2 analogue [V]",
+[`de25-boot-chain.md`](de25-boot-chain.md) §2). `check-sdcard-de25.sh` fails the image if a
+`0xA2` partition appears, because it is a reliable symptom of DE10 layout lore being transplanted.
+
+### The only QSPI write
+
+The one QSPI write on this board is the first-boot update (§2), done by U-Boot with the
+`sdmflash` command. Nothing else on the card touches QSPI: not `extlinux.conf`, not an
+`fw_env.config`. A QSPI write is brick-class with JTAG-and-a-PC recovery and no RSU safety net
+(boot-chain §6, §7 rows 1/5/10/11/12). The checker greps `extlinux.conf` for `sf probe`, `ubi`
+and `mtd`. That grep is thin. The wider rule is enforced by the p1 allow-list (below) and by
+[`de25-uboot.md`](de25-uboot.md) §7 (QSPI-write audit).
 
 ### Why p1 is hidden, and why that is safe
 
@@ -116,41 +121,39 @@ The boot chain does not care about the type byte:
   never searches the user-writable p2 for an `extlinux.conf` or a `boot.scr`. The checker
   asserts the flag.
 
-**On hardware since 2026-11-26 [V, #318]:** the factory SPL loads `u-boot.itb` from the `0x1c`
-p1. *As written before that:* if the factory SPL turns out to reject `0x1c` (no evidence that it
-would), the board stops at the SPL and the fix is one byte: `partition-type = 0xc` in
-`genimage-sdcard.cfg` and `BOOT_PART_TYPE` in the checker.
+The factory SPL loads `u-boot.itb` from the `0x1c` p1 [V, #318, 2026-11-26].
 
 ### Why p1 is what it is
 
-The factory U-Boot SPL — resident in QSPI, **never written by anything we ship** (ADR 0029 D4)
-— loads a file called exactly `u-boot.itb` from a FAT filesystem on **partition-table entry 1**,
-and places it at `CONFIG_SPL_LOAD_FIT_ADDRESS=0x82000000`
+The factory U-Boot SPL is resident in QSPI. Until the first-boot update (§2) nothing we ship
+rewrites it. It loads a file called exactly `u-boot.itb` from a FAT filesystem on
+**partition-table entry 1**, and places it at `CONFIG_SPL_LOAD_FIT_ADDRESS=0x82000000`
 (`CONFIG_SPL_FS_FAT=y`, `SYS_MMCSD_FS_BOOT_PARTITION` default 1;
-[`de25-boot-chain.md`](de25-boot-chain.md) §2 step 4, §8.3). Those three facts — FAT, entry 1,
-that filename — are the **entire interface** between this card and the board's boot firmware.
-Everything else on p1 is read later, by U-Boot proper, and is ours to arrange.
+[`de25-boot-chain.md`](de25-boot-chain.md) §2 step 4, §8.3). Those three facts (FAT, entry 1,
+that filename) are the **entire interface** between this card and the board's boot firmware.
+Everything else on p1 is read later, by U-Boot proper, and is ours to arrange. After the
+update the resident SPL is Altera's 26.3 one; that it keeps the same contract is not yet
+measured [U] (§9).
 
 The kernel and DTB stay on p1 rather than moving to `linux/` on the exFAT partition as on the
 DE10. That way U-Boot reads only FAT, and a damaged exFAT volume still boots to stage 1, which
-can repair it (ADR 0026) or print a rescue banner. mainline U-Boot can read exFAT
-(`CONFIG_FS_EXFAT=y` is already on), so moving them later is a boot-script change, not a
-U-Boot one.
+can repair it (ADR 0026) or print a rescue banner. Mainline U-Boot can read exFAT
+(`CONFIG_FS_EXFAT=y` is on), so moving them later is a boot-script change, not a U-Boot one.
 
 512 MiB is sized for room, not fit: the kernel is ~42 MiB and the payload's `linux.img.gz` is the
-gzipped 512 MiB rootfs. The slack is there because a `core.rbf` and any boot-time fabric
-bitstream have to live on this same FAT partition, and growing p1 later means re-writing every
-card. **Room is not permission:** p1 is an *allow-list* in the checker, so a file that is not on
-it fails the image. A `uboot.env` in particular is deliberately **not** shipped
-([`de25-uboot.md`](de25-uboot.md) §10) — a seeded environment file silently overrides the
+gzipped 512 MiB rootfs. The slack is for the Menu core, the pictures and the saved flash
+dump on this same FAT partition, and growing p1 later means re-writing every card.
+**Room is not permission:** p1 is an *allow-list* in the checker, so a file that is not on it
+fails the image. A `uboot.env` in particular is deliberately **not** shipped
+([`de25-uboot.md`](de25-uboot.md) §10): a seeded environment file silently overrides the
 compiled-in one on every already-written card, so the next release's `bootcmd`/`bootargs` change
 would be ignored forever. Adding a file to p1 means editing the genimage `files` list *and* the
 checker's allow-list in the same commit.
 
 ### `extlinux.conf`
 
-Generated by `post-image.sh` — it is not a checked-in file, and editing it on a card is a
-debugging move rather than a fix. Today it says:
+Generated by `post-image.sh`. It is not a checked-in file, and editing it on a card is a
+debugging move rather than a fix. The exFAT card says:
 
 ```
 timeout 10
@@ -160,33 +163,135 @@ label de25
 	menu label MiSTer DE25-Nano developer OS
 	kernel /Image
 	fdt /socfpga_agilex5_de25nano.dtb
-	append root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio
+	append root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio ${de25_boot}
 ```
+
+`${de25_boot}` is expanded by U-Boot. `de25-boot/core.scr` sets it to `de25.boot_core=loaded`
+when it loaded the Menu core (§2); otherwise it is empty. The ext4 card's line is the same
+without `${de25_boot}`, with `rw` in place of `loop=… ro`.
 
 `root=`, `loop=` and `ro` are the DE10's own (`board/mister/de10nano/uboot.env` `mmcboot`), with
 p2 for p1. The shared `/init` reads them from the command line and has no board-specific line.
 
 `mem=479M` keeps Linux below the FPGA-shared LPDDR at `0x9df0_0000` and the `of_id` binds the
-`/dev/mister` UIO nodes ([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7);
+`/dev/mister` UIO nodes ([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7).
 `check-sdcard-de25.sh` asserts both.
 
 `console=ttyS0,115200` is HPS **uart1** (`serial@10c02100`), aliased `serial0` with
 `stdout-path = "serial0:115200n8"` in `board/mister/de25nano/socfpga_agilex5_de25nano.dts`. It is
-the only enabled 8250 port, so it is `ttyS0` under any 8250 numbering rule; uart0 is the SoC
-Development Kit's console and belongs to a different board. Getting this wrong produces a board
-that looks **dead**, not one that prints an error — which is why the checker pins it.
+the only enabled 8250 port, so it is `ttyS0` under any 8250 numbering rule. uart0 is the SoC
+Development Kit's console and belongs to a different board. A wrong console argument produces a
+board that looks **dead**, not one that prints an error, which is why the checker pins it.
 
 ---
 
-## 2. History: the interim developer card
+## 2. Boot files on p1: the QSPI update and the boot core
 
-Until 2026-11-24 the card was p1 FAT32 (`0x0c`, 256 MiB) plus p2 = `rootfs.ext4` written
-verbatim and mounted directly (`root=/dev/mmcblk0p2 rw`). There was no initramfs and no
-installer. That kept the first hardware contact small, and it is the card the tester booted
-(#318). ADR 0029 D11 (2026-09-03) had already chosen the DE10's two-stage layout as the target,
-with the interim card to stay "until a board has booted it". Once the tester's board had booted
-it, the interim card was replaced, before the first `de25-*` pre-release, so no published card
-uses a layout users would have to discard.
+U-Boot runs two scripts from its `preboot`, before distro boot. Neither is a `boot.scr`. The full
+description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
+
+| Path on p1 | What it is |
+|---|---|
+| `de25-qspi/flash.scr` | the first-boot QSPI update script (`board/mister/de25nano/de25-qspi-flash.cmd`) |
+| `de25-qspi/write-on-boot.rpd` | Altera's stock 26.3 DE25-Nano image `ghrd.hps.jic`, converted to `.rpd` by `package/de25-qspi-image` (HPS IO hash `DF9589F2…`) |
+| `de25-qspi/write-on-boot.txt` | its CRC32 (`qf_new_crc=`), read by the script |
+| `de25-qspi/saved-<crc32>.rpd` | the board's own flash, saved before the write (created at run time) |
+| `de25-qspi/write-on-boot-failed.txt` | the step a failed update stopped at (created at run time, if p1 has room) |
+| `de25-boot/core.scr` | the every-boot boot-core script (`board/mister/de25nano/de25-boot-core.cmd`) |
+| `de25-boot/boot.raw.gz`, `install.raw.gz` | the pictures: the boot picture, and "DO NOT POWER OFF" for the install boot |
+| `de25-boot/install-flag.bin` | the installer flag, as a file U-Boot can read |
+| `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
+| `mister-payload/MiSTer`, `menu.rbf`, `menu.json` | the prebuilt Main (`package/de25-main`, v0.7.0), the Menu core (`package/de25-menu-core`) and its manifest; the installer copies them to `/media/fat` |
+
+### First-boot QSPI update
+
+On the card's first boot, U-Boot writes the image above to QSPI, once. `flash.scr` acts only
+when `de25-qspi/write-on-boot.rpd` is on p1. Each step runs only if all before it passed:
+
+1. Load the request and check its size and CRC32 (`write-on-boot.txt`).
+2. Delete the request before the flash is touched, so nothing reruns by itself.
+3. Read the whole flash twice and compare the reads. If the flash already holds the image,
+   nothing is written and the board boots on.
+4. Save the old flash to p1 as `de25-qspi/saved-<crc32>.rpd`, read it back and check its CRC32.
+5. Write `0xFF` over the last 4 KiB block (changes no bit on NOR), to prove the write command
+   before anything is erased.
+6. Erase all 16 MiB, write the image with `sdmflash` (U-Boot patch 0003: the SDM's own flash
+   mailbox commands, asynchronous), read it back and compare. On a failure, erase and write once
+   more. The write replaces the SDM firmware too.
+7. Halt and ask for a power cycle. Whether a reboot would do is not measured yet (gate B8).
+
+The update is on by default (`BR2_PACKAGE_DE25_QSPI_IMAGE=y`). Deleting
+`de25-qspi/write-on-boot.rpd` from p1 before the first boot skips it. Altera's SPL ships; our own
+SPL (gate B6) is deferred. There is no Linux-side QSPI handover. The ext4 card carries
+`de25-qspi/` too. Full detail, including the failure paths, is in
+[`de25-uboot.md`](de25-uboot.md) §14.
+
+The update runs before anything lights HDMI, so **the screen stays dark throughout**. The HPS LED
+is the only signal without a serial cable:
+
+| LED | Meaning |
+|---|---|
+| on, then blinking | working: do not unplug |
+| steady | done: unplug, wait five seconds, plug in again |
+| slow blink | stopped before the erase; nothing changed. Power-cycle |
+| fast blink | failed after the erase; the board needs a JTAG restore ([`user/de25-recovery.md`](user/de25-recovery.md)) |
+| off, then Linux boots | nothing written (already up to date, or a FAT/CRC problem) |
+
+Whether the LED pin is muxed before our image is in the flash depends on the phase-1 already
+there [U].
+
+Owed before users are told the update is safe ([`de25-uboot.md`](de25-uboot.md) §14): one run on
+the owner's board with JTAG at hand, and Altera's SPL loading our `u-boot.itb` from the hidden
+p1. Neither has run yet.
+
+`package/de25-qspi-image` and the base generation it carries are in
+[`de25-fabric-interface.md`](de25-fabric-interface.md) and [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md).
+
+### Every boot: the Menu core and a picture
+
+U-Boot's `preboot` runs `de25-boot/core.scr`:
+
+1. Load `/media/fat/menu.rbf` from exFAT p2 (on the install boot, p1's `mister-payload/menu.rbf`).
+   Check its size bounds.
+2. Check the core's HPS IO hash against the flash's (`sdmflash` read).
+3. Show a picture (`boot.raw.gz`, or `install.raw.gz` on the install boot) through the Menu
+   core's scan-out block at `0x2001_2000`, framebuffer at `0xA100_0000`
+   ([`de25-fabric-interface.md`](de25-fabric-interface.md) §6).
+4. Run `fpga load` and `bridge enable`.
+5. Check the shell (magic `0x41355348`, generation `0x10002`, caps `0x1F`, 50 MHz TICKS).
+6. Release it (`FABRIC_CTRL` at `0x2001_0014`) and set DDR `RUN` to 1.
+7. Pass `de25.boot_core=loaded` on the kernel command line.
+
+A refused or failed load still boots Linux, with the screen dark.
+
+**Off switch.** Until a load has reached Linux once, a load that never reaches Linux leaves
+`de25-boot/core-trying` on p1, and later boots skip the load until it is deleted. Linux's
+stage-1 hook (`boot-core`) writes `core-ok` and removes `core-trying`. Deleting
+`/media/fat/menu.rbf` turns the boot load off.
+
+**Main.** The card ships a prebuilt Main as `/media/fat/MiSTer`. It adopts the Menu core U-Boot
+loaded: it takes over `RUN` and the scan-out and moves `BASE` to fb0 at `0xA000_1000`. It uses
+`/dev/fb0` and the `/dev/mister` UIO nodes (`ddr-aperture` for its three 8 MiB slots), never
+`/dev/mem`. Before a reboot or shutdown the fabric DDR master is stopped: the installer runs
+`boot-core quiesce`, and `/etc/init.d/S13fabric-quiesce` does it at shutdown.
+
+**Base generation 1 (candidate).** The Menu core is built against Quartus Prime Pro 26.3.0
+Build 114 and Altera's `terasic-de25-nano-devkit/baseline-a55` (tag `QPDS26.3_REL_BASELINE_PR`,
+commit `8d88fc5`). Its HPS IO hash is
+`DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374`. Hash
+test 1 passed [V, 2026-11-28]. Hash test 2 passed in part: a framework core keeps the hash [V,
+2026-11-30]. A load over one phase-1 on a board is owed. The SDM also refuses a core built for a
+different SDM firmware version, even with a matching hash [V, #318, 2026-12-01, error
+`0xf0010056`], so the Quartus Programmer version used for JTAG flashing matters.
+
+**Runtime loader.** `package/de25-fpga-load` passed on #318's bench [V, 2026-12-01]: cold, after
+a warm reboot, and with a missing file. The pairing check is not done (task D2.11). A load the
+SDM refuses through Linux hangs the stratix10 service layer permanently instead of returning an
+error. This repo holds no HDL: the scan-out block's register map is in
+[`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
+
+**Pictures.** ItsAlive is not used for the boot or install pictures. The rootfs still carries the
+`itsalive` package, for a third-party port's fabric (§7).
 
 ---
 
@@ -197,14 +302,14 @@ script from the DE10's. It shares the flag
 ([`installer-init.md#the-flag`](installer-init.md#the-flag)), `install-flag`, the static
 `mkfs.exfat`, the exFAT AU alignment and the MBR byte encoders. Stage 1's `/init` is the same
 file on both boards: it resolves `root=` (p2), sees an armed flag, and execs the board's
-installer.
+installer. The QSPI update (§2) runs earlier, in U-Boot, so on a fresh card the user sees two
+boots: the flash update and a power cycle, then the install.
 
-**Why a separate installer, and why it is much simpler.** The DE10 installer has to rewrite the
-partition its payload lives on: data p1 and the `0xA2` boot partition are both moved to fill the
-card, so it stages the payload in RAM and has an unrecoverable state if power is cut during the
-copy-back. On the DE25 the boot partition is p1 and **never moves**. It holds the payload
-permanently (`mister-payload/linux/linux.img.gz`) and the installer mounts it read-only, so
-**nothing the installer does can leave the card unbootable**:
+**Why a separate installer, and why it is simpler.** The DE10 installer has to rewrite the
+partition its payload lives on, so it stages the payload in RAM and has an unrecoverable state if
+power is cut during the copy-back. On the DE25 the boot partition is p1 and **never moves**. It
+holds the payload permanently (`mister-payload/linux/linux.img.gz`) and the installer mounts it
+read-only, so **nothing the installer does can leave the card unbootable**:
 
 1. Check the payload on p1 and test the gzip stream end to end before anything is written. A
    corrupt download stops here.
@@ -224,20 +329,21 @@ permanently (`mister-payload/linux/linux.img.gz`) and the installer mounts it re
    against the intended start and size.
 5. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then write the
    in-progress token and the pre-seed files to the card.
-6. Copy the payload, and expand `linux.img.gz` to `linux/linux.img` through a `.part` name.
+6. Copy the payload (`MiSTer`, `menu.rbf`, `menu.json`), and expand `linux.img.gz` to
+   `linux/linux.img` through a `.part` name.
 7. Apply the pre-seed files (same destinations as the DE10), then remove the token.
-8. Spend the flag (the commit point), delete entry 3, and reboot.
+8. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
+   runs `boot-core quiesce` (§2).
 
 Until step 8 the flag is armed, so a power cut at any point re-runs the install from the
 untouched p1. That makes the DE10 installer's RAM budget, copy-back recovery and
 `mister-payload.part` states unnecessary here.
 
-**Not carried over from the DE10 (yet):**
+**Not carried over from the DE10:**
 - the free-space trim and its fake-capacity check;
-- the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only; the rootfs
-  carries the `itsalive` package, §7). The HDMI picture comes from U-Boot instead: on the
-  install boot it loads the Menu core from p1 and shows the "DO NOT POWER OFF" frame
-  ([`de25-uboot.md`](de25-uboot.md) §15);
+- the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only). The HDMI
+  picture comes from U-Boot instead: on the install boot it loads the Menu core from p1 and
+  shows the "DO NOT POWER OFF" frame (§2);
 - the per-board MAC in `linux/u-boot.txt`, which the DE25's U-Boot does not read.
 
 Progress text goes to the serial console only.
@@ -251,33 +357,34 @@ build's cpio). On a 2 GiB virtio card it runs four boots:
 3. a normal boot through stage 1 to `switch_root`;
 4. a shell that checks `linux.img` against the payload and finds the pre-seed in `linux/`.
 
-The payload on p1 is left in place after the install. It costs ~150 MiB of a partition users do
-not see, and it is the source a future "reinstall" would use.
+On hardware the installer ran on a real SD controller and a real card once [V, #318,
+2026-11-26]. The payload on p1 is left in place after the install. It costs ~150 MiB of a
+partition users do not see, and it is the source a future "reinstall" would use.
 
 ---
 
 ## 4. MBR, not GPT — and why that is a fail-closed choice
 
-The only reader that matters for the partition table is Terasic's **factory** U-Boot SPL, and
-the question is which partition drivers it was compiled with (`SPL_DOS_PARTITION` vs
-`SPL_EFI_PARTITION`). What the dossier actually records:
+The only reader that matters for the partition table is the board's U-Boot SPL (Terasic's
+factory one, or Altera's after the first-boot update), and the question is which partition
+drivers it was compiled with (`SPL_DOS_PARTITION` vs `SPL_EFI_PARTITION`). What the dossier
+records:
 
 - [`de25-boot-chain.md`](de25-boot-chain.md) §8.3 enumerates the SPL's compiled-in contract from
-  the mainline `socfpga_agilex5_defconfig` — `SPL_LOAD_FIT`, `SPL_LOAD_FIT_ADDRESS=0x82000000`,
-  `SPL_FS_FAT`, `SYS_MMCSD_FS_BOOT_PARTITION=1`, `SPL_FIT_SIGNATURE`, `ENV_IS_IN_FAT` — and **no
-  partition-table symbol appears anywhere in it, in either direction**. The published factory SPL
-  was carved only for its DTB (§8.2); nobody has read its binary for partition support. GPT is
-  therefore **unproven, not disproven**.
-- The one positive partition-table datum anyone has is **MBR**: a physical DE25-Nano has been
-  observed booting from an MBR-partitioned card — *"Single active MBR partition, exFAT, spanning
-  the card"*, [`de25-reference-implementation.md`](de25-reference-implementation.md):572 — under
-  an SPL built from the **same U-Boot 2025.01 vendor tree** the factory SPL comes from (:212;
-  both identify as `2025.01`, vendor=terasic).
+  the mainline `socfpga_agilex5_defconfig`: `SPL_LOAD_FIT`, `SPL_LOAD_FIT_ADDRESS=0x82000000`,
+  `SPL_FS_FAT`, `SYS_MMCSD_FS_BOOT_PARTITION=1`, `SPL_FIT_SIGNATURE`, `ENV_IS_IN_FAT`. **No
+  partition-table symbol appears in it, in either direction.** Nobody has read the factory SPL
+  binary for partition support. GPT is therefore **unproven, not disproven**.
+- The one positive partition-table datum is **MBR**: a physical DE25-Nano has been observed
+  booting from an MBR-partitioned card, "Single active MBR partition, exFAT, spanning the card"
+  ([`de25-reference-implementation.md`](de25-reference-implementation.md):572), under an SPL
+  built from the **same U-Boot 2025.01 vendor tree** the factory SPL comes from (:212; both
+  identify as `2025.01`, vendor=terasic). The tester's boots (#318) also used MBR.
 
-Two partitions need nothing GPT offers. So the choice is: take the option with evidence behind
-it. **If an SPL readback (boot-chain §5) ever proves `SPL_EFI_PARTITION` is compiled in, this
-becomes a one-line change in `genimage-sdcard.cfg` — and a change that must be re-tested on
-hardware, never waved through at a desk.**
+Two partitions need nothing GPT offers, so the choice is the option with evidence behind it. **If
+a read of the SPL binary ever proves `SPL_EFI_PARTITION` is compiled in, switching is a
+one-line change in `genimage-sdcard.cfg`. It must be re-tested on hardware, never waved through
+at a desk.**
 
 ---
 
@@ -291,19 +398,18 @@ make de25
 image step. It:
 
 1. cross-checks that its own file names still match `genimage-sdcard.cfg` (drift between the two
-   is a hard error, not a mystery three steps later);
+   is a hard error);
 2. asserts `Image`, the DTB, `rootfs.ext4` and `mister-install-flag.bin` exist, reporting **all**
    that are missing;
 3. generates `$BINARIES_DIR/extlinux/extlinux.conf`, gzips `rootfs.ext4` into
-   `mister-payload/linux/linux.img.gz` (`gzip -n`, so the build stays reproducible), and writes
-   the setup volume's `README.txt`;
+   `mister-payload/linux/linux.img.gz` (`gzip -n`, so the build stays reproducible), stages Main
+   and the Menu core beside it, and writes the setup volume's `README.txt`;
 4. runs Buildroot's own `support/scripts/genimage.sh -c board/mister/de25nano/genimage-sdcard.cfg`;
 5. hands `sdcard-de25.img` to `scripts/check-sdcard-de25.sh`, whose nonzero exit fails the build.
 
-**The missing-`u-boot.itb` case.** Until D2.2 lands `BR2_TARGET_UBOOT` +
-`BR2_TARGET_ARM_TRUSTED_FIRMWARE` there is no FIT in `output-de25/images/`, and a card without
-one cannot boot. The **default is to fail the build**. `DE25_ALLOW_NO_UBOOT=1` downgrades that to
-"skip the card, build succeeds", with four lines of warning — for kernel/rootfs iteration only:
+**The missing-`u-boot.itb` case.** A card without a `u-boot.itb` cannot boot, so the **default is
+to fail the build**. `DE25_ALLOW_NO_UBOOT=1` downgrades that to "skip the card, build succeeds",
+with four lines of warning, for kernel/rootfs iteration only:
 
 ```sh
 DE25_ALLOW_NO_UBOOT=1 make de25
@@ -327,11 +433,12 @@ can check it.
 
 ## 6. Writing the card
 
-**Prebuilt cards.** Instead of building (§5), you can download a card from the newest
-`de25-YYYYMMDD` pre-release on the repository's
-[Releases page](https://github.com/mcfbytes/Buildroot_MiSTer/releases). Those releases are cut
-by hand from `de25-build.yml` ([`ci.md#de25-manual-lane`](ci.md#de25-manual-lane)). They are
-never offered by `db.json` and never marked "latest". Verify the download, then decompress:
+**Prebuilt cards.** Instead of building (§5), download a card from a `de25-YYYYMMDD` pre-release
+on the repository's [Releases page](https://github.com/mcfbytes/Buildroot_MiSTer/releases).
+These are cut by hand from `de25-build.yml` ([`ci.md#de25-manual-lane`](ci.md#de25-manual-lane)).
+They are never offered by `db.json` and never marked "latest". The current ones are test
+pre-releases, not user releases (`de25-test-20261128`, `de25-test-20261202`). Verify the
+download, then decompress:
 
 ```sh
 sha256sum -c --ignore-missing SHA256SUMS
@@ -346,7 +453,7 @@ boots, copy those three over the files of the same name on `DE25BOOT`. It is hid
 `bl31.bin` is already inside `u-boot.itb`, so do not copy it on its own.
 
 > **Writing erases the entire card.** All partitions, not just files. Identify the device with
-> `lsblk` (Linux) or `diskutil list` (macOS) before you type it — getting this wrong overwrites
+> `lsblk` (Linux) or `diskutil list` (macOS) before you type it. Getting this wrong overwrites
 > the wrong disk.
 
 ```sh
@@ -356,19 +463,25 @@ sync
 
 Replace `/dev/sdX` with your card (on macOS `/dev/rdiskN`, after
 `diskutil unmountDisk /dev/diskN`). Wait for the command to return fully before removing the
-card. balenaEtcher and Raspberry Pi Imager work too — the image is a plain `dd`-able disk image.
-Like the DE10's, it finishes installing itself on the first boot (§3), which takes a few minutes
-and ends in a reboot. Copy ROMs to `MiSTer_Data` after that, not before: the setup volume is
-erased, apart from the pre-seed files.
+card. balenaEtcher and Raspberry Pi Imager work too: the image is a plain `dd`-able disk image.
 
-**Verify before you switch.** Same discipline this repo uses for every DE10 flash: **keep a
-known-good card and do not overwrite it with an unproven build.** On this board that rule is
-sharper than usual, for two reasons:
+The card finishes itself on first power-on, in two steps:
 
-- The card is the *only* thing you can roll back. If a release ships a `u-boot.itb` the factory
-  SPL cannot parse, the failure is **strand-class, not brick-class** — QSPI is untouched, so
-  re-imaging with the *previous* card boots the board again (boot-chain §7 row 2). That escape
-  hatch only exists if the previous card still exists.
+1. The flash update (§2). The screen stays dark; the HPS LED blinks while it works. Do not
+   unplug while it blinks. When the LED is steady, power-cycle.
+2. The install (§3), which shows the "DO NOT POWER OFF" picture, takes a few minutes and ends in
+   a reboot.
+
+Copy ROMs to `MiSTer_Data` after that, not before: the setup volume is erased, apart from the
+pre-seed files.
+
+**Verify before you switch.** Keep a known-good card and do not overwrite it with an unproven
+build. On this board that rule is sharper than usual:
+
+- The card is the first thing you can roll back. If a release ships a `u-boot.itb` the resident
+  SPL cannot parse, the failure is **strand-class, not brick-class**: re-imaging with the
+  *previous* card boots the board again (boot-chain §7 row 2). A failed QSPI write is
+  brick-class, and the way back is JTAG ([`user/de25-recovery.md`](user/de25-recovery.md)).
 - Without a serial console attached, a stranded-at-SPL board is **indistinguishable from a bad
   card**. Attach serial before you conclude anything (§7).
 
@@ -379,26 +492,26 @@ old one.
 
 ## 7. First-boot serial checklist
 
-115200 8N1 on the board's UART header (HPS uart1). Watch for these, in order — each line that
-does **not** appear localises the failure to one link of the chain
-([`de25-boot-chain.md`](de25-boot-chain.md) §2):
+115200 8N1 on the board's UART header (HPS uart1). Watch for these, in order. Each line that does
+**not** appear localises the failure to one link of the chain
+([`de25-boot-chain.md`](de25-boot-chain.md) §2). The update-boot lines of the QSPI write are in
+[`de25-uboot.md`](de25-uboot.md) §11 and §14.
 
 | # | What you should see | If it is missing |
 |---|---|---|
-| 1 | **SPL banner and DDR init** — the factory SPL running out of QSPI, before anything on the card is read | Nothing on the card is implicated. Check power, the UART cable, and MSEL/SW5 at its factory default (`001`, AS Fast). A board whose QSPI was modified is a different board — §8. |
-| 2 | **SPL loading `u-boot.itb`** from `mmc0` | The FAT/entry-1/filename contract failed. Confirm p1 is entry 1, FAT32, and holds `u-boot.itb` (the checker asserts all three) — then suspect the **partition-table type** (§3) or FIT signature policy (boot-chain §7 row 6). This is D0.1 Q3, and it has never been tested on hardware by anyone. *(2026-11-26: tested; the factory SPL loads it, #318.)* |
-| 3 | **The `U-Boot 2026.07 …` banner.** *(Corrected 2026-11-28: since the carried TF-A patch `0001` routes BL31's console to uart1, `NOTICE:  BL31:` lines **are** expected before it, and their absence is a finding; [`de25-uboot.md`](de25-uboot.md) §11. The rest of this cell is as written before that patch.)* Note what you will *not* see: **no `NOTICE:  BL31:` lines**. TF-A's Agilex 5 platform prints on **UART0**, not the uart1 header this cable is on ([`de25-uboot.md`](de25-uboot.md) §5 on the uart0/uart1 split), so a silent BL31 is expected and is not evidence of anything | The FIT loaded but its contents did not run: an ATF/U-Boot pairing problem, not a card-layout one (implementation-path §8 Q5). |
-| 4 | `Loading Environment from FAT` | **Stop and read boot-chain §7 rows 5/11/12 before proceeding.** `Loading Environment from UBI` means the U-Boot build has `ENV_IS_IN_UBI` compiled in, and the UBI attach path can **write QSPI on an environment LOAD**, with no `saveenv` anywhere. That is the brick-class hazard the whole posture is built around. |
-| 5 | **U-Boot picking up `extlinux/extlinux.conf`** on `mmc 0:1` and reporting the `de25` label | The extlinux bootmeth did not find or parse the file. The checker proves the file is there and parses; what it cannot prove is U-Boot's **search path** and **mmc device number** — see §9. |
+| 1 | **SPL banner and DDR init**: the SPL running out of QSPI, before anything on the card is read | Nothing on the card is implicated. Check power, the UART cable, and MSEL/SW5 at its factory default (`001`, AS Fast). A board whose QSPI was modified is a different board (§8). |
+| 2 | **SPL loading `u-boot.itb`** from `mmc0` | The FAT/entry-1/filename contract failed. Confirm p1 is entry 1, FAT32, and holds `u-boot.itb` (the checker asserts all three), then suspect FIT signature policy (boot-chain §7 row 6). The factory SPL loads it [V, #318]. |
+| 3 | `NOTICE:  BL31:` lines, then the **`U-Boot 2026.07 …` banner**. The TF-A build option `SOCFPGA_UART_CONFIG=1` routes BL31's console to uart1, so the BL31 lines are expected and their absence is a finding ([`de25-uboot.md`](de25-uboot.md) §11) | The FIT loaded but its contents did not run: an ATF/U-Boot pairing problem, not a card-layout one (implementation-path §8 Q5). |
+| 4 | `Loading Environment from FAT` | **Stop and read boot-chain §7 rows 5/11/12 before proceeding.** `Loading Environment from UBI` means the U-Boot build has `ENV_IS_IN_UBI` compiled in, and the UBI attach path can **write QSPI on an environment LOAD**, with no `saveenv`. That is the brick-class hazard the whole posture is built around. |
+| 5 | **U-Boot picking up `extlinux/extlinux.conf`** on `mmc 0:1` and reporting the `de25` label | The extlinux bootmeth did not find or parse the file. The checker proves the file is there and parses; it cannot prove U-Boot's **search path** and **mmc device number** (§9). |
 | 6 | Kernel `Booting Linux on physical CPU`, then `earlycon` output | Kernel loaded but the console argument is wrong, or `Image`/DTB mismatch. |
 | 7 | **First boot only:** `[init] first-boot installer flag found`, then `[installer]` lines ending `installer flag spent` and a reboot (§3) | A `MiSTer INSTALLER: FAILED` banner names the step. p1 is untouched, so power-cycling re-runs it. |
 | 7b | `[init] data partition mounted as exfat`, `[init] /media/fat = /dev/mmcblk0p2 (exfat)`, `[init] switching root` | A `MiSTer initramfs: BOOT FAILED` banner names the cause. "root device … did not appear" points at mmc0 under the SMMU (implementation-path §8 Q2), not at the card. |
 | 8 | `Welcome to MiSTer DE25-Nano (developer OS)` and a login prompt on `ttyS0` | getty/console mismatch. |
 
-**The framebuffer and the scaler (2026-11-24).** The image lays out LPDDR4 as the third-party
-DE25 port does (the address table is [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md)
-§7, and is not repeated here), so its MENU
-fabric and its Main_MiSTer build can be tried on this card. At a root shell:
+**Framebuffer and the `/dev/mister` nodes.** The image lays out LPDDR4 as the third-party DE25
+port does (the address table is [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md)
+§7, and is not repeated here). At a root shell:
 
 | Check | Expect |
 |---|---|
@@ -406,12 +519,13 @@ fabric and its Main_MiSTer build can be tried on this card. At a root shell:
 | `cat /sys/class/graphics/fb0/name` | `MiSTer_fb` |
 | `ls /proc/device-tree/reserved-memory/` | the six `mister-*` nodes, from `mister-ddr-low@9df00000` to `mister-core@b0000000` |
 | `head -1 /proc/meminfo` | `MemTotal` under 479 MiB (`mem=479M`, less the kernel's own reservations) |
-| `ls /dev/mister/` | `ddr-aperture ddr-low fb h2f-bridge irq lw-bridge ocram scaler`; if absent, check `ls /etc/udev/rules.d/` lists `65-mister-uio.rules` and `65-mister-uio-de25.rules` (this image's rootfs, not another) and that `udevd` runs |
+| `ls /dev/mister/` | `ddr-aperture ddr-low fb h2f-bridge irq lw-bridge ocram scaler`; if absent, check `ls /etc/udev/rules.d/` lists `65-mister-uio.rules` and `65-mister-uio-de25.rules` and that `udevd` runs |
+| `cat /proc/cmdline` | `de25.boot_core=loaded` when U-Boot loaded the Menu core (§2) |
 
-The port's own boot service writes the scaler scratch base into the fabric's fbcfg mailbox once
-its MENU fabric is up; this image has no such service, so with that fabric configured (and only
-then: a read of an unconfigured fabric is an SError), do it by hand with BusyBox `devmem` (in the
-image). Until it is written the port's ascal stays gated, so the menu picture needs it:
+**Manual scaler setup for a third-party port's fabric.** That port's own boot service writes the
+scaler scratch base into its fabric's fbcfg mailbox; this image has no such service, and until
+the base is written the port's scaler stays gated. With that fabric configured (and only then: a
+read of an unconfigured fabric is an SError), write it with BusyBox `devmem`:
 
 ```
 devmem 0x2001021c 32              # must print 0x5CA623FB, else stop: wrong or no fabric
@@ -420,34 +534,33 @@ devmem 0x20010200 32 0x9e000000   # the scaler scratch base
 
 `itsalive hdmi` does the same two steps behind a fabric guard (it refuses, touching nothing, if
 `/proc/cmdline` and `fpga0`'s state do not show a configured fabric), and `itsalive up` then
-switches the scaler to `/dev/fb0`, a 1280x720 frame buffer on the fabric's 1080p output, so
-`itsalive say hello` or fbcon's console shows on HDMI. `itsalive probe` reads only. Exit 10 is
-the guard refusing, 15 a wrong MAGIC. Never run it while the port's Main or its `mister-fb`
-service is running: two writers on one mailbox corrupt each other.
+switches the scaler to `/dev/fb0`, a 1280x720 frame buffer on the fabric's 1080p output.
+`itsalive probe` reads only. Exit 10 is the guard refusing, 15 a wrong MAGIC. Never run it while
+the port's Main or its `mister-fb` service is running: two writers on one mailbox corrupt each
+other.
 
-Log the whole session. Several of the dossier's open `[U]`s (Q3 in particular) are answered by
-lines 2–3 of a single boot log, and that log is worth more than any further desk work.
+Log the whole session. Several of the dossier's open `[U]`s are answered by lines 2–3 of a single
+boot log.
 
 ---
 
 ## 8. If the board is borrowed — do this first
 
-**The QSPI must hold the factory phase-1 image.** Our card ships `u-boot.itb` only and relies
-entirely on the *factory SPL's* contract (FAT on partition 1, FIT at `0x82000000`, boot order
-`mmc0`). A modified QSPI carries a **different SPL with a different contract** — the reference
-board's, for example, is exFAT-aware and RSU-shaped — so a boot failure on such a board tells us
-**nothing** about our image.
+**Before the first-boot update, the QSPI must hold the factory phase-1 image.** The card relies
+on the *factory SPL's* contract (FAT on partition 1, FIT at `0x82000000`, boot order `mmc0`). A
+modified QSPI carries a **different SPL with a different contract** (the reference board's, for
+example, is exFAT-aware and RSU-shaped), so a boot failure on such a board tells us **nothing**
+about our image.
 
 The full procedure, the restore command, the `golden_top_hps.jic` hash to verify first, and the
 safety bar that gates any image leaving this machine are in
-[`de25-history.md`](de25-history.md) → **"Testing on a borrowed board before we own one"**
-(written 2026-09; #318's tester followed it). The restore itself, for anyone, is
-[`user/de25-recovery.md`](user/de25-recovery.md).
-Read it before shipping anyone a card. The two rules that matter most:
+[`de25-history.md`](de25-history.md) → **"Testing on a borrowed board before we own one"**. The
+restore itself, for anyone, is [`user/de25-recovery.md`](user/de25-recovery.md). Read it before
+shipping anyone a card. The two rules that matter most:
 
 - **Never run any Terasic demo's `flash_program.bat`**, and never run `flash_erase.bat` as a
-  first step — it destroys the only known-good baseline that has ever existed for that board
-  (boot-chain §6's ordering rule, §7 rows 13/16).
+  first step. It destroys the only known-good baseline for that board (boot-chain §6's ordering
+  rule, §7 rows 13/16).
 - **Record the board revision and the Resource Package version** with any result. A rev-A vs
   rev-B mismatch is silent and is §7 row 14.
 
@@ -455,39 +568,42 @@ Read it before shipping anyone a card. The two rules that matter most:
 
 ## 9. What the checker proves, and what it cannot
 
-`check-sdcard-de25.sh` asserts, from the image bytes alone: MBR (and no GPT signature at LBA 1),
-exactly three entries (boot, data, flag), no `0xA2`; p1 = `0x1c`, bootable, ≥ 512 MiB and
-genuinely FAT32 (read from the BPB, not trusted from the type byte), labelled `DE25BOOT` and
-holding the boot files and the payload **and nothing else**; the payload gunzips to this build's
-`rootfs.ext4` byte for byte, which is ext4 (`extent` present), labelled `rootfs` and
-`e2fsck -fn`-clean; p2 = `0x0c`, 1 MiB-aligned after p1, labelled `MISTERSETUP` and holding only
-`README.txt`; entry 3 = `0xda` at LBA 1024 for 1024 sectors, with this build's flag sector
-there; that `u-boot.itb` is byte-identical to the build's own, that `dumpimage -l`
-shows the §6.1 FIT contract (`uboot` at `0x80200000`, `atf` at `0x80000000`, `fdt-0`, a default
-configuration signed `crc32`), and that the decompiled FIT declares no `rsa`/`required`/`sha<n>`
-verification; `extlinux.conf` parses, names a default that resolves to a real label, names a
-kernel and fdt that exist on p1, carries `root=/dev/mmcblk0p2`, `loop=linux/linux.img`, `ro`,
-`console=ttyS0,115200` and `rootwait`, and mentions no flash machinery; and the whole image
-within a size budget.
+`check-sdcard-de25.sh` asserts, from the image bytes alone:
 
-Two of those exist because a review found the checker passing cards that could not boot: it used
-to treat extra p1 files as informational (so a `/boot.scr` carrying a flash-erase rode along —
-distro boot runs `scan_dev_for_scripts` right after `scan_dev_for_extlinux`, so it executes the
-moment extlinux fails), and it never opened `u-boot.itb` at all (so 4 KiB of `/dev/urandom`
-under that name passed, as did a FIT re-signed `sha256,rsa2048` + `required = "conf"` — which the
-keyless factory SPL would refuse on every boot).
+- **Partition table:** MBR (and no GPT signature at LBA 1), exactly three entries (boot, data,
+  flag), no `0xA2`.
+- **p1:** `0x1c`, bootable, ≥ 512 MiB and genuinely FAT32 (read from the BPB, not trusted from
+  the type byte), labelled `DE25BOOT`. It holds the boot files, `de25-qspi/`, `de25-boot/` and
+  the payload (`mister-payload/`) **and nothing else**.
+- **Payload:** it gunzips to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
+  present), labelled `rootfs` and `e2fsck -fn`-clean.
+- **p2:** `0x0c`, 1 MiB-aligned after p1, labelled `MISTERSETUP` and holding only `README.txt`.
+- **Entry 3:** `0xda` at LBA 1024 for 1024 sectors, with this build's flag sector there.
+- **`u-boot.itb`:** byte-identical to the build's own; `dumpimage -l` shows the FIT contract
+  (`uboot` at `0x80200000`, `atf` at `0x80000000`, `fdt-0`, a default configuration signed
+  `crc32`); the decompiled FIT declares no `rsa`/`required`/`sha<n>` verification (the keyless
+  SPL would refuse it on every boot).
+- **`extlinux.conf`:** parses, names a default that resolves to a real label, names a kernel and
+  fdt that exist on p1, carries `root=/dev/mmcblk0p2`, `loop=linux/linux.img`, `ro`,
+  `console=ttyS0,115200` and `rootwait`, and mentions no flash machinery.
+- **Size:** the whole image is within a budget.
 
-It **cannot** prove any of the following, and none of them should be described as verified until
-a board says so:
+p1 is an allow-list because U-Boot's distro boot runs `scan_dev_for_scripts` right after
+`scan_dev_for_extlinux`: a stray `/boot.scr` would execute the moment extlinux fails. The
+`preboot` scripts in §2 are on the list and run only from `preboot`.
 
-| Assumption | Owned by | How it gets settled |
+It **cannot** prove any of the following. None should be described as verified until a board says
+so:
+
+| Assumption | Owned by | State |
 |---|---|---|
-| The factory SPL reads an **MBR** table | U-Boot track / D2.2 | §4. **Settled on hardware** by the tester's 10/10 boots (#318), for the type-`0x0c` card. |
-| The factory SPL accepts a **hidden (`0x1c`)** p1 | §1 | **Settled on hardware 2026-11-26 (#318): it does.** |
-| Windows shows only `MiSTer_Data` | §1 | Insert an installed card in a Windows PC. |
-| The installer works on the board's real SD controller and a real card | §3 | **Settled on hardware 2026-11-26 (#318), one card.** QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
-| ~~U-Boot's extlinux **search path**~~ — **SETTLED [V]** | — | Closed by the built environment, not inferred: `boot_prefixes="/ /boot/"` and `boot_syslinux_conf="extlinux/extlinux.conf"`, so `/extlinux/extlinux.conf` at the root of p1 is the **first** path tried ([`de25-uboot.md`](de25-uboot.md) §9.1, read from `u-boot-initial-env` of the shipped build). The card layout matches. |
-| The card is **`mmc 0`** in U-Boot and **`mmcblk0`** in Linux | U-Boot track / DTS | The factory SPL's boot order names `/soc/mmc0@10808000` (boot-chain §2 step 4), and our DTS enables exactly one SD controller — but neither is a measurement. |
-| `u-boot.itb` is the **only** file the SPL wants | frozen contract, boot-chain §8.3 | Already `[V]` at the Kconfig level; `[U]` against the factory flash. |
-| ~~A `uboot.env` on p1 is needed~~ — **SETTLED: no** | — | [`de25-uboot.md`](de25-uboot.md) §10 traces the code path: with `ENV_IS_IN_UBI` off there is exactly one env driver compiled in, and a missing file makes `env_fat_load()` load the built-in environment and return `-EIO` with **no write anywhere**. Shipping one is a staleness hazard for no safety gain, so the checker's p1 allow-list now **rejects** `uboot.env`. |
-| The image boots at all | — | **Yes, on one tester's board (#318).** |
+| The factory SPL reads an **MBR** table | U-Boot track | **[V]** on hardware, #318 (10/10 boots) |
+| The factory SPL accepts a **hidden (`0x1c`)** p1 | §1 | **[V]** on hardware, 2026-11-26 (#318) |
+| The installer works on the board's real SD controller and a real card | §3 | **[V]**, one card, 2026-11-26 (#318). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
+| U-Boot's extlinux search path | [`de25-uboot.md`](de25-uboot.md) §9.1 | **[V]**: the built environment has `boot_prefixes="/ /boot/"` and `boot_syslinux_conf="extlinux/extlinux.conf"`, so `/extlinux/extlinux.conf` at the root of p1 is tried first |
+| A `uboot.env` on p1 is needed | [`de25-uboot.md`](de25-uboot.md) §10 | **No.** With `ENV_IS_IN_UBI` off, a missing file makes `env_fat_load()` load the built-in environment with no write anywhere. The checker's allow-list rejects `uboot.env`. |
+| Windows shows only `MiSTer_Data` | §1 | owed: insert an installed card in a Windows PC |
+| The card is **`mmc 0`** in U-Boot and **`mmcblk0`** in Linux | U-Boot track / DTS | The factory SPL's boot order names `/soc/mmc0@10808000` (boot-chain §2 step 4) and our DTS enables exactly one SD controller, but neither is a measurement. |
+| `u-boot.itb` is the **only** file the SPL wants | boot-chain §8.3 | `[V]` at the Kconfig level; `[U]` against the factory flash |
+| Altera's 26.3 SPL (in the flash after the update) loads our `u-boot.itb` from the hidden p1 | §2, [`de25-uboot.md`](de25-uboot.md) §14 | owed |
+| The first-boot flash write, the Menu-core load, the picture, Main and TF-A v2.16 | §2 | owed: first board run planned 2026-12-04 |

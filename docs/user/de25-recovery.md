@@ -1,16 +1,18 @@
 # DE25-Nano: restoring the board's flash from a PC
 
-> **Draft, 2026-11-28. Not yet rehearsed by this project.** The procedure is Terasic's own, from
-> the board's Getting Started Guide, and a tester has used it twice on one board (#318). The
-> project's own timed run on a second board is still owed, and so is every item marked **TBD**
-> below. Until then, treat Terasic's guide as the authority where the two differ.
+> **Draft. Status as of 2026-12-02.** Not yet rehearsed by this project. The procedure is
+> Terasic's own, from the board's Getting Started Guide, and a tester has used it twice on one
+> board (#318). The project's own timed run on a second board is owed, and so is every item
+> marked **TBD**. Where this page and Terasic's guide differ, Terasic's guide wins.
 
 ## When you need this
 
 - The board shows no sign of life with any SD card, after a first boot that was interrupted
   ([`de25-first-boot.md`](de25-first-boot.md)).
-- You want the board back in factory state: for Terasic's demos, for resale, or because a
-  MiSTer card said it did not recognise the flash.
+- The board's HPS LED blinks fast and never stops after a card's first boot: the flash write
+  failed after the flash was erased. The old flash is saved on the card's hidden first
+  partition as `de25-qspi/saved-<number>.rpd` (TBD: how to program that file from a PC).
+- You want the board back in factory state: for Terasic's demos, or for resale.
 
 **The board is not damaged in any of these cases.** The flash chip can always be rewritten over
 the board's own USB port. Nothing MiSTer ships changes the chip's fuses or keys, which are the
@@ -22,7 +24,7 @@ only things that could not be undone.
 |---|---|
 | A PC | Windows or Linux, 64-bit. Not a Mac: Altera publishes no macOS version |
 | A USB-C cable | a data cable, to the board's **USB-Blaster** port (TBD: which connector, with a photo) |
-| The Programmer | Altera's free **Quartus Prime Pro Programmer and Tools**, **exactly the version the image names**: 25.1.1 for Terasic's factory image, and for MiSTer's the version on its release page. A different version can install its own chip firmware, and then cores stop loading with an error that does not mention versions. It is a separate, much smaller download than Quartus, and needs **no licence** |
+| The Programmer | Altera's free **Quartus Prime Pro Programmer and Tools**, **exactly the version the image names**: 25.1.1 for Terasic's factory image, and 26.3.0 for MiSTer's (Altera's 26.3 image) [U: not yet run on a board]. A different version can install its own chip firmware. The chip then refuses cores built for another firmware version, with an error that does not mention versions (error `0xf0010056`, [V] #318). It is a separate, much smaller download than Quartus, and needs **no licence** |
 | A flash image (`.jic`) | Terasic's factory image, or MiSTer's, below |
 
 You do not need a JTAG adapter: one is built into the board.
@@ -32,14 +34,14 @@ You do not need a JTAG adapter: one is built into the board.
 | Image | Where | Check |
 |---|---|---|
 | **Terasic's factory image**, `golden_top_hps.jic` | inside Terasic's DE25-Nano *Resource Package* (from Terasic's DE25-Nano resources page), under `…/GHRD/output_files/program_qspi_flash/` | for the revA v1.0.0 package: 16,777,447 bytes, SHA-256 `e3d20c2d066761fd02897422ba361aa19faafcd0240dd2782965754cc61b38a4` |
-| **MiSTer's image** | the release page, once a release has one (none exists yet) | the SHA-256 on the release page and in the card's `README.txt` |
+| **MiSTer's image**, Altera's DE25-Nano 26.3 image `ghrd.hps.jic` (the same image a MiSTer card writes on its first boot) | Altera's RocketBoards download, `https://releases.rocketboards.org/2026.10/gsrd/agilex5_terasic_de25_nano_gsrd.baseline-a55/ghrd.hps.jic`. No MiSTer user release exists yet, only test pre-releases | SHA-256 `eb1e8ef6a3fc94636bf0dcb1f8f05a125cfc1194a752f328e2609613e884b725` (pinned in `package/de25-qspi-image`). TBD: the card's `README.txt` does not list it yet |
 
 **Use the package for your board revision.** Terasic publishes one per revision (revA, revB);
 the revision is printed on the board (TBD: where). The wrong revision's image writes without an
 error and then does not start the board; writing the right one fixes that.
 
 **Which to choose.** Either restores a board that will not start. With Terasic's image the
-board is as shipped, and a MiSTer card's first boot will write the flash again. With MiSTer's
+board is as shipped, and a MiSTer card's first boot writes the flash again. With MiSTer's
 image the board is ready for MiSTer cards with no further flash step.
 
 ## Steps
@@ -59,6 +61,8 @@ image the board is ready for MiSTer cards with no further flash step.
    ```
    quartus_pgm -m jtag -c 1 -o "pvi;golden_top_hps.jic"
    ```
+
+   For MiSTer's image, use `ghrd.hps.jic` in place of `golden_top_hps.jic`.
 
    This programs the flash through the chip and verifies it. It takes about TBD minutes. Terasic's package runs the same command from `flash_program.bat`.
 6. **Wait for it to report success.** If the cable is pulled or the PC sleeps part-way, nothing

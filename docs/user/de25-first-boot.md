@@ -1,21 +1,22 @@
 # DE25-Nano: the first boot
 
-> **Draft, updated 2026-12-01.**
+> **Draft. Status as of 2026-12-02.** The flash update, the boot picture and the menu have not
+> yet run on a board; the first board run is planned for 2026-12-04. Light patterns and pictures
+> are what the card is built to show; times are **TBD** until measured.
 >
-> - **Cards built from master since 2026-12-01 write the board's flash on their first boot**
->   (Altera's 26.3 image, [ADR 0035](../decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
->   That step has **not yet run on a board**. To keep a card from writing the flash, delete
->   `de25-qspi/write-on-boot.rpd` from its first (hidden FAT) partition before the first boot.
->   Windows does not show that partition; on Linux, mount the card's first partition.
-> - The light patterns below are what the card is built to show; times are **TBD** until
->   measured on a board.
+> **The first boot of a card writes the board's flash**
+> (Altera's 26.3 image, [ADR 0035](../decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
+> To keep a card from doing that, delete `de25-qspi/write-on-boot.rpd` from its first (hidden
+> FAT) partition before the first boot. Windows does not show that partition; on Linux, mount
+> the card's first partition.
 
 ## The short version
 
 1. The DE25-Nano starts from a small flash chip on the board, not from the SD card. As shipped
    by Terasic, that chip holds a start-up image that cannot load MiSTer cores.
 2. **The first time you boot a MiSTer card, the card replaces that start-up image.** It does
-   this once. It takes about **TBD (gate B4)**.
+   this once. It takes about **TBD (gate B4)**. The write also replaces the firmware of the
+   board's secure device manager.
 3. **Do not unplug the board during that step.** If power is lost at the wrong moment, the board
    will not start until you restore the flash from a PC over USB
    ([`de25-recovery.md`](de25-recovery.md)). That recovery always works; nothing on the board is
@@ -28,14 +29,14 @@
 
 | | Before (factory) | After |
 |---|---|---|
-| The flash holds | Terasic's start-up image and demo design | MiSTer's start-up image |
-| Terasic's own demo SD cards | boot | **may no longer boot** (TBD: to be tried) |
+| The flash holds | Terasic's start-up image and demo design | Altera's 26.3 DE25-Nano image |
+| Terasic's own demo SD cards | boot | **may no longer boot** [U] (to be tried) |
 | MiSTer cards | boot to a serial login only; no picture, no cores | boot to the menu |
 | Going back | — | restore Terasic's image from a PC: [`de25-recovery.md`](de25-recovery.md), about TBD minutes |
 
-Before writing, the card saves the board's whole old flash onto itself as
-`de25-qspi/saved-<number>.rpd`, and checks the copy. If the flash already holds the new image,
-it writes nothing.
+Before writing, the card reads the board's whole old flash twice, compares the two reads, and
+saves it onto itself as `de25-qspi/saved-<number>.rpd`. If the flash already holds the new
+image, it writes nothing.
 
 ## What you need
 
@@ -60,24 +61,23 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 4. **Use a power source you trust for the next few minutes.** Not a USB port that sleeps, not a
    power strip someone may switch off.
 5. **Insert the card and power on.**
-6. **Wait.** The screen stays dark during the flash step: the factory image cannot drive HDMI.
-   What you can see:
+6. **Wait.** The screen stays dark during the flash step: it runs before Linux starts, and
+   nothing drives HDMI yet. What you can see:
 
    | Stage | The board's HPS LED | HDMI | Lasts |
    |---|---|---|---|
-   | **Checking, saving the old flash, writing: do not unplug** | on, then blinking | dark | a few minutes, TBD (gate B4) |
+   | **Checking, saving the old flash, writing: do not unplug** | blinking | dark | a few minutes, TBD (gate B4) |
    | Flash written and checked | **steady on**, nothing else happening | dark | until you unplug |
    | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
    | Failed after the flash was erased | fast blink, forever | dark | — |
    | Installing Linux onto the card | TBD | the "DO NOT POWER OFF" picture, as on a DE10-Nano | TBD |
-   | Every later start | TBD | a MiSTer Kun "starting up" picture until Main shows the menu | — |
+   | Every later start | TBD | a MiSTer Kun "Starting up..." picture until Main shows the menu | — |
 
-   A dark screen during all of the flash step is normal: it happens before Linux starts, and
-   nothing drives HDMI yet. Once Linux runs, the LED blinks for its own reasons; that is not the
-   update.
+   Once Linux runs, the LED blinks for its own reasons; that is not the update.
 
 7. **When the LED stays steadily on, unplug the board, wait five seconds and plug it back in.**
    The board reads its new start-up image only at power-on. A reset button is not enough.
+   Gate B8 (whether a power cycle is really required) is not yet measured.
 8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
    after that, not before.
 
@@ -93,6 +93,7 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 | Dark screen after "done" | TBD | TBD |
 | The LED blinks slowly and never stops | the update stopped before erasing anything | unplug, wait five seconds, plug in. Nothing on the board changed; report `de25-qspi/write-on-boot-failed.txt` if it is on the card |
 | The board boots on without the steady LED | the update stopped before erasing anything (a file problem) | nothing on the board changed. Report `de25-qspi/write-on-boot-failed.txt` if it is on the card |
+| No start-up picture; the screen stays dark | the boot-time menu core load was refused or failed | the board still starts Linux, without a picture. If a load stopped the board before Linux started, the card leaves `de25-boot/core-trying` on its first partition, and later starts skip the load until that file is deleted. Deleting `menu.rbf` from `MiSTer_Data` turns the boot-time load off |
 
 ## Afterwards
 
@@ -104,37 +105,11 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 ## The text on the card (`MISTERSETUP/README.txt`)
 
-Proposed for the release that writes the flash. Today's cards carry a shorter text
-(`board/mister/de25nano/post-image.sh`), which is right for them.
-
-```
-MiSTer for the DE25-Nano -- this card is not installed yet.
-
-READ THIS FIRST. The first boot changes the board, once:
-
-  * It replaces the start-up image in the board's flash chip, so that
-    the board can load MiSTer cores. This takes about TBD.
-  * While it does, the screen is dark and the HPS LED blinks.
-    DO NOT UNPLUG THE BOARD while it blinks. When the LED stays
-    steadily on, unplug the board, wait five seconds, plug it in.
-  * If power is lost during that step the board may not start. It is
-    not damaged: restore it from a PC with a USB-C cable.
-    Guide:  <URL of docs/user/de25-recovery.md>
-  * Afterwards, Terasic's own demo cards may not boot. The same guide
-    puts the factory image back.
-
-Then it grows this partition to fill the card, formats it exFAT (label
-MiSTer_Data), installs Linux onto it and restarts. If power is lost
-during THAT part, just power on again.
-
-Optional: files placed here before the first boot are kept --
-wpa_supplicant.conf (Wi-Fi), samba.sh, and Scripts/ or config/.
-Everything else on this partition is erased by the install.
-
-Recovery files (not on this card; download them on a PC):
-  MiSTer flash image    <release URL>     SHA-256 <hash>
-  Terasic factory image <Terasic's URL>   SHA-256 <hash>
-```
+The card carries a short text for the person who mounts it before booting. It is written by
+`board/mister/de25nano/post-image.sh`. It covers the HPS LED patterns, that the old flash is
+saved first, how to skip the update, the grow-and-install step that follows, and which files are
+kept. Its recovery pointer names `docs/user/de25-recovery.md` in the source, not a download
+URL.
 
 ## For the people preparing that release
 

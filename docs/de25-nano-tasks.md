@@ -126,7 +126,7 @@ and 14 are desk work beside them.
 | 1 | D | Accept or amend ADR 0036; read the 26.3 release notes' device-support table and the Quartus licence's output-file clause | — |
 | 2 | O | Recovery drill and factory archive (bench order, steps 1–2) | the board |
 | 3 | O | ADR 0035 B0 (d) on Windows; B1, the fuse status | 2 |
-| 4 | O | First boot of the card on the factory flash: the write (B4 time, B8 reset), the LED pattern, Altera's SPL loading our `u-boot.itb` afterwards, then the cold and warm matrix | 2 |
+| 4 | O | B4 timed on scratch data at the U-Boot prompt, then the first boot of the card on the factory flash: the write (B8 reset), the LED pattern, Altera's SPL loading our `u-boot.itb` afterwards, then the cold and warm matrix | 2 |
 | 5 | D, O | Hash test 2 (B2b); declare base generation 1 | 1, 4 |
 | 6 | O | D2.9: U-Boot loads the Menu core, the guard, a failed load still boots, the picture (scan-out block at LW `0x1_2000`, framebuffer at `0xA100_0000`, pixel phase) | 5 |
 | 7 | O | Main on the DE25: adopts the Menu core, draws on `/dev/fb0`, the fabric DDR master stops before reboot and shutdown | 6 |
@@ -149,12 +149,19 @@ and 14 are desk work beside them.
 2. **Recovery drill:** flash the factory `.jic` back with the stand-alone Programmer, timed,
    with MSEL at `001` and at `111`. MSEL `001` is known to work for JTAG flashing. This becomes
    [`user/de25-recovery.md`](user/de25-recovery.md).
-3. Boot the current card on the factory flash. The first boot writes the flash: watch the HPS
+3. **B4 on scratch data, before the real write** (owner, 2026-12-02). Delete
+   `de25-qspi/write-on-boot.rpd` from p1, boot the card on the factory flash and stop at the
+   U-Boot prompt (serial). Read the whole flash and keep it. Check that `0xC00000`–`0xFFFFFF` is
+   all `0xFF`, then time `sdmflash` on that range with `timer start`/`timer get`: erase 4 MiB,
+   write a pattern, read it back and `cmp.l`, erase it again. This exercises `sdmflash` and TF-A
+   v2.16.0's asynchronous calls on hardware while no boot data is touched. Scale the times to
+   the full 16 MiB erase and the image write, then put `write-on-boot.rpd` back.
+4. Boot the card again. The first boot now writes the flash: watch the HPS
    LED (blinking = working, steady = done, slow blink = stopped before erase, fast blink = failed
    after erase), power-cycle when asked, and keep the saved copy. Deleting
    `de25-qspi/write-on-boot.rpd` from p1 before that boot skips the write. Also B0 (d) on a Windows PC;
    B1.
-4. After the write, every boot: does Altera's SPL load our `u-boot.itb` from the hidden p1, does
+5. After the write, every boot: does Altera's SPL load our `u-boot.itb` from the hidden p1, does
    `core.scr` load the Menu core, does the picture show, does Main adopt it? Cold boots and warm
    reboots. After each load from Linux, read sysid at `0x2001_0000`, not `0x2000_0000`: Altera's
    LW peripherals start at `+0x1_0000`, and an undecoded LW address may answer with a decode
@@ -174,10 +181,10 @@ and 14 are desk work beside them.
      including over a running core after a warm reboot, and whether it does so before the FPGA
      manager reports `operating`. A fabric reset gated on it depends on the answer. In Altera's
      baseline the bridge clock's PLL is held in reset by `nINIT_DONE` [U].
-5. Hash test 2, then the HDMI checks ([`de25-uboot.md`](de25-uboot.md) §15, what is owed on hardware).
-6. A deliberately mismatched core, several times, then a matching one.
-7. The write order and its window (B4; ADR 0035 times it first on scratch data in the blank
-   region above the image, which touches no boot data), the reset after a write (B8), the
+6. Hash test 2, then the HDMI checks ([`de25-uboot.md`](de25-uboot.md) §15, what is owed on hardware).
+7. A deliberately mismatched core, several times, then a matching one.
+8. The rest of B4 (the write order and the exposed window; erasing only what the image needs,
+   not all 16 MiB, would shrink it), the reset after a write (B8), the
    loader's 20-load loop, and the power-cut campaign.
 
 **The tester's board** stays the second unit and the Quartus 25.1.1 reference, and becomes the
@@ -196,7 +203,7 @@ The Menu core's scan-out block must meet the contract in
 | M4 | **1080p throughput.** Check `STATUS` bit 0 (underrun) after ten seconds at 1920×1080 | [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
 | L5 | The bridge state after a truncated core; the bench result is unreported | [`de25-fabric-interface.md`](de25-fabric-interface.md) §4 |
 | L6 | The ADV7513 init has no I2C bus clear. Not damaging; for the shell's owner | — |
-| — | Needs a board: the ADV7513 ACK (`STATUS` bits 7, 8), F2SDRAM reads (`STATUS` bit 1), a rehearsed JTAG restore before any `.jic` of ours | bench order, steps 2, 4 and 5 |
+| — | Needs a board: the ADV7513 ACK (`STATUS` bits 7, 8), F2SDRAM reads (`STATUS` bit 1), a rehearsed JTAG restore before any `.jic` of ours | bench order, steps 2, 5 and 6 |
 
 ---
 

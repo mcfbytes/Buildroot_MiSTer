@@ -1181,13 +1181,12 @@ Steps, in order:
 8. **`de25_boot`** becomes `de25.boot_core=loaded`; `extlinux.conf`'s `append` carries
    `${de25_boot}`, which U-Boot expands.
 
-**Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`. It marks `core-ok`;
-then, unless the installer flag is armed, it stores DDR_CTRL 0 and waits for SHELL_STAT bit 1
-(ddr_idle), so Main v0.6.9 never loads over a running master. That ends the picture a few seconds
-into Linux. The install boot keeps it (no Main runs there); the installer runs `boot-core quiesce`
-before its reboot, and `/etc/init.d/S13fabric-quiesce` does the same at every shutdown, because a
-warm reset that cuts a burst off mid-flight may hang the HPS (`de25-fabric-interface.md`). A Main that adopts the U-Boot-loaded core (the
-next pin) makes the handover unnecessary; drop it then.
+**Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`, and only marks
+`core-ok`. Main (v0.7.0 on) adopts the running core: it takes over RUN and the scan-out and moves
+BASE to its own framebuffer, so the picture stays up until Main draws. Before a reboot the fabric's
+DDR master is stopped (DDR_CTRL 0, then SHELL_STAT bit 1, ddr_idle): the installer runs
+`boot-core quiesce`, and `/etc/init.d/S13fabric-quiesce` does it at every shutdown, because a warm
+reset that cuts a burst off mid-flight may hang the HPS (`de25-fabric-interface.md`).
 
 **Writing these scripts.** U-Boot's (old) hush has two traps, both found by running this one in
 a sandbox U-Boot with the board's registers and flash mocked in RAM: `<` and `>` are taken as

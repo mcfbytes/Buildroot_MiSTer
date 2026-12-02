@@ -17,6 +17,10 @@
 include $(BR2_EXTERNAL_MISTER_PATH)/package/pkg-kernel-module-rt.mk
 include $(sort $(wildcard $(BR2_EXTERNAL_MISTER_PATH)/package/*/*.mk))
 
+# Backport of Buildroot ce34b0b: perf on Linux >= 7.4 builds Rust tests with any host rustc.
+# Drop at the next pin bump that carries it.
+PERF_MAKE_FLAGS += NO_RUST=1
+
 # Every enabled kernel-module package must also build for linux-rt
 # (docs/buildroot-config.md §5.47).
 ifeq ($(BR2_PACKAGE_LINUX_RT),y)

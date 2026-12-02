@@ -87,7 +87,7 @@ overlay carrying `firmware-name`; U-Boot-side core loading, RSU slots and QSPI-r
 
 > **Amended 2026-11-28 ([ADR 0036](0036-de25-scope-and-base-generations.md)).** The scope is now
 > a card that boots MiSTer. This repo ships a loader (`package/de25-fpga-load`), will have U-Boot
-> load a boot core, and holds base-design HDL in `fpga/de25-base/`. A host program still owns the
+> load a boot core, and held base-design HDL in `fpga/de25-base/` until 2026-12-02 (retired; ADR 0036's amendment). A host program still owns the
 > switch sequence; the pairing check and the quiesce contract it needs are task D2.11.
 
 **Decision.** We ship kernel + DTS plumbing so an fpga-manager and an fpga-region probe and are

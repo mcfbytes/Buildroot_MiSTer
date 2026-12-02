@@ -78,7 +78,7 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
 | D2.9 | **Menu at boot** (operator 2026-11-24), after the DE25 Template fork builds a Menu core. *2026-11-30:* also (6) after a successful `fpga load`, append `de25.boot_core=<sha256 of the core.rbf>` to `bootargs`, and never on a failure, so Linux knows the fabric holds the boot core ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §7). (1) the DE25 U-Boot default env gains a `core=`/`fpgaload` pair like `board/mister/de10nano/uboot.env:89-92` (`load mmc` + `fpga load` of a phase-2 Menu `*.core.rbf` from FAT; no `bridge enable`, no Cyclone V pokes: TF-A owns the bridges); (2) a phase-1/phase-2 hash or version check BEFORE `fpga load`, so a card paired with the wrong QSPI image refuses instead of wedging; (3) a failed load still boots Linux, fabric empty; (4) a release artifact that ships the MATCHED pair: the Menu `core.rbf` plus the phase-1 QSPI image (`.jic`/`.rpd`) from the same Quartus base compile, written once by the first-boot installer (ADR 0035 D4; JTAG is the fallback); (5) ItsAlive runs after U-Boot's load, as on the DE10. *2026-11-27:* item (1) is **mandatory**, not a convenience: an HPS-first image configures no fabric at power-on, and U-Boot `fpga load` is proven (#318 T1). A warm reboot keeps the loaded fabric, so the guard in (2) must also cover a core already running | cold boot with the pair: Menu configured before the kernel, `itsalive up` lights HDMI; the wrong pair refuses at the U-Boot guard | design: `opus`; the U-Boot env and guard get a `fable` adversarial review (flash and boot path) |
 | D2.10 | **Our own QSPI image** ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), owner 2026-11-25). Bench gates first, in order: B0 the two-stage card on the factory flash; B1 fuse status; B2 #318's posture-2 plan plus warm reboots; B3 Linux writes QSPI via the SDM mailbox; B4 the write time; B5 an RSU fit; B6 our mainline SPL; B7 the SDM firmware licence. *2026-11-26: B0 (a)–(c) and B2 passed; D2 = HPS-first (ADR 0035 §5). 2026-11-27: B5 fits by size (the factory image uses ~3.3 MiB).* Then the installer's write-once, verify-before-reboot flash step, with an HPS LED pattern and a power-cut test | B0-B7 recorded on #318; the installer's QSPI step passes a power-cut harness | design: `opus`; the QSPI writer gets a `fable` adversarial review |
 | D2.11 | *(module packaged 2026-11-27, `package/de25-fpga-load`; the pairing check and the bench run remain)* **Runtime core loader** ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). Package `de25-fpga-load` (Appendix A of [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md)) as an out-of-tree kmod. Add the HPS-IO-hash pairing check before a load, and settle the bridge-quiesce contract Main needs around a switch | the loader loads a matching core from `/lib/firmware`, refuses a mismatched one with a readable error, and survives §6.3's 20-load loop and 10 warm reboots on our image | design: `opus`; the loader gets a `fable` review |
-| D2.13 | *(added 2026-11-28, ADR 0036 D2)* **RTL pipeline and artifact contract.** A self-hosted runner, with its owner's licences, builds the base pair (phase-1 `.jic`, boot `core.rbf`) from `fpga/de25-base/` and Altera's baseline, and publishes them with a manifest (generation, HPS IO hash, Quartus build, SHA-256, `quartus_pfg -i` output). A Buildroot package fetches them by hash. Never runs a pull request from a fork | `make de25` builds a card with the pinned pair and no Quartus; a second machine with its own licences reproduces the hash | design: `opus`; the runner's trigger rules get a `fable` review |
+| D2.13 | *(added 2026-11-28, ADR 0036 D2)* **RTL pipeline and artifact contract.** A self-hosted runner, with its owner's licences, builds the base pair (phase-1 `.jic`, boot `core.rbf`) from `fpga/de25-base/` and Altera's baseline *(2026-12-02: the phase-1 is Altera's stock `.jic` and the boot core is the Menu core, built in its own repository; this repo's HDL is retired)*, and publishes them with a manifest (generation, HPS IO hash, Quartus build, SHA-256, `quartus_pfg -i` output). A Buildroot package fetches them by hash. Never runs a pull request from a fork | `make de25` builds a card with the pinned pair and no Quartus; a second machine with its own licences reproduces the hash | design: `opus`; the runner's trigger rules get a `fable` review |
 | D2.14 | *(added 2026-11-28)* **Core template and a Menu core** against generation 1, in their own repositories. The template carries the hash rules of [`de25-quartus.md`](de25-quartus.md) §6 and fails a build with the wrong hash. Settles the video contract (ADR 0036 §5 item 1) with the base design | a Menu core with generation 1's hash loads from U-Boot and from Linux and shows a picture | tracked here; built elsewhere |
 | D2.15 | *(added 2026-11-28)* **A basic UI and core loading from userspace.** A minimal host on `/dev/fb0` that lists cores on the card and loads one through the loader. Any generation-1 core will do to demonstrate it; it does not wait for D2.14 | on the owner's board: pick a core, it loads, pick another, it loads; a wrong-generation core is refused with a readable message | design: `opus` |
 | D2.16 | *(added 2026-11-28)* **The update path for the flash.** How a later release changes the phase-1 or adds a generation: an RSU layout (ADR 0035 B5), or a guarded rewrite. Not needed for the first release | a design note, then B5 on the owner's board | design: `opus`; `fable` review |
@@ -136,7 +136,7 @@ and 14 are desk work beside them.
 | 3 | O | ADR 0035 B0 (d) on Windows; B1, the fuse status | 2 |
 | 4 | O | Altera's public 26.3 pair over JTAG; T1 at the U-Boot prompt; T3 through `de25-fpga-load`; the cold and warm matrix | 2 |
 | 5 | D, O | Hash test 2 (B2b); declare base generation 1 | 1, 4 |
-| 6 | O | `de25_hdmi` in the base design at LW `0x1_2000`: logo, pixel phase, the framebuffer from `/dev/fb0` (the one video contract, ADR 0036 §5 item 1) | 5 |
+| 6 | O | The Menu core's scan-out block at LW `0x1_2000`: U-Boot's splash, pixel phase, the framebuffer from `/dev/fb0` (the one video contract, ADR 0036 §5 item 1) | 5 |
 | 7 | O | D2.9: U-Boot loads the boot core, the guard, a failed load still boots | 5 |
 | 8 | O | D2.11: the loader's interface, a 20-load loop, a truncated file, settle times, the quiesce contract | 5 |
 | 9 | D | D2.13: the RTL pipeline | 1, 5 |
@@ -178,7 +178,7 @@ and 14 are desk work beside them.
      transitions into a register read after the load shows whether it asserts after every load,
      including over a running core after a warm reboot, and whether it does so before the FPGA
      manager reports `operating`. A fabric reset gated on it depends on the answer.
-5. Hash test 2, then the HDMI checks ([`de25-base-image.md`](de25-base-image.md) §5, §7).
+5. Hash test 2, then the HDMI checks ([`de25-uboot.md`](de25-uboot.md) §15, what is owed on hardware).
 6. A deliberately mismatched core, several times, then a matching one.
 7. Back on the factory flash: read the flash from the HPS (B3); write, verify and time scratch
    data in the blank region above the image only (B4); the reset after a write (B8); the
@@ -191,16 +191,16 @@ factory flash (non-zero means the factory SPL already took the flash from the SD
 
 ## Open items from the RTL reviews
 
-From the second review of `fpga/de25-base/` (2026-11-28; fixes in `c1d4e84`). These need a
-Quartus compile or a board, and belong to items 5 to 8 above.
+From the second review of `fpga/de25-base/` (2026-11-28; fixes in `c1d4e84`). That HDL was
+retired on 2026-12-02 ([`de25-base-image.md`](de25-base-image.md)); the items that remain are
+about the scan-out contract, which the Menu core's block must meet.
 
 | ID | Open | Where it is written |
 |---|---|---|
-| H1 | **A core load and a warm reboot with the reader running** (`CTRL` 1). The rule "write `CTRL` 0, wait for idle" is in place; what happens without it has never been tried, and an abandoned burst may hang the HPS | [`de25-base-image.md`](de25-base-image.md) §6.1, [`de25-fabric-interface.md`](de25-fabric-interface.md) §4 |
-| M4 | **1080p throughput.** Altera's adapter declares one outstanding read; check `STATUS` bit 0 after ten seconds at 1920×1080 and raise the adapter's capability if it underruns | [`de25-base-image.md`](de25-base-image.md) §7 |
+| H1 | **A core load and a warm reboot with the reader running** (`CTRL` 1). The rule "write `CTRL` 0, wait for idle" is in place; what happens without it has never been tried, and an abandoned burst may hang the HPS | [`de25-fabric-interface.md`](de25-fabric-interface.md) §4, §6 |
+| M4 | **1080p throughput.** Check `STATUS` bit 0 (underrun) after ten seconds at 1920×1080 | [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
 | L5 | The bridge state after a truncated core; the bench result is still unreported | [`de25-fabric-interface.md`](de25-fabric-interface.md) §4 |
-| L6 | The ADV7513 init has no I2C bus clear. Not damaging; open | [`de25-base-image.md`](de25-base-image.md) §1 |
-| — | Needs a compile: Quartus elaboration of `rtl/`, timing at 100 and 148.5 MHz and the `.sdc` matches, the HDMI pins' bank and I/O standard, the 148.5 MHz IOPLL | [`de25-base-image.md`](de25-base-image.md) §7 |
+| L6 | The ADV7513 init has no I2C bus clear. Not damaging; for the shell's owner | — |
 | — | Needs a board: the ADV7513 ACK (`STATUS` bits 7, 8), F2SDRAM reads (`STATUS` bit 1), a rehearsed JTAG restore before any `.jic` of ours | bench order, steps 2 and 5 |
 
 ---

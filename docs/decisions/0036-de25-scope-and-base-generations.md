@@ -2,6 +2,10 @@
 
 **Status:** Proposed (2026-11-28). The owner set the goal and took decisions D4, D5 and D6 on
 2026-11-28. D3's generation 1 is a **candidate** until hash test 2 passes (§4).
+**Amended 2026-12-02:** D2's base-design HDL row is retired. The phase-1 image is Altera's
+stock `ghrd.hps.jic`, unmodified; the boot core is the Menu core, from its own repository; the
+picture comes from U-Boot loading it. So this repo holds no HDL, and the RTL pipeline (D2.13)
+builds no phase-1. [`de25-base-image.md`](../de25-base-image.md) records the retirement.
 **Amends:** [ADR 0027](0027-de25-nano-multi-board-readiness.md) Decision 6 and
 [`de25-nano-plan.md`](../de25-nano-plan.md) §2 (the layer model's "out of scope, permanently");
 [ADR 0029](0029-de25-implementation-path.md) **D1** and **D2**. **Extends**
@@ -50,7 +54,7 @@ the deliverable.
 | Piece | Where | Built by |
 |---|---|---|
 | Linux image, U-Boot, TF-A, installer, loader module, user docs | this repo | the Buildroot build, in the open, **without Quartus** |
-| Our base-design HDL (`fpga/de25-base/`) | this repo, as source | the RTL pipeline |
+| ~~Our base-design HDL (`fpga/de25-base/`)~~ *(retired 2026-12-02: none; the phase-1 is Altera's)* | — | — |
 | Base pair (phase-1 `.jic`, boot `core.rbf`) and their manifest | release artifacts | **a separate self-hosted RTL pipeline**, with its owner's licences |
 | Core template, Menu core, cores | their own repositories | their own builds, against a named base generation |
 | A host program (a Main) | its own repository | its own build |
@@ -126,7 +130,8 @@ release-candidate card and the user docs. Order: [`de25-nano-tasks.md`](../de25-
 - **The first `.jic` anyone flashes defines an interface.** After generation 1 is declared,
   changing the Quartus build, the HPS IP or the HPS-bank pins is a new generation.
 - **`de25-base-image.md` §1–§5's recipe** (Terasic's GHRD on 25.3.1) is no longer the base. It
-  stays as a recipe for a factory-design image; the base is §7's.
+  stays as a recipe for a factory-design image; the base is §7's. *(2026-12-02: both retired with
+  `fpga/de25-base/`; see the amendment above.)*
 - **A yearly chore:** the pipeline's licences expire.
 - **ADR 0027's gate "an upstream framework exists"** no longer gates D2 work here. MiSTer-facing
   conventions still belong to the upstream project; this repo produces work upstream may adopt.
@@ -149,7 +154,7 @@ Also to read before D3 is accepted: whether the 26.3 release notes list `A5EB013
 
 1. ~~**The video contract.**~~ **Decided by the owner, 2026-11-28: one scan-out contract, the
    `de25_hdmi` register block** (`MAGIC` `0xDE25FB5A`, 16 words at LW `0x1_2000`,
-   [`de25-base-image.md`](../de25-base-image.md) §6.1). The base image and every core with video
+   [`de25-fabric-interface.md`](../de25-fabric-interface.md) §6). The base image and every core with video
    present it at that offset, so one host description and one installer-splash path serve both.
    The third-party port's `fbcfg` word (LW `0x1_0200`) is not adopted by the base image or by
    cores built on generation 1; the port's own bitstreams keep theirs and still run on this

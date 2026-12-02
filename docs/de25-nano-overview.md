@@ -74,7 +74,7 @@ Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0, [`de25-uboot.md`](de25-u
 | TF-A patch `0002` (the FPGA service path, [ADR 0034](decisions/0034-de25-fpga-service-path.md)) | host harness | implied by the Linux loads; the tester's confirmation is owed | — |
 | `de25-fpga-load` (our loader) | builds | not run | — |
 | Base generation 1 (candidate): Altera's baseline on Quartus 26.3 | **hash test 1 passes [V 2026-11-28]**; test 2 not run | — | — |
-| HDMI block `de25_hdmi` (splash, framebuffer) | simulated | not run | — |
+| Scan-out block in the Menu core (splash, framebuffer) | built, in the Menu core | not run | — |
 | U-Boot loads a boot core | not written | (one manual `fpga load` worked) | — |
 | First-boot flash write | not written; nothing in the tree writes QSPI | — | — |
 | RTL pipeline; core template; Menu core; a basic UI | not started | — | — |
@@ -128,7 +128,7 @@ path and the bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
 | 2 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
 | 3 | [`de25-fabric-interface.md`](de25-fabric-interface.md) | what a host program needs: loading, rules around a load, the address map |
 | 4 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) | the flash image and its gates; the scope and the base generations |
-| 5 | [`de25-base-image.md`](de25-base-image.md) | the base design: the HDMI block, its registers, the build |
+| 5 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
 | 6 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain link by link, and what would brick or strand a board |
 | 7 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |
 | 8 | [`de25-nano-tasks.md`](de25-nano-tasks.md) | live tasks, the critical path, the bench order |

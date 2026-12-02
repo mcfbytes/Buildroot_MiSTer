@@ -113,11 +113,53 @@ them as fabric registers behind the LW bridge **[P: not designed]**.
 
 ## 6. Video
 
-The base design's `de25_hdmi` block drives HDMI at 1080p60. It shows a boot splash until
-software enables the framebuffer, then scans out `/dev/fb0`'s memory, scaled by a whole factor
-and centred **[S]**. Its register map, the `MiSTer_fb` mode it must agree with, and the timing
-are in [`de25-base-image.md`](de25-base-image.md) §6. Where the register block sits on the LW
-bridge is planned as `0x1_2000` (CPU `0x2001_2000`) **[P]**.
+A core with video carries the scan-out block at LW `0x1_2000` (CPU `0x2001_2000`). It drives
+HDMI at a fixed 1080p60 and sets up the ADV7513 itself, about 200 ms after the host releases the
+fabric. It shows the core's own picture until software sets `CTRL`, then scans out a linear
+XRGB8888 framebuffer in HPS DDR over the F2SDRAM port, scaled by the largest whole factor up to
+4× that fits and centred on black **[S: from our first RTL of the block, simulated only]**.
+
+**Register map** (word offsets from the block's base):
+
+| Word | Name | Access | Reset | Meaning |
+|---|---|---|---|---|
+| 0 | `MAGIC` | RO | `0xDE25FB5A` | identifies the block |
+| 1 | `VERSION` | RO | `3` | 2: byte enables, `STATUS` bits 1, 7, 8; 3: bits 2 and 3 |
+| 2 | `CTRL` | RW | `0` | bit 0: show the framebuffer, else the bitstream's own picture |
+| 3 | `BASE_LO` | RW | `0xA0001000` | framebuffer address bits 31:8; bits 7:0 read as 0 (256-byte aligned) |
+| 4 | `BASE_HI` | RW | `0` | address bits 39:32 |
+| 5 | `WIDTH` | RW | `640` | pixels, 1–1920 |
+| 6 | `HEIGHT` | RW | `480` | lines, 1–1080 |
+| 7 | `STRIDE` | RW | `2560` | bytes per line; bits 7:0 read as 0. Must be ≥ `WIDTH`×4 |
+| 8 | `HDMI_CTL` | RW | `0x60` | bit 16: re-run the ADV7513 init |
+| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 scale in use; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error; 0 sticky underrun |
+| 10 | `HDMI_ST` | RO | | the ADV7513 side's state |
+| 11–15 | — | — | `0` | read as 0; writes are ignored |
+
+**The contract** (owner, 2026-11-28; [ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
+§5 item 1). Every bitstream with video presents this block at this offset with these rules:
+
+- `BASE` is a CPU physical address. XRGB8888 only (byte 0 blue, byte 2 red).
+- The registers latch at a frame boundary, so a `BASE` write is a tear-free flip.
+- An invalid setting shows black, not garbage. Invalid means a zero size, a size over 1080p, a
+  stride under `WIDTH`×4, or a region (`BASE` to `BASE` + `HEIGHT`×`STRIDE` + 256) outside HPS DDR.
+  The last burst of a row may read up to 252 B past the row's last pixel, so the region must stay
+  readable for 256 B past each row. `STATUS` bit 3 tells an accepted setting from a rejected one.
+- The block may answer only after its host has released the fabric. A tool that draws without
+  the host (U-Boot's splash, an installer) checks `MAGIC`, writes the mode, then sets `CTRL`.
+- The reset values are `MiSTer_fb`'s defaults (its region's `+0x1000`, 640×480, stride rounded up
+  to 256 B), so the driver's default mode shows correctly once `CTRL` is set. Another mode is two
+  writes that must agree: `/sys/module/MiSTer_fb/parameters/mode` (`format rb width height
+  stride`) and these registers.
+
+**Rules for software.**
+
+- **Change a mode with `CTRL` 0:** write `CTRL` 0, then the settings, then `CTRL` 1. A frame
+  boundary between two of the writes would otherwise show one frame of a half-written mode.
+- **Stop the reader before a core load or a reboot:** write `CTRL` 0 and wait for `STATUS` bit 2
+  (idle), at most two frames (34 ms). A load turns the F2SDRAM bridge off with no drain, and a
+  warm reboot keeps the fabric running while the HPS resets DDR; an abandoned burst may hang the
+  HPS until a power cycle. Neither has been tried with the reader running.
 
 **The LW map a host program's shell uses** (agreed 2026-11-28; from its design, not yet compiled):
 `0x1_0000`–`0x1_0FFF` its shell page (ID, status, control, a bridge-clock tick counter at
@@ -128,8 +170,8 @@ the shell page answers with data until the host releases the core. A base design
 only through the fabric, so nothing can show a picture before a core with this block is loaded.
 
 **One video contract** (owner, 2026-11-28; [ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
-§5 item 1): the `de25_hdmi` block at LW `0x1_2000`, in the base image and in every core with
-video. The public DE25 port's `fbcfg` word (LW `0x1_0200`) is not adopted; that port's own
+§5 item 1): the scan-out block above, at LW `0x1_2000` in every core with video. The public
+DE25 port's `fbcfg` word (LW `0x1_0200`) is not adopted; that port's own
 bitstreams keep theirs. On a core whose host releases the fabric explicitly, identify the shell
 and release it before touching the block.
 
@@ -151,7 +193,7 @@ board, so that write is made under the first row whatever our own image sets.
 | The quiesce and settle contract around a load | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
 | The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. A hash-mismatched load through this loader is untested. A load the SDM refused for its firmware version hung the service layer (ADR 0035 §5, "SDM firmware") | D2.9 item 2, D2.11; the owner's bench |
 | GPO/GPI registers (the Cyclone V HPS-to-fabric control words) on Agilex 5 | not designed |
-| The video register block's LW offset, and a vsync interrupt line | [`de25-base-image.md`](de25-base-image.md) §6–§7 |
+| A vsync interrupt line for the scan-out block | the core's shell; none yet |
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
 | The loader's interface for cores outside `/lib/firmware` | D2.11 |
 | One video contract (§6) | ADR 0036 §5, D2.14 |

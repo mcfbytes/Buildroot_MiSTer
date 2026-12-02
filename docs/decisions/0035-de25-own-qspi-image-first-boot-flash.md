@@ -74,8 +74,10 @@ boot-time one, is a `core.rbf` with the phase-1's HPS IO hash. The alternative c
   ([`de25-reference-implementation.md`](../de25-reference-implementation.md)), did not
   reproduce.
 
-The boot-time core (the base image's splash, [`de25-base-image.md`](../de25-base-image.md)) is
-loaded by U-Boot or by the SPL; which one is D3's choice. An HPS-first image configures no
+The boot-time core is loaded by U-Boot or by the SPL; which one is D3's choice. *(2026-12-02:
+U-Boot loads the Menu core and shows a splash through its scan-out block,
+[`de25-uboot.md`](../de25-uboot.md) §15; the base image's own splash is retired,
+[`de25-base-image.md`](../de25-base-image.md).)* An HPS-first image configures no
 fabric by itself, even at power-on (§5), so that load step is always needed. Linux then
 replaces the boot-time core with the Menu.
 
@@ -198,7 +200,7 @@ first ([`de25-quartus.md`](../de25-quartus.md) §7). Gate B5.
 | B4 | The time to erase, write and verify the phase-1 sectors. *2026-11-28:* and the write order: the standard and RSU layouts from `quartus_pfg`'s map files, which regions can be written into blank flash first, and the measured window in which a cut needs JTAG. Timing runs first on scratch data in the blank region above the image, which touches no boot data. *2026-12-01:* the order must cover the four SDM firmware sections, at `0x0`–`0x1E8FFF` on the factory image, not only the phase-1. Whether the SDM can start from one good section while the others are rewritten ("Max 4" upgrade slots) is part of this gate. After a power cycle, the running firmware version (`INTEL_SIP_SMC_FIRMWARE_VERSION`, [`de25-fpga-reconfig.md`](../de25-fpga-reconfig.md) §12) confirms the write took | The size of D4's window |
 | B5 | Whether an RSU layout fits 16 MB and builds, with two slots | D6: later updates, and a second base generation |
 | B6 | Our mainline SPL in the image. *2026-11-28:* before the first public `.jic` (D3); re-run B0's checks against it | D3 step 2 |
-| B7 | The redistribution terms for a built `.jic`: Altera's SDM firmware, and Terasic's compiled GHRD, whose HDL headers forbid duplication outside Terasic boards. The repo therefore carries only our own HDL ([`de25-base-image.md`](../de25-base-image.md) §3) | What D5 may ship, and what a release may attach |
+| B7 | The redistribution terms for a built `.jic`: Altera's SDM firmware, and Terasic's compiled GHRD, whose HDL headers forbid duplication outside Terasic boards. The repo carried only our own HDL, and since 2026-12-02 none ([`de25-base-image.md`](../de25-base-image.md)) | What D5 may ship, and what a release may attach |
 | B8 | *(added 2026-11-28)* The reset after the write. On the factory image, rewrite the flash, then `reboot`: which firmware, phase-1 and SPL run afterwards, and does the boot core load? Then the same after a power cycle | Whether D4 ends in a reboot or asks the user for a power cycle |
 
 If B3 fails, D4 falls back to a one-time PC flash over JTAG, as the public port does, and D5's

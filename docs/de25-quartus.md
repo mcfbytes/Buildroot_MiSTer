@@ -77,26 +77,29 @@ Two containers exist. Neither is redistributable by us; each user builds or pull
 
 | Image | Quartus | From | Used for |
 |---|---|---|---|
-| `de25/quartus-pro:26.3.0.114-agilex5` | Pro 26.3.0 Build 114 | built locally by `fpga/de25-base/tools/quartus-image.sh` | **the candidate base generation 1** (§5) |
-| `alterafpga/quartus-pro:25.3.1-patch1.02-agilex5` | Pro 25.3.1 Build 100, patch 1.02 | Altera, Docker Hub (17.5 GB) | the first base recipe on Terasic's GHRD ([`de25-base-image.md`](de25-base-image.md) §1–§5); not the base any more |
+| `de25/quartus-pro:26.3.0.114-agilex5` | Pro 26.3.0 Build 114 | built locally by `quartus-image.sh` (below) | **the candidate base generation 1** (§5) |
+| `alterafpga/quartus-pro:25.3.1-patch1.02-agilex5` | Pro 25.3.1 Build 100, patch 1.02 | Altera, Docker Hub (17.5 GB) | the first base recipe on Terasic's GHRD, now retired ([`de25-base-image.md`](de25-base-image.md)) |
 
-**Building the 26.3 image.** Altera has published no 26.3 container. `tools/quartus-image.sh
+*(2026-12-02: `quartus-image.sh`, `quartus-run.sh` and the SHA-1 list left this repo with
+`fpga/de25-base/`; `git show 1487d75:fpga/de25-base/tools/<name>` recovers them.)*
+
+**Building the 26.3 image.** Altera has published no 26.3 container. `quartus-image.sh
 <dir>` builds one from Altera's four installer files, downloaded while signed in:
 `QuartusProSetup-26.3.0.114-linux.run`, `QuartusProSetup-part2-26.3.0.114.qdz`,
 `agilex_common-26.3.0.114.qdz` and `agilex5-26.3.0.114.qdz` (16 GB). It checks their SHA-1s
-against `tools/quartus-26.3.0.114.sha1` (Altera's published values), installs Quartus with
+against `quartus-26.3.0.114.sha1` (Altera's published values), installs Quartus with
 Agilex 5 only into a container laid out like Altera's images, and tags it (55 GB on disk).
 Running it accepts Altera's EULA. **[V 2026-11-28: built; `quartus_sh --version` reports 26.3.0
 Build 114.]** Keep the four installer files: a frozen version is only as durable as your copy
 of its installer.
 
-**Running a command.** `fpga/de25-base/tools/quartus-run.sh COMMAND…` runs it in the container
+**Running a command.** `quartus-run.sh COMMAND…` runs it in the container
 with the current directory at `/w`:
 
 ```
 QUARTUS_IMAGE=de25/quartus-pro:26.3.0.114-agilex5 \
 QUARTUS_LICENSE=<your .dat> QUARTUS_MAC=<the NIC ID it was issued for> \
-    fpga/de25-base/tools/quartus-run.sh quartus_sh --version
+    ./quartus-run.sh quartus_sh --version
 ```
 
 `QUARTUS_MAC` is required with a licence and has no default. `QUARTUS_LICENSE` takes one file or
@@ -105,7 +108,7 @@ a colon-separated list (paths without spaces); each is mounted read-only and lis
 
 The wrapper makes four changes, all needed **[V 2026-11-25, on this tree's build host]**:
 
-- **A stub `libudev.so.1` mounted over the image's** (`tools/udev-stub.c`, built on first use
+- **A stub `libudev.so.1` mounted over the image's** (`udev-stub.c`, built on first use
   into `.quartus-run/`). Without it, `quartus_syn` aborts with `realloc(): invalid pointer` in
   `udev_enumerate_scan_devices`. The caller is FlexLM's host-ID probe, which `dlopen`s libudev,
   so every compile hits it. Preloading the real library only moves the crash. The stub's

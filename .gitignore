@@ -22,5 +22,3 @@ __pycache__/
 
 # Scratch output of the README art generator (art-src/gen.py)
 /art-src/out-scratch/
-/.quartus-run/
-/fpga/de25-base/sim/.out/

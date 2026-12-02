@@ -5,7 +5,9 @@ tree writes QSPI yet.** Bench gates B0–B7 (§4) confirm or reverse each part. 
 B2 passed on #318's bench, with an HPS-first image built there rather than one of ours (§5), so
 D2 is decided. *2026-11-28:* the owner confirmed self-flash as the user path
 ([ADR 0036](0036-de25-scope-and-base-generations.md) D4). An independent review amended D3 to D6,
-added gates B2b and B8, and extended B3 and B4; each change is dated below.
+added gates B2b and B8, and extended B3 and B4; each change is dated below. *2026-12-01:* the
+write moves from Linux to U-Boot, through the SDM (D4 amendment below); the mechanism is in the
+tree, and the image it writes is not.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -88,6 +90,29 @@ vendor's prebuilt SPL would leave us to reconstruct someone else's build.
 
 **D4 — The first boot writes the image, once, in a short window.** *(Amended 2026-11-28; the
 owner's decision that this is the user path is ADR 0036 D4.)*
+
+*Amended 2026-12-01: U-Boot writes, through the SDM.* The owner ruled that the card updates the
+QSPI to the generation's image (26.3 phase-1 and SDM firmware) on first boot, as the normal-user
+path. A survey of prior work (the Terasic revB resource package, Terasic's public update guide,
+Altera's and Terasic's U-Boot, the known DE25 ports) found one implementation that writes a
+factory board's flash without JTAG: jclark/de25-nano-debian (MIT). Its U-Boot command `sdmflash`
+sends the SDM's own QSPI mailbox commands, which work while the SDM keeps the flash. We take that
+route instead of a Linux writer:
+- **No handover and no kernel carry.** The SDM does the flash I/O, so B3's three disagreeing
+  accounts of the handover no longer gate D4. They matter only for a later writer on a board
+  whose flash the HPS owns (D2.16).
+- **It runs before the installer,** from U-Boot's preboot, on a request the card ships with on p1
+  (`de25-qspi/write-on-boot.rpd` and its crc32). The installer stays as it is, and still never
+  writes p1.
+- **It saves the whole old flash to p1 first** and checks that copy, so the JTAG recovery has the
+  board's own contents, not only the factory image.
+- **The bullets below mostly still hold.** The known-list rule narrows to "the flash already
+  equal to the image is left alone": the full backup replaces the refusal to touch unknown
+  contents. The LED signal is owed. The order is "erase all, write, verify, retry once", not
+  "blank part first". Gate B4 measures that window, and an RSU-style order stays a later
+  refinement.
+
+Details and what is owed: [`de25-uboot.md`](../de25-uboot.md) §14.
 
 - **The user is told first.** The release notes, the card's `README.txt` and
   [`user/de25-first-boot.md`](../user/de25-first-boot.md) say before the first boot: this card

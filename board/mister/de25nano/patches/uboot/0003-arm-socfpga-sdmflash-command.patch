@@ -1,0 +1,259 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Subject: [PATCH] arm: socfpga: soc64: add sdmflash, the QSPI flash through the SDM
+
+On an SoC64 board the SDM keeps the configuration flash unless the design
+in the flash hands it to the HPS; Terasic's DE25-Nano factory contents
+keep it. The Cadence QSPI driver cannot reach the flash then, but the
+SDM's own QSPI mailbox commands (open, select, read, erase, write, close)
+work. sdmflash sends them through smc_send_mailbox(), so a board can have
+its flash read and rewritten from U-Boot without JTAG and without any SPI
+flash driver compiled in.
+
+Ported from the sdmflash command in jclark/de25-nano-debian,
+u-boot/qspi-flash.patch (Terasic u-boot-socfpga de25-nano-v2025.01 base),
+onto mainline v2026.07 as its own file behind CMD_SOCFPGA_SDMFLASH, with
+range checks against the 16 MiB flash and the session always closed. Not
+taken: that patch's Cadence QSPI probe guard and ft_board_setup(); this
+board builds without the QSPI driver.
+
+The original is under the MIT License:
+
+  Copyright (c) 2026 James Clark
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to
+  the following conditions:
+
+  The above copyright notice and this permission notice shall be included
+  in all copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+  CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+  SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Upstream status: not submitted. Local carry for board/mister/de25nano
+(ADR 0035); see docs/de25-uboot.md section 8.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+diff --git a/arch/arm/mach-socfpga/Kconfig b/arch/arm/mach-socfpga/Kconfig
+--- a/arch/arm/mach-socfpga/Kconfig
++++ b/arch/arm/mach-socfpga/Kconfig
+@@ -22,6 +22,14 @@
+ 	bool "Allow non-FIT VAB signed images"
+ 	depends on SOCFPGA_SECURE_VAB_AUTH
+ 
++config CMD_SOCFPGA_SDMFLASH
++	bool "sdmflash: the QSPI flash through the Secure Device Manager"
++	depends on ARCH_SOCFPGA_SOC64 && SPL_ATF
++	help
++	  Read, erase and write the configuration flash with the SDM's own
++	  QSPI mailbox commands, which work while the SDM keeps the flash
++	  from the HPS. No SPI flash driver is involved.
++
+ config SPL_SIZE_LIMIT
+ 	default 0x10000 if ARCH_SOCFPGA_GEN5
+ 
+diff --git a/arch/arm/mach-socfpga/Makefile b/arch/arm/mach-socfpga/Makefile
+--- a/arch/arm/mach-socfpga/Makefile
++++ b/arch/arm/mach-socfpga/Makefile
+@@ -138,6 +138,7 @@
+ else
+ obj-$(CONFIG_SPL_ATF) += secure_reg_helper.o
+ obj-$(CONFIG_SPL_ATF) += smc_api.o
++obj-$(CONFIG_CMD_SOCFPGA_SDMFLASH) += sdmflash.o
+ endif
+ 
+ ifdef CONFIG_ARCH_SOCFPGA_GEN5
+diff --git a/arch/arm/mach-socfpga/sdmflash.c b/arch/arm/mach-socfpga/sdmflash.c
+new file mode 100644
+--- /dev/null
++++ b/arch/arm/mach-socfpga/sdmflash.c
+@@ -0,0 +1,179 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * The QSPI flash through the SDM's mailbox: works while the SDM keeps the flash.
++ * From sdmflash in jclark/de25-nano-debian u-boot/qspi-flash.patch (MIT, (c) 2026 James Clark).
++ */
++
++#include <command.h>
++#include <cyclic.h>
++#include <vsprintf.h>
++#include <asm/arch/mailbox_s10.h>
++#include <asm/arch/smc_api.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++
++#define SDM_QSPI_SET_CS		0x34
++#define SDM_QSPI_ERASE		0x38
++#define SDM_QSPI_WRITE		0x39
++#define SDM_QSPI_READ		0x3A
++#define SDM_QSPI_DEV_INFO	0x74
++#define SDM_QSPI_CHUNK_WORDS	1024
++#define SDM_QSPI_ERASE_BYTES	0x10000
++#define SDM_QSPI_FLASH_BYTES	0x1000000
++
++static u32 sdm_args[2 + SDM_QSPI_CHUNK_WORDS] __aligned(64);
++
++static void sdm_qspi_close(void)
++{
++	smc_send_mailbox(MBOX_QSPI_CLOSE, 0, NULL, 0, NULL, NULL);
++}
++
++static int sdm_qspi_open(void)
++{
++	int ret;
++
++	ret = smc_send_mailbox(MBOX_QSPI_OPEN, 0, NULL, 0, NULL, NULL);
++	if (ret) {
++		/* A session left open by an earlier failure: close it and try once more. */
++		sdm_qspi_close();
++		ret = smc_send_mailbox(MBOX_QSPI_OPEN, 0, NULL, 0, NULL, NULL);
++	}
++	if (ret) {
++		printf("sdmflash: open: %d\n", ret);
++		return ret;
++	}
++	sdm_args[0] = 0;
++	ret = smc_send_mailbox(SDM_QSPI_SET_CS, 1, sdm_args, 0, NULL, NULL);
++	if (ret) {
++		printf("sdmflash: select: %d\n", ret);
++		sdm_qspi_close();
++	}
++	return ret;
++}
++
++static bool sdm_range_ok(u32 addr, u32 len, u32 align)
++{
++	return len && !(addr % align) && !(len % align) &&
++	       addr < SDM_QSPI_FLASH_BYTES && len <= SDM_QSPI_FLASH_BYTES - addr;
++}
++
++static int sdm_info(void)
++{
++	static u32 info[16] __aligned(64);
++	u32 n, rlen = ARRAY_SIZE(info);
++	int ret;
++
++	ret = sdm_qspi_open();
++	if (ret)
++		return ret;
++	ret = smc_send_mailbox(SDM_QSPI_DEV_INFO, 0, NULL, 0, &rlen, info);
++	printf("sdmflash: info: %d, %u words:", ret, rlen);
++	for (n = 0; !ret && n < rlen && n < ARRAY_SIZE(info); n++)
++		printf(" %08x", info[n]);
++	printf("\n");
++	sdm_qspi_close();
++	return ret;
++}
++
++static int sdm_erase(u32 addr, u32 len)
++{
++	u32 done = 0;
++	int ret;
++
++	ret = sdm_qspi_open();
++	if (ret)
++		return ret;
++	while (!ret && done < len) {
++		sdm_args[0] = addr + done;
++		sdm_args[1] = SDM_QSPI_ERASE_BYTES / 4;
++		ret = smc_send_mailbox(SDM_QSPI_ERASE, 2, sdm_args, 0, NULL, NULL);
++		if (ret)
++			printf("sdmflash: erase at 0x%x: %d\n", addr + done, ret);
++		else
++			done += SDM_QSPI_ERASE_BYTES;
++		schedule();
++	}
++	sdm_qspi_close();
++	printf("sdmflash: erased 0x%x bytes at 0x%x: %s\n", done, addr, ret ? "FAILED" : "OK");
++	return ret;
++}
++
++static int sdm_rw(bool wr, u32 addr, u8 *mem, u32 len)
++{
++	u32 n, rlen, done = 0;
++	int ret;
++
++	ret = sdm_qspi_open();
++	if (ret)
++		return ret;
++	while (!ret && done < len) {
++		n = min_t(u32, (len - done) / 4, SDM_QSPI_CHUNK_WORDS);
++		sdm_args[0] = addr + done;
++		sdm_args[1] = n;
++		if (wr) {
++			memcpy(&sdm_args[2], mem + done, n * 4);
++			ret = smc_send_mailbox(SDM_QSPI_WRITE, 2 + n, sdm_args, 0, NULL, NULL);
++		} else {
++			rlen = n;
++			ret = smc_send_mailbox(SDM_QSPI_READ, 2, sdm_args, 0, &rlen,
++					       (u32 *)(mem + done));
++			if (!ret && rlen != n) {
++				printf("sdmflash: read at 0x%x: %u words of %u\n",
++				       addr + done, rlen, n);
++				ret = -EIO;
++			}
++		}
++		if (ret)
++			printf("sdmflash: %s at 0x%x: %d\n", wr ? "write" : "read",
++			       addr + done, ret);
++		else
++			done += n * 4;
++		schedule();
++	}
++	sdm_qspi_close();
++	printf("sdmflash: %s 0x%x bytes at 0x%x: %s\n", wr ? "wrote" : "read", done, addr,
++	       ret ? "FAILED" : "OK");
++	return ret;
++}
++
++static int do_sdmflash(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
++{
++	u32 addr, len;
++	int ret;
++
++	if (argc == 2 && !strcmp(argv[1], "info"))
++		return sdm_info() ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
++
++	if (argc == 2 && !strcmp(argv[1], "close")) {
++		sdm_qspi_close();
++		return CMD_RET_SUCCESS;
++	}
++
++	if (argc == 4 && !strcmp(argv[1], "erase")) {
++		addr = hextoul(argv[2], NULL);
++		len = hextoul(argv[3], NULL);
++		if (!sdm_range_ok(addr, len, SDM_QSPI_ERASE_BYTES))
++			return CMD_RET_USAGE;
++		return sdm_erase(addr, len) ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
++	}
++
++	if (argc == 5 && (!strcmp(argv[1], "read") || !strcmp(argv[1], "write"))) {
++		addr = hextoul(argv[2], NULL);
++		len = hextoul(argv[4], NULL);
++		if (!sdm_range_ok(addr, len, 4))
++			return CMD_RET_USAGE;
++		ret = sdm_rw(argv[1][0] == 'w', addr, (u8 *)hextoul(argv[3], NULL), len);
++		return ret ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
++	}
++
++	return CMD_RET_USAGE;
++}
++
++U_BOOT_CMD(sdmflash, 5, 0, do_sdmflash,
++	   "the QSPI flash through the Secure Device Manager",
++	   "info\n"
++	   "sdmflash read <flash offset> <address> <bytes>\n"
++	   "sdmflash erase <flash offset> <bytes>   (multiples of 0x10000)\n"
++	   "sdmflash write <flash offset> <address> <bytes>\n"
++	   "sdmflash close");

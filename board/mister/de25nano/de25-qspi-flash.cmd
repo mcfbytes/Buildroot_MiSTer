@@ -1,0 +1,120 @@
+# The one-time QSPI update, run by preboot as de25-qspi/flash.scr (docs/de25-uboot.md §14).
+# No apostrophes anywhere: this U-Boot's shell rejects the whole script on one.
+
+if test -e mmc 0:1 de25-qspi/write-on-boot.rpd; then
+    echo "*** DE25 QSPI update: checking the request ***"
+    setenv qf_ok yes
+    setenv qf_erased no
+    setenv qf_step "loading the request"
+    setenv qf_new_crc
+    load mmc 0:1 0x98000000 de25-qspi/write-on-boot.txt || setenv qf_ok no
+    if test "${qf_ok}" = yes; then
+        env import -t 0x98000000 ${filesize} qf_new_crc || setenv qf_ok no
+    fi
+    if test "${qf_ok}" = yes; then
+        load mmc 0:1 0x92000000 de25-qspi/write-on-boot.rpd || setenv qf_ok no
+        setenv qf_size ${filesize}
+    fi
+    if test "${qf_ok}" = yes; then
+        setenv qf_step "checking the request"
+        setexpr qf_chk ${qf_size} % 4
+        test "${qf_chk}" = 0 || setenv qf_ok no
+        setexpr qf_chk ${qf_size} - 1
+        setexpr qf_chk ${qf_chk} / 1000000
+        test "${qf_chk}" = 0 || setenv qf_ok no
+    fi
+    if test "${qf_ok}" = yes; then
+        hash crc32 0x92000000 ${qf_size} qf_chk || setenv qf_ok no
+        test "${qf_chk}" = "${qf_new_crc}" || setenv qf_ok no
+    fi
+
+    # Used up before the flash is touched, so nothing here ever runs twice by itself.
+    if fatrm mmc 0:1 de25-qspi/write-on-boot.rpd; then
+        fatrm mmc 0:1 de25-qspi/write-on-boot.txt
+    else
+        test "${qf_ok}" = yes && setenv qf_step "removing the request"
+        setenv qf_ok no
+    fi
+
+    if test "${qf_ok}" = yes; then
+        setenv qf_step "reading the flash"
+        echo "${qf_step} (about 75 s)"
+        sdmflash read 0 0x90000000 0x1000000 || setenv qf_ok no
+    fi
+    setenv qf_same no
+    if test "${qf_ok}" = yes; then
+        cmp.b 0x90000000 0x92000000 ${qf_size} && setenv qf_same yes
+    fi
+    if test "${qf_ok}" = yes && test "${qf_same}" = yes; then
+        echo "*** DE25 QSPI update: the flash already holds this image; nothing written ***"
+    fi
+
+    if test "${qf_ok}" = yes && test "${qf_same}" = no; then
+        hash crc32 0x90000000 0x1000000 qf_crc || setenv qf_ok no
+    fi
+    if test "${qf_ok}" = yes && test "${qf_same}" = no; then
+        setenv qf_step "saving the old flash as de25-qspi/saved-${qf_crc}.rpd"
+        echo "${qf_step}"
+        setenv filesize
+        size mmc 0:1 de25-qspi/saved-${qf_crc}.rpd
+        if test "${filesize}" != 1000000; then
+            fatwrite mmc 0:1 0x90000000 de25-qspi/saved-${qf_crc}.rpd 0x1000000 || setenv qf_ok no
+        fi
+    fi
+    if test "${qf_ok}" = yes && test "${qf_same}" = no; then
+        setenv qf_step "checking the saved copy"
+        setenv filesize
+        load mmc 0:1 0x94000000 de25-qspi/saved-${qf_crc}.rpd || setenv qf_ok no
+        test "${filesize}" = 1000000 || setenv qf_ok no
+        hash crc32 0x94000000 0x1000000 qf_chk || setenv qf_ok no
+        test "${qf_chk}" = "${qf_crc}" || setenv qf_ok no
+    fi
+
+    # Erase, write, compare; once more on a failure, since the old contents are gone by then.
+    for qf_try in 1 2; do
+        if test "${qf_ok}" = yes && test "${qf_same}" = no; then
+            echo "*** DE25 QSPI update: writing (attempt ${qf_try}). Do not unplug the power. ***"
+            setenv qf_done yes
+            setenv qf_step "erasing the flash"
+            setenv qf_erased yes
+            sdmflash erase 0 0x1000000 || setenv qf_done no
+            if test "${qf_done}" = yes; then
+                setenv qf_step "writing the flash"
+                sdmflash write 0 0x92000000 ${qf_size} || setenv qf_done no
+            fi
+            if test "${qf_done}" = yes; then
+                setenv qf_step "comparing the flash"
+                sdmflash read 0 0x94000000 ${qf_size} || setenv qf_done no
+            fi
+            if test "${qf_done}" = yes; then
+                cmp.b 0x92000000 0x94000000 ${qf_size} || setenv qf_done no
+            fi
+            if test "${qf_done}" = yes; then
+                setenv qf_same written
+            fi
+        fi
+    done
+    if test "${qf_same}" = no && test "${qf_erased}" = yes; then
+        setenv qf_ok no
+    fi
+
+    if test "${qf_same}" = written; then
+        echo "*** DE25 QSPI update: written and verified. ***"
+        echo "*** Unplug the power, wait five seconds, and plug it in again. ***"
+        while itest 1 == 1; do sleep 1; done
+    fi
+    if test "${qf_ok}" = no; then
+        setenv qf_failed_while "${qf_step}"
+        env export -t 0x98000000 qf_failed_while
+        setexpr qf_chk ${filesize} - 1
+        fatwrite mmc 0:1 0x98000000 de25-qspi/write-on-boot-failed.txt ${qf_chk}
+        echo "*** DE25 QSPI update FAILED while ${qf_step}. ***"
+        if test "${qf_erased}" = yes; then
+            echo "*** The flash is incomplete: the board will not start from it again. ***"
+            echo "*** Restore it over JTAG: docs/user/de25-recovery.md. The old contents are ***"
+            echo "*** on this card as de25-qspi/saved-${qf_crc}.rpd. ***"
+            while itest 1 == 1; do sleep 1; done
+        fi
+        echo "*** Nothing was erased; booting on. ***"
+    fi
+fi

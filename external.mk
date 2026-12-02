@@ -177,6 +177,8 @@ MISTER_DE25_QSPI_STRS = sf probe|sf erase|sf write|sf update|ubi part|ubi create
 # carried section-8 U-Boot patch -- upstreamable, out of DU2's scope, noted
 # for DU5-prep.
 MISTER_DE25_QSPI_ENV_EXEMPT = linux_qspi_enable=if sf probe; then echo Enabling QSPI at Linux DTB
+# The one sanctioned writer: sdmflash, run only by this preboot line (de25-uboot.md §14).
+MISTER_DE25_QSPI_PREBOOT = if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 $${scriptaddr} de25-qspi/flash.scr && source $${scriptaddr}; fi
 
 define MISTER_UBOOT_DE25_QSPI_AUDIT
 	@set -eu; \
@@ -229,6 +231,13 @@ define MISTER_UBOOT_DE25_QSPI_AUDIT
 		echo "    $$exempt" >&2; \
 		echo "  ($$doc1's linux_qspi_enable row: inert only because CADENCE_QSPI is compiled out," >&2; \
 		echo "  which this hook has just re-proved against the resolved .config.)" >&2; \
+		exit 1; \
+	fi; \
+	pre='$(MISTER_DE25_QSPI_PREBOOT)'; \
+	if grep -q '^CONFIG_CMD_SOCFPGA_SDMFLASH=y$$' "$$cfg" && \
+		! grep -qxF "CONFIG_PREBOOT=\"$$pre\"" "$$cfg"; then \
+		echo "MiSTer QSPI-write audit FAILED (docs/de25-uboot.md section 14): sdmflash is compiled in but CONFIG_PREBOOT is not the one pinned line --" >&2; \
+		grep '^CONFIG_PREBOOT=' "$$cfg" | sed 's/^/  /' >&2 || echo "  (no CONFIG_PREBOOT)" >&2; \
 		exit 1; \
 	fi; \
 	echo "MiSTer QSPI-write audit ($$doc1, $$doc2): PASS -- fragment, resolved .config and u-boot.itb all clean"

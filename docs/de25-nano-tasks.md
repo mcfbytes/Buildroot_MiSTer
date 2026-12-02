@@ -102,7 +102,15 @@ board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **
     The running version is readable through BL31's `INTEL_SIP_SMC_FIRMWARE_VERSION`, exposed by
     the service layer as `COMMAND_FIRMWARE_VERSION`, so the loader can publish it. Its encoding
     needs one readout per version (same §12).
-  - First board: record the address in U-Boot's `Loading Device Tree to` line. It must be below
+  - First board: record the address in U-Boot's `Loading Device Tree to` line.
+  - *2026-12-01, the QSPI update:* the mechanism is in the tree. U-Boot's `sdmflash` (patch
+    `0003`, ported from jclark/de25-nano-debian, MIT) and the preboot script `de25-qspi/flash.scr`
+    write the generation's image on first boot ([`de25-uboot.md`](de25-uboot.md) §14, ADR 0035 D4
+    amendment). Owed:
+    - the image `board/mister/de25nano/qspi/hps.rpd`, with our SPL merged in (B6);
+    - the first run on the owner's board, with JTAG at hand (B4, B8);
+    - the HPS LED progress signal;
+    - the #318 notice, before the tester's card ships. It must be below
     `0x9DF0_0000` (§11 there).
 - **D2.10.** Gates added or changed: **B2b** (hash across compiles; test 1 passed 2026-11-28,
   test 2 owed), **B3** (three accounts of the handover to reconcile), **B4** (write order and the

@@ -282,6 +282,33 @@ Everything else on this partition is erased by the install.
 EOF
 
 # =============================================================================
+# 2c. Stage the one-time QSPI update (de25-qspi/ on p1; docs/de25-uboot.md §14)
+# =============================================================================
+# flash.scr always ships; the request (write-on-boot.rpd + its crc32) only when a
+# generation image and its pinned SHA-256 are in board/mister/de25nano/qspi/.
+qspi="$binaries_dir/de25-qspi"
+rm -rf "${qspi:?}"
+mkdir -p "$qspi"
+mkimage_bin="${HOST_DIR:-$binaries_dir/../host}/bin/mkimage"
+[ -x "$mkimage_bin" ] || die "no mkimage at $mkimage_bin (BR2_PACKAGE_HOST_UBOOT_TOOLS)"
+"$mkimage_bin" -A arm64 -T script -C none -n "DE25 QSPI update" \
+	-d "$board_dir/de25-qspi-flash.cmd" "$qspi/flash.scr" >/dev/null ||
+	die "mkimage failed on de25-qspi-flash.cmd"
+qspi_rpd="$board_dir/qspi/hps.rpd"
+if [ -f "$qspi_rpd" ]; then
+	[ -f "$qspi_rpd.sha256" ] || die "$qspi_rpd has no pinned $qspi_rpd.sha256"
+	( cd "$board_dir/qspi" && sha256sum -c --status hps.rpd.sha256 ) ||
+		die "$qspi_rpd does not match its pinned SHA-256"
+	cp "$qspi_rpd" "$qspi/write-on-boot.rpd"
+	# U-Boot imports this line as qf_new_crc; "hash crc32" prints 8 lower-case hex digits.
+	printf 'qf_new_crc=%s\n' "$(gzip -c "$qspi_rpd" | tail -c8 | od -An -tx4 -N4 | tr -d ' \n')" \
+		> "$qspi/write-on-boot.txt"
+	note "staged the QSPI update request ($(wc -c <"$qspi_rpd" | tr -d ' ') bytes, $(cat "$qspi/write-on-boot.txt"))"
+else
+	note "no $qspi_rpd: the card carries flash.scr but no QSPI update request"
+fi
+
+# =============================================================================
 # 3. Assemble
 # =============================================================================
 note "running $genimage_sh -c $genimage_cfg"

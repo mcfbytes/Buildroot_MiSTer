@@ -31,7 +31,14 @@ boot from the microSD at all, so that flash is the only thing standing between t
 JTAG-and-a-PC recovery, and no power-loss-safe update path for it is demonstrated at this flash size
 **[V `de25-boot-chain.md` §8.1, §8.4, §7 rows 1/7/8]**.
 
-> **Nothing this build produces may write the QSPI, by any mechanism.**
+> **Nothing this build produces may write the QSPI, by any mechanism, except the one-time update
+> of §14.**
+
+*2026-12-01:* ADR 0035 D4 made one write part of the plan: the update that puts our generation's
+flash image on the board. §14 is that write: U-Boot's `sdmflash` command (patch `0003`) sends the
+SDM's own QSPI mailbox commands, and a preboot script runs it only for a crc-checked request on
+p1. Every lock below still holds. The QSPI driver, the SPI-NOR stack and `sf`/`mtd`/`ubi` stay out,
+and the build audit pins the preboot line as the only caller.
 
 §7 of this document is the audit that says whether that holds, symbol by symbol. §6.2 of
 `de25-implementation-path.md` is why the guard has to be structural rather than procedural: the
@@ -694,7 +701,15 @@ assert.
 
 ---
 
-## 8. The carried patches — two U-Boot, two TF-A
+## 8. The carried patches — three U-Boot, two TF-A
+
+**The third U-Boot patch (2026-12-01):** `0003-arm-socfpga-sdmflash-command.patch` adds `sdmflash`
+(`CONFIG_CMD_SOCFPGA_SDMFLASH`): info, read, erase in 64 KiB units, write in 4 KiB chunks, close,
+range-checked against the 16 MiB flash. It is a port of jclark/de25-nano-debian's command (MIT;
+the licence is in the patch header) onto mainline v2026.07. Neither mainline U-Boot nor Altera's
+fork has an equivalent: the fork's RSU code writes through `spi_flash_*`, which needs the flash
+handed to the HPS, and the factory image keeps it with the SDM. §14 has the rest.
+
 
 *(Heading said "one TF-A" until 2026-11-17 and "one U-Boot" until 2026-11-23.)*
 
@@ -986,3 +1001,50 @@ in the same commit.
 7. **The §5 CI check** ("`ENV_IS_IN_UBI` unset and no QSPI-write command set") is still
    unimplemented. §7 is the assertion list it should encode.
    Disposition (2026-09-14): done — external.mk MISTER_UBOOT_DE25_QSPI_AUDIT (DU2, 2026-09-14).
+
+---
+
+## 14. The one-time QSPI update (2026-12-01)
+
+What it does: on a board whose flash does not yet hold this generation's image, the first boot
+of a card that carries the image writes it, then asks for a power cycle. The image is the whole
+flash from offset 0, SDM firmware included, so a factory board (25.1.1 firmware, FPGA-first
+design) ends up on the generation's firmware and HPS-first phase-1 (ADR 0035, "SDM firmware").
+
+| Part | Where | Role |
+|---|---|---|
+| `sdmflash` | patch `0003`, `CONFIG_CMD_SOCFPGA_SDMFLASH=y` in `uboot.fragment` | the SDM's QSPI mailbox commands through BL31's `INTEL_SIP_SMC_MBOX_SEND_CMD` |
+| preboot | `CONFIG_PREBOOT` in `uboot.fragment` | sources `de25-qspi/flash.scr` from p1 if it is there, on every boot |
+| `flash.scr` | `board/mister/de25nano/de25-qspi-flash.cmd`, wrapped by `post-image.sh` | acts only when `de25-qspi/write-on-boot.rpd` is on p1 |
+| the request | `de25-qspi/write-on-boot.rpd` + `write-on-boot.txt` (its crc32), staged by `post-image.sh` from `board/mister/de25nano/qspi/hps.rpd` and its pinned `hps.rpd.sha256` | absent until a generation image is committed there; until then the card carries the script and no request |
+| the audit | `MISTER_DE25_QSPI_PREBOOT` in `external.mk` | the build fails if `sdmflash` is compiled in and `CONFIG_PREBOOT` is not that exact line |
+
+**The script, in order.** Each step runs only if all before it passed.
+1. Load the request and its crc32. The size must be a multiple of 4 and at most 16 MiB, and the
+   crc32 must match.
+2. **Delete the request** before the flash is touched. Whatever happens next, nothing reruns by
+   itself.
+3. Read the whole flash (about 75 s at jclark's measurement). If its start already equals the
+   image, say so and boot on: nothing is written.
+4. Save the whole old flash to p1 as `de25-qspi/saved-<crc32>.rpd`, unless that file is already
+   there, then read it back and check its crc32.
+5. Erase all 16 MiB, write the image, read it back and compare. On a failure here, erase and
+   write once more.
+6. Success: print the power-cycle instruction and stop. The SDM reads the flash only at power-on.
+7. Failure: record the step in `de25-qspi/write-on-boot-failed.txt`. Before the erase, boot on:
+   nothing changed. After it, stop with the JTAG instructions and the saved file's name.
+
+**What it does not guarantee.** Steps 5–6 are the exposed window (gate B4). A power cut there
+leaves a flash the SDM cannot start from, and the board needs a JTAG reflash: the saved file or
+the factory image (`docs/user/de25-recovery.md`). The output is serial-only. The HPS LED pattern
+jclark uses needs `CONFIG_LED` and a `hps_led0` node in our U-Boot device tree, which it does not
+have yet.
+
+**Owed before the request ships on a card:**
+- the generation image itself, with our own SPL merged in (`sof_with_hps`), so the SPL it carries
+  is one we build (gate B6);
+- one run on the owner's board with JTAG at hand. That run also measures the window;
+- the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
+  flash, step 3 fails before any erase and the board boots on, which is safe. But a later
+  generation would then need another route (D2.16).
+

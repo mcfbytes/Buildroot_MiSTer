@@ -11,7 +11,8 @@
 #         docs/de25-boot-chain.md sections 2, 3, 5 and the section 7 brick-risk
 #         register.
 #
-# THE ONE RULE THIS FILE ENFORCES: nothing we ship may write the QSPI. The QSPI
+# THE ONE RULE THIS FILE ENFORCES: nothing we ship may write the QSPI, except the
+# one-time update at the end of this file (docs/de25-uboot.md sections 1, 14). The QSPI
 # holds the SDM firmware, the phase-1 HPS bitstream (with ALL the DDR and
 # pinmux handoff data) and the factory SPL. It has no power-loss-safe update
 # path on this board, and a corrupted one is a JTAG-and-a-PC recovery. That is
@@ -297,3 +298,16 @@ CONFIG_DISTRO_DEFAULTS=y
 # manual `booti` do something surprising on real hardware.
 CONFIG_USE_BOOTARGS=y
 CONFIG_BOOTARGS="console=ttyS0,115200 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait mem=479M"
+
+################################################################################
+# The one-time QSPI update: sdmflash, through the SDM (ADR 0035, de25-uboot.md §14)
+################################################################################
+#
+# The three locks above stay: no QSPI driver, no SPI-NOR stack, no sf/mtd/ubi.
+# sdmflash sends the SDM's own QSPI mailbox commands through BL31 (patch 0003),
+# and only the preboot script de25-qspi/flash.scr calls it, only when a
+# crc-checked request is on p1, which it removes before touching the flash.
+CONFIG_CMD_SOCFPGA_SDMFLASH=y
+CONFIG_CMD_HASH=y
+CONFIG_USE_PREBOOT=y
+CONFIG_PREBOOT="if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi"

@@ -482,13 +482,17 @@ else
 		if [ "$layout" = exfat ]; then
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
-				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' "$actual" || true)
+				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' \
+				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
+				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 		else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
-				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' "$actual" || true)
+				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
+				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
+				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 		fi
 		if [ -z "$extras" ]; then
-			ok "p1 holds nothing beyond the expected files (no boot.scr, no *.scr, no uboot.env)"
+			ok "p1 holds nothing beyond the expected files (no boot.scr, no uboot.env; de25-qspi/flash.scr runs only from preboot)"
 		else
 			bad "p1 holds entries outside the allow-list -- p1 is an allow-list, not a required-set:"
 			printf '%s\n' "$extras" | sed 's/^/    + /' >&2

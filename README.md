@@ -530,7 +530,8 @@ same tree and shares the userspace profiles and most kernel patches, with its ow
 lane. The goal is a card that boots MiSTer as on the DE10-Nano. The current card rewrites the
 board's flash once on its first boot, then has U-Boot load the Menu core and show a picture,
 and a prebuilt Main takes over. **None of that has run on a board yet; test cards only.** Start at
-[`docs/de25-nano-overview.md`](docs/de25-nano-overview.md). For users, in draft:
+[`docs/de25-nano-overview.md`](docs/de25-nano-overview.md); how the board boots, step by step, is
+[`docs/de25-boot-guide.md`](docs/de25-boot-guide.md). For users, in draft:
 [the first boot](docs/user/de25-first-boot.md) and
 [recovery from a PC](docs/user/de25-recovery.md).
 
@@ -600,6 +601,7 @@ Rationale and incident history: [`docs/ci.md`](docs/ci.md). Reproducibility:
 | [`docs/stock-inventory/`](docs/stock-inventory/) | The audited stock inventory |
 | [`docs/uboot-mainline-port.md`](docs/uboot-mainline-port.md) | Mainline U-Boot (in progress, ships nowhere) |
 | [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) | DE25-Nano entry point |
+| [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) | How the DE25-Nano boots, step by step |
 
 **Parity audits:** [stock reconciliation](docs/stock-reconciliation.md) ·
 [stock binary reconciliation](docs/stock-binary-reconciliation.md) ·

@@ -77,7 +77,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 7. **When the LED stays steadily on, unplug the board, wait five seconds and plug it back in.**
    The board reads its new start-up image only at power-on. A reset button is not enough.
-   Gate B8 (whether a power cycle is really required) is not yet measured.
+   Gate B8 (whether a power cycle is really required) is not yet measured. The same gate tests a
+   way for the board to do this restart by itself; if it works, this step goes away.
 8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
    after that, not before.
 
@@ -102,6 +103,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
   follow the same rules as this page.
 - To return the board to factory state, for resale or for Terasic's demos:
   [`de25-recovery.md`](de25-recovery.md).
+- To understand what the board does at each step of a start, and what can be changed:
+  [`../de25-boot-guide.md`](../de25-boot-guide.md).
 
 ## The text on the card (`MISTERSETUP/README.txt`)
 

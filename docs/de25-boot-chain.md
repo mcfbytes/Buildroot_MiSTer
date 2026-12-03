@@ -14,6 +14,10 @@ missing is named), **[P]** plan, **[S]** a source says so, **[I]** inference. De
 contrasted against: [`boot-chain.md`](boot-chain.md). The chain as a table:
 [`de25-nano-overview.md`](de25-nano-overview.md) §3.
 
+**New to this board?** Read [`de25-boot-guide.md`](de25-boot-guide.md) first. It explains the same
+chain in plain language, step by step, with the options at each step. This page is the evidence
+ledger and the risk register behind it.
+
 The goal (ADR 0036): a user writes an SD card, powers on and reaches the MiSTer menu, with no PC
 step. JTAG is the recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 
@@ -49,7 +53,7 @@ partly (a framework core keeps the hash, 2026-11-30). A load over one phase-1 on
 | Device name | `A5EB013BB23BE4SCS`, JTAG ID `0x4362C0DD` (one board) |
 | Does a load work through Linux when the SDM refuses it? | No error comes back: the stratix10 service layer hangs permanently. Check the pairing before loading |
 | Bridge enable | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset |
-| Reboots after a flash | Whether they start the new image is **[U]** (ADR 0035 gate B8; the user is asked to power-cycle) |
+| Reboots after a flash | Whether they start the new image is **[U]** (ADR 0035 gate B8; the user is asked to power-cycle). B8 also tests a reload requested through the SDM (`sdmflash reconfig`), which would remove that step |
 
 Test pre-releases (not user releases): `de25-test-20261128` and `de25-test-20261202`. The DE25
 release workflow (`de25-build.yml`) had its first, unpublished run on 2026-12-02.
@@ -343,6 +347,9 @@ whether the `HPS_SD_*` pins can mux to SDM_IO.
   `e3d20c2d066761fd02897422ba361aa19faafcd0240dd2782965754cc61b38a4`, in
   `RP-A` `Demonstration/SoC_FPGA/GHRD/output_files/`, with `golden_top_hps.sof` (1,474,367 B) and
   `program_qspi_flash/{flash_program,flash_erase}.bat`.
+- The revB v1.0.0 package's `golden_top_hps.jic` is a different file of the same size: sha256
+  `f0326cb10f2b1c6109dff2b124f7875e3dc719a6682201dc9753a54422c7c9b9`, made with Programmer
+  25.1.1 Build 125 **[V, read 2026-12-03]**. Its GHRD project names device `A5EB013BB23BE4SCS`.
 - The "System CD" is now the Resource Package (*GSG* restore paths still say `System CD\`).
   Downloads: User Manual and Resource Packages revA and revB v1.0.0, and a Linux Console microSD
   BSP v1.1 (`dl2.terasic.com/resources/de25-nano/`).
@@ -403,7 +410,7 @@ the recovery kit (§7 row 14).
 | Item | Needed to close | Owner |
 |---|---|---|
 | Whole new path on a board: flash write, Menu load, picture, Main, TF-A v2.16 | The owner's first board run, planned 2026-12-04 | owner |
-| Reboot after the flash starts the new image | ADR 0035 gate B8 | first board run |
+| Reboot after the flash starts the new image; the SDM reloads the chip on request (`sdmflash reconfig 0`) | ADR 0035 gate B8, steps B8.1 to B8.6 | first board run |
 | Altera's 26.3 SPL loads our `u-boot.itb` from the hidden `0x1c` p1 | JTAG-load `ghrd.hps.jic`, boot our card, no flash write ([`de25-uboot.md`](de25-uboot.md) §14) | first board run |
 | `reset` in U-Boot and `reboot` in Linux under TF-A v2.16.0 (may hang; a power cycle recovers) | Run both on a board before a tester gets the image ([`de25-uboot.md`](de25-uboot.md) §14) | first board run |
 | U-Boot `fpga load` of the Menu core on our image (F1), shell reads, picture | The owner's board run ([`de25-uboot.md`](de25-uboot.md) §15) | first board run |

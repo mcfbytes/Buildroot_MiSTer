@@ -19,7 +19,8 @@ Files this document describes:
 | `board/mister/de25nano/initramfs-overlay/usr/libexec/mister-installer/install` | the DE25 first-boot installer (§3) |
 | `scripts/check-sdcard-de25.sh` | fail-closed static verification of the produced image |
 
-Cross-refs: [`de25-boot-chain.md`](de25-boot-chain.md) §2/§3/§7/§8.3,
+Cross-refs: [`de25-boot-guide.md`](de25-boot-guide.md) (the whole boot, step by step),
+[`de25-boot-chain.md`](de25-boot-chain.md) §2/§3/§7/§8.3,
 [`de25-uboot.md`](de25-uboot.md) §14 (QSPI update) and §15 (boot core),
 [`de25-implementation-path.md`](de25-implementation-path.md) §8 (Q2, Q5),
 [ADR 0029](decisions/0029-de25-implementation-path.md) D3/D4/D11,
@@ -167,7 +168,8 @@ label de25
 ```
 
 `${de25_boot}` is expanded by U-Boot. `de25-boot/core.scr` sets it to `de25.boot_core=loaded`
-when it loaded the Menu core (§2); otherwise it is empty. The ext4 card's line is the same
+when it loaded the Menu core (§2) and to `de25.boot_core=skipped` when it did not; it is empty
+only if the script is missing. The ext4 card's line is the same
 without `${de25_boot}`, with `rw` in place of `loop=… ro`.
 
 `root=`, `loop=` and `ro` are the DE10's own (`board/mister/de10nano/uboot.env` `mmcboot`), with

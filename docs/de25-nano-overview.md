@@ -65,8 +65,9 @@ What a host program needs to load and talk to a core is one page:
 | 5 | Linux | card | `Image` + DTB on p1; the root is `linux/linux.img` on the exFAT p2, as on the DE10 | **[V, #318]** |
 | 6 | Main and cores at runtime | card, exFAT | a prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded; `de25-fpga-load` loads other cores | the loader **[V, #318 2026-12-01]**; Main not yet |
 
-Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0, [`de25-uboot.md`](de25-uboot.md) §14–§15,
-[`de25-sdcard.md`](de25-sdcard.md).
+The chain explained step by step, with what can be changed at each step:
+[`de25-boot-guide.md`](de25-boot-guide.md). Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0,
+[`de25-uboot.md`](de25-uboot.md) §14–§15, [`de25-sdcard.md`](de25-sdcard.md).
 
 ## 4. Where things stand
 
@@ -136,13 +137,14 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | # | Document | Read it for |
 |---|---|---|
 | 1 | this page | the state and the shape |
-| 2 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
-| 3 | [`de25-fabric-interface.md`](de25-fabric-interface.md) | what a host program needs: loading, rules around a load, the address map |
-| 4 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) | the flash image and its gates; the scope and the base generations |
-| 5 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
-| 6 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain link by link, and what would brick or strand a board |
-| 7 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |
-| 8 | [`de25-nano-tasks.md`](de25-nano-tasks.md) | live tasks, the critical path, the bench order |
+| 2 | [`de25-boot-guide.md`](de25-boot-guide.md) | how the board boots, step by step: what runs, where it is stored, what can be changed, what we do |
+| 3 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
+| 4 | [`de25-fabric-interface.md`](de25-fabric-interface.md) | what a host program needs: loading, rules around a load, the address map |
+| 5 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) | the flash image and its gates; the scope and the base generations |
+| 6 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
+| 7 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain as an evidence ledger, and what would brick or strand a board |
+| 8 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |
+| 9 | [`de25-nano-tasks.md`](de25-nano-tasks.md) | live tasks, the critical path, the bench order |
 
 **For users:** [`user/de25-first-boot.md`](user/de25-first-boot.md),
 [`user/de25-recovery.md`](user/de25-recovery.md).

@@ -33,7 +33,7 @@ You do not need a JTAG adapter: one is built into the board.
 
 | Image | Where | Check |
 |---|---|---|
-| **Terasic's factory image**, `golden_top_hps.jic` | inside Terasic's DE25-Nano *Resource Package* (from Terasic's DE25-Nano resources page), under `…/GHRD/output_files/program_qspi_flash/` | for the revA v1.0.0 package: 16,777,447 bytes, SHA-256 `e3d20c2d066761fd02897422ba361aa19faafcd0240dd2782965754cc61b38a4` |
+| **Terasic's factory image**, `golden_top_hps.jic` | inside Terasic's DE25-Nano *Resource Package* (from Terasic's DE25-Nano resources page), under `Demonstration/SoC_FPGA/GHRD/output_files/`. The `flash_program.bat` beside it, in `program_qspi_flash/`, programs that file | 16,777,447 bytes in both packages. revA v1.0.0: SHA-256 `e3d20c2d066761fd02897422ba361aa19faafcd0240dd2782965754cc61b38a4`. revB v1.0.0: SHA-256 `f0326cb10f2b1c6109dff2b124f7875e3dc719a6682201dc9753a54422c7c9b9` |
 | **MiSTer's image**, Altera's DE25-Nano 26.3 image `ghrd.hps.jic` (the same image a MiSTer card writes on its first boot) | Altera's RocketBoards download, `https://releases.rocketboards.org/2026.10/gsrd/agilex5_terasic_de25_nano_gsrd.baseline-a55/ghrd.hps.jic`. No MiSTer user release exists yet, only test pre-releases | SHA-256 `eb1e8ef6a3fc94636bf0dcb1f8f05a125cfc1194a752f328e2609613e884b725` (pinned in `package/de25-qspi-image`). TBD: the card's `README.txt` does not list it yet |
 
 **Use the package for your board revision.** Terasic publishes one per revision (revA, revB);
@@ -93,6 +93,7 @@ image the board is ready for MiSTer cards with no further flash step.
 ## For developers
 
 The same procedure, with its sources and the reasons for each warning, is in
-[`../de25-boot-chain.md`](../de25-boot-chain.md) §6 and §7. Before a first write on a board,
+[`../de25-boot-chain.md`](../de25-boot-chain.md) §6 and §7. How the flash fits into the board's
+start: [`../de25-boot-guide.md`](../de25-boot-guide.md). Before a first write on a board,
 read its flash back and keep the copy ([`../de25-nano-tasks.md`](../de25-nano-tasks.md), bench
 order, step 1).

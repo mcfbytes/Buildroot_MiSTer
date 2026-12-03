@@ -14,7 +14,8 @@ one path, the boot flow, the first-boot QSPI update (§14) and the boot-core loa
 delivers `output-de25/images/u-boot.itb` and `output-de25/images/bl31.bin`. History of how these
 choices were reached is in [`de25-history.md`](de25-history.md).
 
-Cross-refs: [`de25-implementation-path.md`](de25-implementation-path.md) §6.1–§6.3, §8 Q5/Q6/Q7;
+Cross-refs: [`de25-boot-guide.md`](de25-boot-guide.md) (the whole boot, step by step);
+[`de25-implementation-path.md`](de25-implementation-path.md) §6.1–§6.3, §8 Q5/Q6/Q7;
 [`de25-boot-chain.md`](de25-boot-chain.md) §2, §3, §5, §7 (brick-risk register), §8.3, §8.5;
 [`de25-dts-rationale.md`](de25-dts-rationale.md) ("Console UART", "Memory");
 [`de25-fabric-interface.md`](de25-fabric-interface.md);
@@ -593,6 +594,7 @@ longer exist in the config.
 | `CONFIG_SOCFPGA_SECURE_VAB_AUTH` | **off** | no | — |
 | `CONFIG_BLOBLIST` | **off** | not QSPI, but it declared `0x7E000..0x7EFFF`, which covers TF-A's `PLAT_CPUID_RELEASE` and `PLAT_SEC_ENTRY` | closed. §4.4b |
 | **`CONFIG_CMD_SOCFPGA_SDMFLASH`** (`sdmflash`) | **on** | **Yes, by design.** It writes through the SDM's mailbox (BL31 SiP calls), not through a QSPI driver. The only caller is the preboot line | **the one exception.** Pinned by the `MISTER_DE25_QSPI_PREBOOT` audit; §14 |
+| `CONFIG_CMD_SMC` (`smc`) | **on** *(2026-12-03)* | By hand only: a raw SiP call from the prompt can relay any SDM command, the flash commands included. No script calls it | bench tool for ADR 0035 gate B8; `post-image.sh` refuses a shipped script that calls `smc`; §8 |
 
 **Second lock, outside Kconfig:** our board device tree declares no `&qspi` flash node and leaves the
 controller at the SoC dtsi's `status = "disabled"`, so a driver that somehow returned would have
@@ -662,6 +664,16 @@ port of jclark/de25-nano-debian's command (MIT; the licence is in the patch head
 v2026.07. Neither mainline U-Boot nor Altera's fork has an equivalent: the fork's RSU code writes
 through `spi_flash_*`, which needs the flash handed to the HPS, and the factory image keeps it with
 the SDM. The same command reads the flash for the pairing check in §15 (`sdmflash read`, read only).
+
+`sdmflash reconfig <flash offset>` *(2026-12-03)* asks the SDM to load the whole chip again from
+the flash, as at power-on: mailbox command `RSU_IMAGE_UPDATE` (0x5C) through TF-A's synchronous
+`INTEL_SIP_SMC_MBOX_SEND_CMD`. It writes nothing. It returns only if the SDM did not act. No
+script calls it yet; it exists for ADR 0035 gate B8, which decides whether the first boot can end
+without a power cycle. `CONFIG_CMD_SMC` is on for the same bench work: a raw SiP call from the
+prompt, to read the firmware version and the RSU status. With it a person at the prompt can send
+the SDM any command BL31 relays, the flash commands included, so it is a second by-hand route to
+the flash. It adds no exposure, because whoever can type at this prompt, or write the card, already
+controls U-Boot itself. `post-image.sh` refuses a shipped script that calls `smc`.
 
 ### TF-A: v2.16.0 and its two fill-ins
 
@@ -1015,9 +1027,14 @@ GSRD tag.
   which takes a spinlock with exclusive accesses to non-cacheable memory. If the interconnect has no
   global monitor for that, reboots hang (power-cycle recovers; not a brick). The fix would be a small
   patch moving `disable_mmu_icache_el3()` after the send;
+- **the reload through the SDM** (ADR 0035 gate B8, steps B8.1 to B8.6): `sdmflash reconfig 0` on
+  the factory flash, then after a write. If it passes, `flash.scr` ends in it and the user's
+  power-cycle step goes away;
 - the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
-  flash, step 3 fails before any erase and the board boots on, which is safe. But a later generation
-  would then need another route (D2.16).
+  flash, step 3 fails before any erase and the script stops with the slow blink; the request is
+  already gone, so the next power-on boots normally. That is safe, but a later generation would
+  then need another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
+  (§15), and skips the Menu load if it fails.
 
 ---
 

@@ -1,3 +1,6 @@
 # github.com/mcfbytes/NES_MiSTer release de25-nes-20261202 (its SHA256SUMS), fetched 2026-12-02
 sha256  feccd620c3bdac455ee5d17ff2e4c99103fc486904ae8906a884372dc0e23456  NES_DE25.core.rbf
 sha256  768d838c697098d04e05603b12fd9d71e02a8f23d948c5ad33ef4e024b9f80e6  NES_DE25.core.json
+# github.com/mcfbytes/NES_MiSTer release de25-nes-ocram-20261202 (its SHA256SUMS), fetched 2026-12-02
+sha256  97f69d0a6d95a2c6c82ecd2d740127ff619e0ffd2b227a87b5b3e2ab5f18359c  NES_DE25_OCRAM.core.rbf
+sha256  e9d82c562b0f8a0d2744597841de54afde7e26f03a4ce5cec62d20d72ffde878  NES_DE25_OCRAM.core.json

@@ -220,7 +220,9 @@ when `de25-qspi/write-on-boot.rpd` is on p1. Each step runs only if all before i
 6. Erase all 16 MiB, write the image with `sdmflash` (U-Boot patch 0003: the SDM's own flash
    mailbox commands, asynchronous), read it back and compare. On a failure, erase and write once
    more. The write replaces the SDM firmware too.
-7. Halt and ask for a power cycle. Whether a reboot would do is not measured yet (gate B8).
+7. Ask the SDM to reload the chip from the new flash (`sdmflash reconfig 0`), so the board
+   restarts by itself. If the SDM does not act, halt and ask for a power cycle. Not yet run on a
+   board (ADR 0035 gate B8).
 
 The update is on by default (`BR2_PACKAGE_DE25_QSPI_IMAGE=y`). Deleting
 `de25-qspi/write-on-boot.rpd` from p1 before the first boot skips it. Altera's SPL ships; our own
@@ -234,7 +236,7 @@ is the only signal without a serial cable:
 | LED | Meaning |
 |---|---|
 | on, then blinking | working: do not unplug |
-| steady | done: unplug, wait five seconds, plug in again |
+| steady | done, and the board did not restart by itself: unplug, wait five seconds, plug in again |
 | slow blink | stopped before the erase; nothing changed. Power-cycle |
 | fast blink | failed after the erase; the board needs a JTAG restore ([`user/de25-recovery.md`](user/de25-recovery.md)) |
 | off, then Linux boots | nothing written (already up to date, or a FAT/CRC problem) |
@@ -305,7 +307,8 @@ script from the DE10's. It shares the flag
 `mkfs.exfat`, the exFAT AU alignment and the MBR byte encoders. Stage 1's `/init` is the same
 file on both boards: it resolves `root=` (p2), sees an armed flag, and execs the board's
 installer. The QSPI update (§2) runs earlier, in U-Boot, so on a fresh card the user sees two
-boots: the flash update and a power cycle, then the install.
+boots: the flash update, which ends in a restart (or a power cycle if the board cannot restart
+itself), then the install.
 
 **Why a separate installer, and why it is simpler.** The DE10 installer has to rewrite the
 partition its payload lives on, so it stages the payload in RAM and has an unrecoverable state if
@@ -470,7 +473,8 @@ card. balenaEtcher and Raspberry Pi Imager work too: the image is a plain `dd`-a
 The card finishes itself on first power-on, in two steps:
 
 1. The flash update (§2). The screen stays dark; the HPS LED blinks while it works. Do not
-   unplug while it blinks. When the LED is steady, power-cycle.
+   unplug while it blinks. The board then restarts by itself; if the LED goes steady instead,
+   power-cycle.
 2. The install (§3), which shows the "DO NOT POWER OFF" picture, takes a few minutes and ends in
    a reboot.
 

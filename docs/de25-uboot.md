@@ -667,9 +667,8 @@ the SDM. The same command reads the flash for the pairing check in §15 (`sdmfla
 
 `sdmflash reconfig <flash offset>` *(2026-12-03)* asks the SDM to load the whole chip again from
 the flash, as at power-on: mailbox command `RSU_IMAGE_UPDATE` (0x5C) through TF-A's synchronous
-`INTEL_SIP_SMC_MBOX_SEND_CMD`. It writes nothing. It returns only if the SDM did not act. No
-script calls it yet; it exists for ADR 0035 gate B8, which decides whether the first boot can end
-without a power cycle. `CONFIG_CMD_SMC` is on for the same bench work: a raw SiP call from the
+`INTEL_SIP_SMC_MBOX_SEND_CMD`. It writes nothing. It returns only if the SDM did not act. `flash.scr`
+ends in it, after the verify (§14 step 7); ADR 0035 gate B8 is where it gets proven. `CONFIG_CMD_SMC` is on for the same bench work: a raw SiP call from the
 prompt, to read the firmware version and the RSU status. With it a person at the prompt can send
 the SDM any command BL31 relays, the flash commands included, so it is a second by-hand route to
 the flash. It adds no exposure, because whoever can type at this prompt, or write the card, already
@@ -943,9 +942,11 @@ Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
    disturb). It sends the same 1,026-word command the real write uses, before anything is erased.
 6. Erase all 16 MiB, write the image, read it back and compare. On a failure here, erase and write
    once more.
-7. Success: `sdmflash halt ok`, which repeats the power-cycle instruction on serial and holds the LED
-   steady. The SDM reads the flash only at power-on. (Whether a warm reset would do instead is gate
-   B8, not yet measured.)
+7. Success: `sdmflash reconfig 0` *(2026-12-03, owner decision)*, which asks the SDM to load the
+   whole chip again from the flash, so the board restarts on the new image by itself (§8; ADR 0035
+   gate B8; not yet run on a board). The command returns only if the SDM did not act. Then
+   `sdmflash halt ok` repeats the power-cycle instruction on serial and holds the LED steady, as
+   before.
 8. Failure: record the step in `de25-qspi/write-on-boot-failed.txt` (if p1 has room for it).
    - After the erase: `sdmflash halt fail`, with the JTAG instructions, the saved file's name and a
      fast-blinking LED.
@@ -961,7 +962,7 @@ HPS LED is the only signal without a serial cable:
 | HPS LED | Meaning |
 |---|---|
 | on, then blinking | checking, reading, saving, writing. Do not unplug |
-| steady on, nothing else happening | done. Unplug the power, wait five seconds, plug it in again |
+| steady on, nothing else happening | done, and the board did not restart by itself. Unplug the power, wait five seconds, plug it in again |
 | slow blink (1 Hz), forever | stopped before any erase. Power-cycle; the board boots normally |
 | fast blink (5 Hz), forever | failed after the erase: the board needs a JTAG reflash |
 | off, then Linux boots | nothing written (already up to date, or a FAT/crc problem) |
@@ -1027,9 +1028,10 @@ GSRD tag.
   which takes a spinlock with exclusive accesses to non-cacheable memory. If the interconnect has no
   global monitor for that, reboots hang (power-cycle recovers; not a brick). The fix would be a small
   patch moving `disable_mmu_icache_el3()` after the send;
-- **the reload through the SDM** (ADR 0035 gate B8, steps B8.1 to B8.6): `sdmflash reconfig 0` on
-  the factory flash, then after a write. If it passes, `flash.scr` ends in it and the user's
-  power-cycle step goes away;
+- **the reload through the SDM** (ADR 0035 gate B8, steps B8.1 to B8.6): `sdmflash reconfig 0`,
+  which `flash.scr` now ends in. Unknown until run: whether the SDM accepts it on a standard
+  image, and whether the board then comes up wholly on the new image. If it is refused, the
+  steady LED and the power cycle remain;
 - the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
   flash, step 3 fails before any erase and the script stops with the slow blink; the request is
   already gone, so the next power-on boots normally. That is safe, but a later generation would

@@ -110,7 +110,7 @@ The bench gates for the flash image, in [ADR 0035](decisions/0035-de25-own-qspi-
 | B5 | an RSU layout fits and builds | fits by size; not built |
 | B6 | our own SPL in the image | deferred: Altera's SPL ships (owner 2026-12-01) |
 | B7 | redistribution terms | Altera's stock image ships under its baseline licence (MIT-style, Altera devices only) |
-| B8 | what a reboot does after the flash is rewritten | not run; the card asks for a power cycle |
+| B8 | what a reboot does after the flash is rewritten; whether the SDM reloads the chip on request | not run; the card asks the SDM for a reload, and for a power cycle if that does nothing |
 
 Not on that list, and on the path to the goal: a basic UI and core loading from userspace
 (D2.15, which the prebuilt Main now covers in part), the loader's pairing check and the quiesce

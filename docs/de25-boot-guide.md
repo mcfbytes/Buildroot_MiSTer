@@ -258,8 +258,8 @@ The three consequences that shape everything else:
      ▼
   6  U-Boot ............... inside u-boot.itb
      │
-     ├─ 7  de25-qspi/flash.scr ... a card's FIRST boot only: save the flash, rewrite it, stop
-     │                             and ask for a power cycle
+     ├─ 7  de25-qspi/flash.scr ... a card's FIRST boot only: save the flash, rewrite it, then
+     │                             restart the chip (or ask for a power cycle)
      ├─ 8  de25-boot/core.scr .... EVERY boot: load the Menu core through the SDM, show a picture
      ▼
   9  extlinux.conf ........ names the kernel (Image), its device tree and the kernel arguments
@@ -533,7 +533,9 @@ rewrites the board's flash**:
    erased.
 6. Erase all 16 MB, write the image, read it back and compare. On a failure, erase and write once
    more.
-7. Stop, hold the HPS LED steady, and ask for a power cycle.
+7. Ask the SDM to load the whole chip again from the new flash (`sdmflash reconfig 0`). If that
+   works, the board restarts by itself, as if power had just arrived. If the SDM does not act,
+   stop, hold the HPS LED steady, and ask for a power cycle.
 
 Each sub-step runs only if every one before it passed. A failure is recorded on the card as
 `de25-qspi/write-on-boot-failed.txt`, and what happens next depends on where it was:
@@ -550,7 +552,8 @@ the only signal without a serial console:
 | HPS LED | Meaning | What to do |
 |---|---|---|
 | on, then blinking | working | **do not unplug** |
-| steady on | written and verified | unplug, wait five seconds, plug in again |
+| off, then the board restarts | written and verified; the SDM reloaded the chip | nothing: the install follows |
+| steady on | written and verified, but the board did not restart by itself | unplug, wait five seconds, plug in again |
 | slow blink, forever | an SDM command failed before the erase; nothing changed | power-cycle; the board boots as before |
 | fast blink, forever | failed after the erase | the flash is incomplete: restore it from a PC ([`user/de25-recovery.md`](user/de25-recovery.md)) |
 | off, then Linux boots | nothing was written: already up to date, or a file or checksum problem | nothing; see `de25-qspi/write-on-boot-failed.txt` if it is there |
@@ -582,11 +585,17 @@ from a PC over the USB-Blaster socket. That always works and nothing is damaged,
 step. There is no fallback copy in the flash to cover this window (Altera's "remote system update"
 layout is not used, [`de25-boot-chain.md`](de25-boot-chain.md) §8.4).
 
-**After it.** The SDM reads its firmware and the phase-1 only when power arrives, so the new image
-takes effect at the next power-on. Whether a plain reboot would be enough is not measured (§8).
-The aim is to remove the unplug step: the SDM has a command that reloads the whole chip from the
-flash, U-Boot can now send it (`sdmflash reconfig 0`), and the first board run tests it. If it
-works, the script will end with it and the board will restart by itself.
+**After it.** The SDM reads its firmware and the phase-1 when the chip is configured, which
+normally means at power-on. A plain reboot restarts only the processor, and what it would start
+after a rewrite is not measured (§8). So the script ends by asking the SDM for a full
+reconfiguration from the flash, which Altera describes as similar to a power-on. Whether the SDM
+accepts that request on this kind of flash image is the open question (**Built**; ADR 0035 gate
+B8). If it does not, the steady LED and the power cycle are the fallback. One more case is
+possible: the SDM accepts, and the board then fails to come back. On the serial console that
+shows as the "written and verified" line followed by silence. The flash was written and checked
+before the restart was asked for, so a power cycle is safe then. Without a console, do not
+infer this from a dark LED alone: whether the LED works at all during this boot is not yet
+checked (above).
 
 **Not yet checked: a board that is already updated.** Altera's image hands the flash to the HPS
 (step 3), and `sdmflash` asks the SDM. Whether the SDM still reads the flash then is unknown. It
@@ -787,12 +796,12 @@ A board as sold, a freshly written card, and nothing skipped.
 | SDM firmware | Terasic's 25.1.1 | Altera's 26.3 | Altera's 26.3 |
 | Flash image | FPGA-first; Terasic's demo design runs | HPS-first; fabric empty | HPS-first; fabric empty |
 | SPL | Terasic's | Altera's | Altera's |
-| `flash.scr` (step 7) | **saves the old flash, writes the new one, stops** | the request is gone: does nothing | does nothing |
+| `flash.scr` (step 7) | **saves the old flash, writes the new one, restarts the chip** | the request is gone: does nothing | does nothing |
 | `core.scr` (step 8) | not reached | loads the Menu core from partition 1, shows "DO NOT POWER OFF" | loads `/media/fat/menu.rbf`, shows the boot screen |
 | Linux | not reached | stage 1 runs the installer, then reboots | boots to Main and the menu |
 | HDMI | dark | the install picture | boot screen, then the menu |
 | HPS LED | blinking, then steady (if the factory image drives the pin; not yet checked) | — | — |
-| Ends with | **you power-cycle the board** | an automatic reboot | — |
+| Ends with | an automatic restart; **if the LED goes steady instead, you power-cycle the board** | an automatic reboot | — |
 | If power is cut | before the erase: nothing changed. During the write: PC recovery | the install starts again | nothing lost |
 
 Variations:
@@ -822,14 +831,14 @@ Variations:
   read from TF-A's source). That such a reset reloads only the SPL, and not the SDM's firmware or
   the phase-1, comes from Altera's documentation for the sibling chip families, not for Agilex 5
   itself.
-- **After the flash update, a power cycle is required.** The SDM reads its firmware and the phase-1
-  only at power-on. What a plain reboot would start after a rewrite is not measured ([ADR
-  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) gate B8), so the card asks for a
-  power cycle.
-- **A fourth kind of restart, not yet tried:** the SDM can be asked to reconfigure the whole chip
-  from the flash, which Altera describes as similar to a power-on. `sdmflash reconfig 0` sends that
-  request (**Built**). Gate B8 tests whether the SDM accepts it on this board's kind of flash
-  image. If it does, the flash update ends with it and needs no power cycle.
+- **After the flash update, a plain reboot is not enough.** It restarts only the processor, and
+  what it would start after a rewrite is not measured ([ADR
+  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) gate B8).
+- **A fourth kind of restart: a reload requested through the SDM.** The SDM can be asked to
+  reconfigure the whole chip from the flash, which Altera describes as similar to a power-on.
+  `sdmflash reconfig 0` sends that request, and the flash update ends with it (**Built**; not yet
+  run). Gate B8 tests whether the SDM accepts it on this board's kind of flash image. If it does
+  not, the card asks for a power cycle.
 - **A core survives a reboot** (**Measured**). U-Boot loads the Menu core again anyway (step 8),
   this time over a live fabric (**Built**; not yet run). Loads from Linux in that situation print
   `bridge enable: Timeout hdskack` from BL31 once and still succeed (**Measured**), so expect the

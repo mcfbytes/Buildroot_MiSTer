@@ -231,9 +231,13 @@ hand, and none of it writes the flash.
 - A standard image starts at flash offset 0, where its SDM firmware is, so 0 is the offset to
   try. TF-A's own route to the command (`smc 0xC200000C <offset>`, then `reset`) cannot send 0:
   BL31 reads 0 as "no reload asked for". That is why `sdmflash` sends the mailbox command itself.
-- **If B8.5 passes,** `de25-qspi/flash.scr` ends in `sdmflash reconfig 0` after the verify. The
-  command returns only when the SDM did not act, so the script then falls back to today's steady
-  LED and power-cycle message. The user page loses its "unplug" step.
+- **`de25-qspi/flash.scr` already ends in `sdmflash reconfig 0`,** after the verify *(owner
+  decision 2026-12-03, ahead of the gate, so the first card on the owner's board tests the whole
+  intended path)*. The command returns only when the SDM did not act, so the script then falls
+  back to the steady LED and the power-cycle message. A card's first boot is therefore a B8.4
+  run; B8.2 and B8.3 need the prompt before the write, which means a card without the request
+  file. **If B8.5 passes,** the user page loses its "unplug" step. If the reload is accepted but
+  the board comes up wrong, the line comes out of the script again.
 - **If the SDM refuses, or the board hangs:** the flash is already written and verified, so a
   power cycle recovers and the plan stays as it is. The next thing to read is the schematic, for
   whether anything the HPS can drive reaches nCONFIG.

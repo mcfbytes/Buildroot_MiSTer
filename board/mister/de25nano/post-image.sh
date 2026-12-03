@@ -289,7 +289,8 @@ READ THIS FIRST. The first boot updates the board's flash chip, once,
 to the start-up image MiSTer cores need. The screen stays dark; the
 board's HPS LED shows what is happening:
   blinking         working -- DO NOT UNPLUG
-  steady on        done -- unplug, wait five seconds, plug in again
+  steady on        done, but the board could not restart by itself --
+                   unplug, wait five seconds, plug in again
   slow blink       stopped, nothing changed -- unplug and plug in again
   fast blink       failed after erasing -- the board needs a JTAG
                    restore (docs/user/de25-recovery.md in the source)

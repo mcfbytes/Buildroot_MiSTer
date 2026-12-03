@@ -67,7 +67,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
    | Stage | The board's HPS LED | HDMI | Lasts |
    |---|---|---|---|
    | **Checking, saving the old flash, writing: do not unplug** | blinking | dark | a few minutes, TBD (gate B4) |
-   | Flash written and checked | **steady on**, nothing else happening | dark | until you unplug |
+   | Flash written and checked; the board restarts by itself | off for a moment | dark, then the next row | seconds |
+   | Flash written and checked, but the board could not restart itself | **steady on**, nothing else happening | dark | until you unplug |
    | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
    | Failed after the flash was erased | fast blink, forever | dark | — |
    | Installing Linux onto the card | TBD | the "DO NOT POWER OFF" picture, as on a DE10-Nano | TBD |
@@ -75,10 +76,11 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
    Once Linux runs, the LED blinks for its own reasons; that is not the update.
 
-7. **When the LED stays steadily on, unplug the board, wait five seconds and plug it back in.**
-   The board reads its new start-up image only at power-on. A reset button is not enough.
-   Gate B8 (whether a power cycle is really required) is not yet measured. The same gate tests a
-   way for the board to do this restart by itself; if it works, this step goes away.
+7. **The board should then restart by itself.** If instead the LED stays steadily on, unplug the
+   board, wait five seconds and plug it back in: the flash is written and checked by then, and
+   the board reads its new start-up image at power-on. A reset button is not enough. The
+   automatic restart has not run on a board yet (gate B8); if it proves reliable, the steady-LED
+   case goes away.
 8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
    after that, not before.
 

@@ -53,7 +53,7 @@ partly (a framework core keeps the hash, 2026-11-30). A load over one phase-1 on
 | Device name | `A5EB013BB23BE4SCS`, JTAG ID `0x4362C0DD` (one board) |
 | Does a load work through Linux when the SDM refuses it? | No error comes back: the stratix10 service layer hangs permanently. Check the pairing before loading |
 | Bridge enable | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset |
-| Reboots after a flash | Whether they start the new image is **[U]** (ADR 0035 gate B8; the user is asked to power-cycle). B8 also tests a reload requested through the SDM (`sdmflash reconfig`), which would remove that step |
+| Reboots after a flash | Whether they start the new image is **[U]** (ADR 0035 gate B8). The script ends by asking the SDM to reload the chip (`sdmflash reconfig 0`), also **[U]**; the user is asked to power-cycle only if that does nothing |
 
 Test pre-releases (not user releases): `de25-test-20261128` and `de25-test-20261202`. The DE25
 release workflow (`de25-build.yml`) had its first, unpublished run on 2026-12-02.
@@ -258,10 +258,11 @@ by §7 row 5.
   writes once more.
 - The write is on by default. Deleting `de25-qspi/write-on-boot.rpd` before the first boot skips
   it.
-- HPS LED: blinking = working, steady = done (power-cycle), slow blink = stopped before erase,
+- HPS LED: blinking = working, steady = done but not restarted (power-cycle), slow blink = stopped before erase,
   fast blink = failed after erase (JTAG restore).
-- There is no Linux-side QSPI handover (gate B3 is not needed). The user is asked to power-cycle
-  afterwards; whether a reboot suffices is gate B8, not yet measured.
+- There is no Linux-side QSPI handover (gate B3 is not needed). After the verify the script asks
+  the SDM to reload the chip (`sdmflash reconfig 0`); if the SDM does not act, the user is asked
+  to power-cycle. Neither that reload nor a plain reboot after a write is measured (gate B8).
 - The guards are ADR 0035 D4: a known-image gate, a write order that keeps the exposed window
   short, verify before any reset, and a rehearsed JTAG recovery. The power-cut campaign and gates
   B4 and B8 are owed.

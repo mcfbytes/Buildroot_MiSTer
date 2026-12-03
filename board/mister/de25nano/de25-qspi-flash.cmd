@@ -117,7 +117,11 @@ if test -e mmc 0:1 de25-qspi/write-on-boot.rpd; then
     fi
 
     if test "${qf_same}" = written; then
-        echo "*** DE25 QSPI update: written and verified. ***"
+        echo "*** DE25 QSPI update: written and verified. Asking the board to restart from the new flash. ***"
+        # Returns only if the SDM did not reload the chip (ADR 0035 gate B8): then ask for a power cycle.
+        sdmflash led on
+        sdmflash reconfig 0
+        echo "*** The board did not restart by itself. ***"
         sdmflash halt ok "*** QSPI updated (LED steady). Unplug the power, wait five seconds, plug it in again. ***"
     fi
     if test "${qf_ok}" = no; then

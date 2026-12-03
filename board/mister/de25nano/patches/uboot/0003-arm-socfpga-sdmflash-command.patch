@@ -25,11 +25,19 @@ nothing erased. "sdmflash halt" holds that state
 with Ctrl-C disabled, and "sdmflash ctrlc" lets the update script ignore
 Ctrl-C while it runs.
 
+"sdmflash reconfig <flash offset>" asks the SDM to load the whole chip
+again from the flash, as at power-on: the mailbox's RSU_IMAGE_UPDATE
+command (0x5C), sent through TF-A's synchronous INTEL_SIP_SMC_MBOX_SEND_CMD.
+TF-A's own route to that command (INTEL_SIP_SMC_RSU_UPDATE, then a system
+reset) treats offset 0 as "not set", and a standard image starts at 0. The
+SDM resets the HPS if it accepts, so the command returns only when the SDM
+did not act. Not yet run on a board.
+
 Ported from the sdmflash command in jclark/de25-nano-debian,
 u-boot/qspi-flash.patch (Terasic u-boot-socfpga de25-nano-v2025.01 base),
 onto mainline v2026.07 as its own file behind CMD_SOCFPGA_SDMFLASH, with
 range checks against the 16 MiB flash and the session always closed.
-The calls, the LED and the halt are this port's. Not
+The calls, the LED, the halt and reconfig are this port's. Not
 taken: that patch's Cadence QSPI probe guard and ft_board_setup(); this
 board builds without the QSPI driver.
 
@@ -64,7 +72,7 @@ Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
 diff --git a/arch/arm/mach-socfpga/Kconfig b/arch/arm/mach-socfpga/Kconfig
 --- a/arch/arm/mach-socfpga/Kconfig
 +++ b/arch/arm/mach-socfpga/Kconfig
-@@ -22,6 +22,14 @@
+@@ -22,6 +22,15 @@
  	bool "Allow non-FIT VAB signed images"
  	depends on SOCFPGA_SECURE_VAB_AUTH
  
@@ -74,7 +82,8 @@ diff --git a/arch/arm/mach-socfpga/Kconfig b/arch/arm/mach-socfpga/Kconfig
 +	help
 +	  Read, erase and write the configuration flash with the SDM's own
 +	  QSPI mailbox commands, which work while the SDM keeps the flash
-+	  from the HPS. No SPI flash driver is involved.
++	  from the HPS. No SPI flash driver is involved. It can also ask
++	  the SDM to reconfigure the chip from the flash.
 +
  config SPL_SIZE_LIMIT
  	default 0x10000 if ARCH_SOCFPGA_GEN5
@@ -94,7 +103,7 @@ diff --git a/arch/arm/mach-socfpga/sdmflash.c b/arch/arm/mach-socfpga/sdmflash.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/arm/mach-socfpga/sdmflash.c
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,336 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * The QSPI flash through the SDM's mailbox: works while the SDM keeps the flash.
@@ -133,6 +142,10 @@ new file mode 100644
 +#define SDM_ERASE_MS		15000	/* 64 KiB: ~1 s max, or 16 x 0.4 s if erased as 4 KiB */
 +#define SDM_OP_MS		5000
 +#define SDM_DRAIN_MS		60000	/* after a deadline, wait this long for the late reply */
++/* The synchronous raw mailbox call, used only for the one command that ends in a reset. */
++#define SIP_MBOX_SEND_CMD	0xC200003C
++#define SDM_CMD_RSU_UPDATE	0x5c	/* RSU_IMAGE_UPDATE: load the image at a flash offset */
++#define SDM_RECONFIG_MS		5000
 +
 +static u32 sdm_args[2 + SDM_QSPI_CHUNK_WORDS] __aligned(64);
 +static u32 sdm_info_buf[64] __aligned(64);
@@ -322,6 +335,31 @@ new file mode 100644
 +	return ret;
 +}
 +
++/* Asks the SDM to load the chip again from the flash, as at power-on. Returns only if it did not. */
++static int sdm_reconfig(u32 addr)
++{
++	u64 args[6], ret[2] = { 0, 0 };
++	int st;
++
++	if (sdm_wedged)
++		return -EIO;
++	sdm_args[0] = addr;
++	sdm_args[1] = 0;
++	args[0] = SDM_CMD_RSU_UPDATE;
++	args[1] = (ulong)sdm_args;
++	args[2] = 2;
++	args[3] = 0;
++	args[4] = (ulong)sdm_info_buf;
++	args[5] = ARRAY_SIZE(sdm_info_buf);
++	printf("sdmflash: asking the SDM to reconfigure from flash offset 0x%x\n", addr);
++	mdelay(50);
++	st = invoke_smc(SIP_MBOX_SEND_CMD, args, ARRAY_SIZE(args), ret, 2);
++	printf("sdmflash: reconfig: call status %d, mailbox status 0x%llx\n", st, ret[0]);
++	mdelay(SDM_RECONFIG_MS);
++	printf("sdmflash: still running: the SDM did not reconfigure\n");
++	return -EIO;
++}
++
 +/* Never returns. LED: steady = done; slow blink = nothing erased; fast blink = flash erased. */
 +static void sdm_halt(int mode, const char *msg)
 +{
@@ -360,6 +398,14 @@ new file mode 100644
 +		return CMD_RET_SUCCESS;
 +	}
 +
++	if (argc == 3 && !strcmp(argv[1], "reconfig")) {
++		addr = hextoul(argv[2], NULL);
++		if (addr >= SDM_QSPI_FLASH_BYTES || addr % 4)
++			return CMD_RET_USAGE;
++		sdm_reconfig(addr);
++		return CMD_RET_FAILURE;
++	}
++
 +	if (argc == 4 && !strcmp(argv[1], "halt"))
 +		sdm_halt(!strcmp(argv[2], "ok") ? 0 : !strcmp(argv[2], "cycle") ? 1 : 2, argv[3]);
 +
@@ -392,4 +438,5 @@ new file mode 100644
 +	   "sdmflash close\n"
 +	   "sdmflash led on|off|toggle   (the HPS LED; it also blinks during flash work)\n"
 +	   "sdmflash ctrlc on|off\n"
-+	   "sdmflash halt ok|cycle|fail <message>   (never returns: LED steady, slow or fast blink)");
++	   "sdmflash halt ok|cycle|fail <message>   (never returns: LED steady, slow or fast blink)\n"
++	   "sdmflash reconfig <flash offset>   (the SDM reloads the chip from the flash; returns only if not)");

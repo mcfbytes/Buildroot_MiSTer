@@ -9,6 +9,8 @@ added gates B2b and B8, and extended B3 and B4; each change is dated below. *202
 write moves from Linux to U-Boot, through the SDM (D4 amendment below). The image it writes is
 Altera's stock 26.3 `ghrd.hps.jic`, packaged and on by default. *2026-12-02:* the whole path is
 in the tree and on the `de25-test-20261202` card; none of it has run on a board yet.
+*2026-12-03:* gate B8 now also tests a reload requested through the SDM, so that the first boot
+can end without the user touching the power (§4, "B8 in order").
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -204,7 +206,39 @@ first ([`de25-quartus.md`](../de25-quartus.md) §7). Gate B5.
 | B5 | Whether an RSU layout fits 16 MB and builds, with two slots | D6: later updates, and a second base generation |
 | B6 | Our mainline SPL in the image. *2026-11-28:* before the first public `.jic` (D3); re-run B0's checks against it | D3 step 2 |
 | B7 | The redistribution terms for a built `.jic`: Altera's SDM firmware, and Terasic's compiled GHRD, whose HDL headers forbid duplication outside Terasic boards. The repo carried only our own HDL, and since 2026-12-02 none ([`de25-base-image.md`](../de25-base-image.md)) | What D5 may ship, and what a release may attach |
-| B8 | *(added 2026-11-28)* The reset after the write. On the factory image, rewrite the flash, then `reboot`: which firmware, phase-1 and SPL run afterwards, and does the boot core load? Then the same after a power cycle | Whether D4 ends in a reboot or asks the user for a power cycle |
+| B8 | *(added 2026-11-28)* The reset after the write. On the factory image, rewrite the flash, then `reboot`: which firmware, phase-1 and SPL run afterwards, and does the boot core load? Then the same after a power cycle. *2026-12-03:* and whether the SDM will reload the whole chip from the flash on request (`sdmflash reconfig`), before and after the write; steps below | Whether D4 ends in a reboot, in a reload through the SDM, or asks the user for a power cycle |
+
+**B8 in order** *(added 2026-12-03)*. The aim is a first boot the user only waits through: no
+"unplug now", so no judgement about when pulling the power is safe. A plain reset is not expected
+to be enough, because it restarts only the HPS (D4). What restarts the SDM is a full
+reconfiguration, and besides power-on, JTAG and the nCONFIG pin, the SDM has one mailbox command
+for it: `RSU_IMAGE_UPDATE` (0x5C), which takes the flash offset of an image. Altera documents it
+for the RSU layout, where it resets and wipes the FPGA and the HPS and loads the named image,
+"similar to a power-on reset" **[S]**. Whether it works on a standard image, as the factory's and
+Altera's 26.3 both are, is **[U]**. U-Boot has it as `sdmflash reconfig <flash offset>`, and the
+`smc` command is compiled in for the readings. All of it runs at the U-Boot prompt, with JTAG at
+hand, and none of it writes the flash.
+
+| Step | When | Do | Record |
+|---|---|---|---|
+| B8.1 | factory flash, before any write | `smc 0xC200001F` (firmware version), `smc 0xC200000B` (RSU status) | the four result words of each: the baseline |
+| B8.2 | factory flash, before any write | `sdmflash reconfig 0` | the two status values it prints; whether the board restarts as from power-on (the SPL banner again, the fabric wiped and reloaded). This answers "does a standard image accept the command" with nothing at stake |
+| B8.3 | after the write, before any reset | B8.1 again, then `reset` | which SPL banner, which firmware version, whether a core loads. This is the original B8 |
+| B8.4 | after a second write on the factory flash (restore over JTAG first) | `sdmflash reconfig 0` | as B8.2, then B8.1: the new firmware and the new SPL must both be running, and the Menu core must load |
+| B8.5 | if B8.4 passes | repeat B8.4's write and reload, 10 times | every one must come up on the new image |
+| B8.6 | after a power cycle | B8.1, a core load | the reference all the above are compared with |
+
+- A standard image starts at flash offset 0, where its SDM firmware is, so 0 is the offset to
+  try. TF-A's own route to the command (`smc 0xC200000C <offset>`, then `reset`) cannot send 0:
+  BL31 reads 0 as "no reload asked for". That is why `sdmflash` sends the mailbox command itself.
+- **If B8.5 passes,** `de25-qspi/flash.scr` ends in `sdmflash reconfig 0` after the verify. The
+  command returns only when the SDM did not act, so the script then falls back to today's steady
+  LED and power-cycle message. The user page loses its "unplug" step.
+- **If the SDM refuses, or the board hangs:** the flash is already written and verified, so a
+  power cycle recovers and the plan stays as it is. The next thing to read is the schematic, for
+  whether anything the HPS can drive reaches nCONFIG.
+- A hang after B8.2 or B8.4 with the flash intact is a power cycle, not a JTAG recovery. Keep
+  JTAG at hand anyway: these are the first runs of a command nobody has sent on this board.
 
 If B3 fails, D4 falls back to a one-time PC flash over JTAG, as the public port does, and D5's
 guide becomes the install step instead of the recovery step. That is the only case in which

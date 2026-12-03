@@ -317,6 +317,11 @@ rm -rf "${qspi:?}"
 mkdir -p "$qspi"
 mkimage_bin="${HOST_DIR:-$binaries_dir/../host}/bin/mkimage"
 [ -x "$mkimage_bin" ] || die "no mkimage at $mkimage_bin (BR2_PACKAGE_HOST_UBOOT_TOOLS)"
+# The smc command is for the bench (ADR 0035 gate B8): neither shipped script may call it.
+for cmd in de25-qspi-flash.cmd de25-boot-core.cmd; do
+	! grep -v '^[[:space:]]*#' "$board_dir/$cmd" | grep -q -E '(^|[;&|[:space:]])smc([[:space:]]|$)' ||
+		die "$cmd calls smc: raw SiP calls are for the U-Boot prompt only"
+done
 "$mkimage_bin" -A arm64 -T script -C none -n "DE25 QSPI update" \
 	-d "$board_dir/de25-qspi-flash.cmd" "$qspi/flash.scr" >/dev/null ||
 	die "mkimage failed on de25-qspi-flash.cmd"

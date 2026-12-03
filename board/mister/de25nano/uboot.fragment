@@ -311,5 +311,9 @@ CONFIG_BOOTARGS="console=ttyS0,115200 root=/dev/mmcblk0p2 loop=linux/linux.img r
 # only reads the flash, to check the core against the phase-1 there.
 CONFIG_CMD_SOCFPGA_SDMFLASH=y
 CONFIG_CMD_HASH=y
+#
+# smc: a raw SiP call from the prompt, for bench work on the reset after the write (ADR 0035
+# gate B8). No script may use it: post-image.sh refuses a shipped script that does.
+CONFIG_CMD_SMC=y
 CONFIG_USE_PREBOOT=y
 CONFIG_PREBOOT="if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"

@@ -576,6 +576,11 @@ SD card for it ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D4
   (see "Not yet checked" below).
 - **Build a card without it:** turn off `BR2_PACKAGE_DE25_QSPI_IMAGE`. The script still ships; the
   request does not.
+- **A later flash update:** planned to arrive the same way, as a request file placed on
+  partition 1 by the updater, together with the cores that need it. The script already acts on
+  any boot that finds a request. What is missing is listed in [ADR
+  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D6a; nothing publishes a request
+  today.
 - **Go back to factory:** flash Terasic's `golden_top_hps.jic` over JTAG. The copy saved at sub-step
   4 is the board's own previous flash; how to program that file from a PC is not written up yet.
 

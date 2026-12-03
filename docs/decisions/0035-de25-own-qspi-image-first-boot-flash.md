@@ -10,7 +10,9 @@ write moves from Linux to U-Boot, through the SDM (D4 amendment below). The imag
 Altera's stock 26.3 `ghrd.hps.jic`, packaged and on by default. *2026-12-02:* the whole path is
 in the tree and on the `de25-test-20261202` card; none of it has run on a board yet.
 *2026-12-03:* gate B8 now also tests a reload requested through the SDM, so that the first boot
-can end without the user touching the power (§4, "B8 in order").
+can end without the user touching the power (§4, "B8 in order"). The owner also set the direction
+for later flash updates: delivered like kernel and Main updates, and applied at the next boot
+(D6a; gate B9). Not built.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -176,6 +178,38 @@ that happens. What RSU buys is every write after that: a cut mid-update then boo
 slot instead of needing a PC. It is also how a second base generation could live beside the
 first ([`de25-quartus.md`](../de25-quartus.md) §7). Gate B5.
 
+**D6a — Later flash updates arrive like every other update.** *(Owner direction 2026-12-03;
+design open, nothing built.)* The SDM firmware is tied to the Quartus build of the cores
+([`de25-quartus.md`](../de25-quartus.md) §5), so a new base generation means a new flash image
+and a new set of cores together. The aim: the updater that fetches the kernel, Main and cores
+also places a flash image on p1, and the next boot writes it, so the new cores and the flash
+they need arrive as one step.
+
+The boot half exists already. `de25-qspi/flash.scr` is not tied to a card's first boot: it acts
+on any boot that finds `de25-qspi/write-on-boot.rpd` and its crc32 on p1, saves the old flash,
+writes nothing if the flash already matches, verifies, and asks the SDM to reload the chip.
+What it lacks to be an update channel:
+
+1. **A write the HPS-owned flash accepts.** After generation 1 the flash belongs to the HPS.
+   Whether `sdmflash` still reads and writes it is unknown (gate B9). If it does not, this route
+   needs the QSPI handover of B3, or it does not exist.
+2. **Power-cut safety.** On the standard layout every update has the first write's window: a cut
+   in it needs a PC. That was accepted once, for a user who was told. As a routine update it
+   needs either the RSU layout (D6, B5) or an explicit owner decision to accept the window, with
+   the window made as short as B4 allows.
+3. **Cores that follow the flash, not the download.** A core of the new generation does not load
+   on the old flash, and the reverse. If the write is skipped or stops before the erase, the card
+   must still work. So both generations' cores stay on the card until the running phase-1 is the
+   new one, and Linux picks the set that matches it (the D2.9 guard compares the same hashes).
+4. **One writer on the Linux side.** A helper that checks the image against the release's
+   manifest (SHA-256, generation, board revision), writes it under another name and renames it
+   last, so a half-copied file is never a request.
+5. **The user is asked, and sees a picture.** A flash write is not a silent side effect of an
+   update run. On an HPS-first board the Menu core can load before the write, so the "do not
+   power off" picture can be on screen for it, which the first boot cannot do.
+6. **The way back.** The saved `de25-qspi/saved-<crc32>.rpd` offered as a request restores the
+   previous flash by the same route.
+
 ## 3. Consequences
 
 - **The QSPI becomes a versioned artifact,** with its own version, release notes and support
@@ -207,6 +241,7 @@ first ([`de25-quartus.md`](../de25-quartus.md) §7). Gate B5.
 | B6 | Our mainline SPL in the image. *2026-11-28:* before the first public `.jic` (D3); re-run B0's checks against it | D3 step 2 |
 | B7 | The redistribution terms for a built `.jic`: Altera's SDM firmware, and Terasic's compiled GHRD, whose HDL headers forbid duplication outside Terasic boards. The repo carried only our own HDL, and since 2026-12-02 none ([`de25-base-image.md`](../de25-base-image.md)) | What D5 may ship, and what a release may attach |
 | B8 | *(added 2026-11-28)* The reset after the write. On the factory image, rewrite the flash, then `reboot`: which firmware, phase-1 and SPL run afterwards, and does the boot core load? Then the same after a power cycle. *2026-12-03:* and whether the SDM will reload the whole chip from the flash on request (`sdmflash reconfig`), before and after the write; steps below | Whether D4 ends in a reboot, in a reload through the SDM, or asks the user for a power cycle |
+| B9 | *(added 2026-12-03)* A second write, on a board already updated. With JTAG at hand: put the saved factory copy (`de25-qspi/saved-<crc32>.rpd`) on p1 as the request and boot. Does `sdmflash` read and write a flash the HPS owns, does the board come back on the factory image, and does the generation's request then take it forward again | D6a item 1: whether later flash updates can use this route at all. It is also the no-PC way back to factory |
 
 **B8 in order** *(added 2026-12-03)*. The aim is a first boot the user only waits through: no
 "unplug now", so no judgement about when pulling the power is safe. A plain reset is not expected

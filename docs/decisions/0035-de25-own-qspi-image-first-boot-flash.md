@@ -12,7 +12,8 @@ in the tree and on the `de25-test-20261202` card; none of it has run on a board 
 *2026-12-03:* gate B8 now also tests a reload requested through the SDM, so that the first boot
 can end without the user touching the power (§4, "B8 in order"). The owner also set the direction
 for later flash updates: delivered like kernel and Main updates, and applied at the next boot
-(D6a; gate B9). Not built.
+(D6a; gate B9). Not built. A possible future state, generations kept in slots with the card
+choosing one, is recorded as a goal pending testing and review (D6b).
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -209,6 +210,45 @@ What it lacks to be an update channel:
    power off" picture can be on screen for it, which the first boot cannot do.
 6. **The way back.** The saved `de25-qspi/saved-<crc32>.rpd` offered as a request restores the
    previous flash by the same route.
+
+**D6b — Possible future state: generations in slots, and the card chooses.** *(Recorded
+2026-12-03 as a goal, not a decision. It needs thorough testing and review before it is adopted.)*
+Agilex 5 is a young family, so a new generation or two in the first years is to be expected
+(D6a). On the RSU layout the flash holds several complete images in slots, each with its own
+SDM firmware, phase-1 and SPL:
+
+- an update writes the new generation into an empty slot and leaves the old one intact, so a
+  power cut during it costs nothing;
+- at boot, U-Boot reads which generation the card's Menu core is built for and, if the board
+  started on another, asks the SDM to reload from the right slot (`sdmflash reconfig <slot
+  offset>`, the documented use of that command);
+- so a board keeps booting, with a picture, after a partial or failed update run, and an old card
+  still works on an updated board.
+
+*The owner's concern, which stands:* this puts new moving parts in the path every boot depends
+on, early in the port, and it may be brittle in ways not yet seen. It is adopted only if it
+proves simple and solid on the bench. What the review must cover, at least:
+
+- gates B5 (an RSU image builds for 16 MB and Altera's SPL boots from it), B8 (the reload, here
+  with a slot offset) and B9 (a slot written on a board already updated);
+- a reload loop: the slot choice must not be able to restart the board forever, so it needs the
+  same kind of guard as `de25-boot/core-trying`;
+- a damaged slot or pointer table, and what the SDM's own fallback to the factory image shows
+  the user;
+- a card built for a generation the board does not hold;
+- the time the extra reload adds to a boot;
+- the cost of building and redistributing our own flash image, in place of Altera's stock one
+  (B2b, B7).
+
+If it is adopted, the cheapest moment is the first public release: a board whose first-boot
+write already lays down the slot layout has one risky write in its life. A board flashed with
+today's standard layout needs a second in-place rewrite to get there.
+
+**Who runs this today.** *(Owner, 2026-12-03.)* The port is early in testing and far from a
+public release. Anyone writing a DE25 card now is expected to be able to do the full JTAG
+recovery ([`../user/de25-recovery.md`](../user/de25-recovery.md)). Until a public release, the
+flash layout and the update process may change freely, with no migration promised for boards
+flashed by a test card.
 
 ## 3. Consequences
 

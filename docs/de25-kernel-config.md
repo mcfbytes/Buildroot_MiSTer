@@ -170,7 +170,8 @@ when loaded), `CFG80211_WEXT` for the older tooling MiSTer scripts use, and then
 the DE10 ships, chip for chip**: ath9k_htc / carl9170 / ath6kl, brcmfmac, libertas + mwifiex, the
 whole mt76 USB family (7601U, 76x0U, 76x2U, 7663U, 7921U, 7925U), rt2x00, rtlwifi + rtl8xxxu, and
 the complete mainline **rtw88** (8822BU, 8821CU, 8822CU, 8814AU, 8723DU, 8821AU, 8812AU) and
-**rtw89** (8851BU, 8852BU) USB sets. ADR 0016 "mainline-first"; the per-chip table is
+**rtw89** (8851BU, 8852BU, and from 7.3 8852AU, 8852CU, 8922AU) USB sets; the in-tree 8852CU
+replaces the DE10's out-of-tree `rtl8852cu-morrownr` here ([`wifi-parity.md`](wifi-parity.md) §8). ADR 0016 "mainline-first"; the per-chip table is
 [`wifi-parity.md`](wifi-parity.md) §6.
 
 Two structural facts make this set safe to share:

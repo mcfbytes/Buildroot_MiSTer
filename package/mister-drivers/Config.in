@@ -7,7 +7,7 @@
 
 config BR2_PACKAGE_MISTER_DRIVERS
 	bool "MiSTer out-of-tree drivers (USB WiFi and Xbox accessories)"
-	select BR2_PACKAGE_RTL8852CU_MORROWNR
+	select BR2_PACKAGE_RTL8852CU_MORROWNR if BR2_arm
 	select BR2_PACKAGE_AIC8800
 	select BR2_PACKAGE_XONE
 	select BR2_PACKAGE_XOW_FIRMWARE
@@ -18,5 +18,9 @@ config BR2_PACKAGE_MISTER_DRIVERS
 	  Xbox One/Series accessory driver xone with its dongle firmware
 	  (xow-firmware). Every other WiFi chip uses the in-kernel driver
 	  (ADR 0016, docs/wifi-parity.md).
+
+	  rtl8852cu-morrownr is the DE10's only (BR2_arm): the DE25's 7.4
+	  kernel has the in-tree rtw89_8852cu, and the two would race for
+	  the same dongles.
 
 	  This is a PROFILE: selecting it selects the whole list below.

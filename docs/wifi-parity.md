@@ -620,6 +620,14 @@ config file to stay correct.
 > for the 8852C HAL). If it ever does, this section's entire justification collapses and
 > `package/rtl8852cu-morrownr` should be dropped for the in-kernel driver, per ADR 0016.
 > Nothing else here was re-run.
+>
+> **2026-12-04: it has.** Linux 7.3 added `rtw8852cu.c` (`RTW89_8852CU`, 12 USB IDs). The
+> DE25 (7.4) now ships only that driver: `package/mister-drivers` selects
+> `rtl8852cu-morrownr` `if BR2_arm`, because both modules claim the same 7 IDs and the first to
+> load wins. Two IDs only the fork has, `2c4e:0127` (Mercusys MA86XH) and `3574:6251`, are not in
+> mainline (an upstream patch adding the first stalled after v2, compile-tested only); left for
+> upstream (owner, 2026-12-04). The DE10's 6.18 keeps the fork; its 7.3 RT kernel still builds
+> both, an open item.
 
 §7 closed every gap that had an in-kernel driver waiting to be switched on.
 This one has none, so closing it means shipping an out-of-tree driver again —

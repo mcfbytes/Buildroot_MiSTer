@@ -268,8 +268,13 @@ fragment).
 ### 3.16 Keys and crypto (§17)
 `ENCRYPTED_KEYS`, `INIT_STACK_NONE`, and the generic-C algorithms CIFS / NFS / PPP-MPPE need
 (`NULL`, `DES`, `CTS`, `XTS`, `SEQIV`, `ECHAINIV`, `MD4`, `MD5`, `SHA1`, `CRC32C`). **No arch
-accelerators**: those are per-arch symbol names (`CRYPTO_AES_ARM` vs `CRYPTO_AES_ARM64_*`) and
-belong in a board file if wanted.
+accelerators**: those are per-arch symbol names (`CRYPTO_AES_ARM` vs `CRYPTO_AES_ARM64_*`), so
+they belong in the board file. The DE25's are in `board/mister/de25nano/linux.config` §16, per
+owner decision DP-5 (`de25-nano-plan.md`): the Crypto Extensions AES block modes, CCM and GCM, which
+are what SMB3 signing/encryption and Wi-Fi CCMP/GCMP use, plus bit-sliced NEON AES as the fallback
+for a core without the extensions. The DE10's NEON equivalents measured +54% on SMB3 encrypted reads
+(`de10-kernel-tuning.md` §3.4). SHA-1/256/512 need no line: 7.x's `lib/crypto` arch code is on by
+default.
 
 ### 3.17 Diagnostics (§18)
 `PRINTK_TIME`, `DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT`, `MAGIC_SYSRQ`, `DEBUG_FS`, `FUNCTION_TRACER`,

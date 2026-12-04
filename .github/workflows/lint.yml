@@ -24,7 +24,7 @@
 #
 ################################################################################
 
-name: Lint CI (actionlint + shellcheck)
+name: Lint CI
 
 on:
   # `push` scoped to master, `pull_request` covers everything else -- same

@@ -8,7 +8,7 @@
 [![Downloads](https://img.shields.io/github/downloads/mcfbytes/Buildroot_MiSTer/total?label=downloads)](https://github.com/mcfbytes/Buildroot_MiSTer/releases)
 [![License: GPL-3.0, kernel patches GPL-2.0](https://img.shields.io/badge/license-GPL--3.0%20%C2%B7%20kernel%20patches%20GPL--2.0-blue)](#contributing-and-licensing)
 [![Platform: MiSTer FPGA](https://img.shields.io/badge/platform-MiSTer%20FPGA%20%C2%B7%20DE10--Nano-orange)](https://github.com/MiSTer-devel/Wiki_MiSTer/wiki)
-[![Buildroot](https://img.shields.io/badge/Buildroot-2026.08.2-2e6da4)](https://buildroot.org/)
+[![Buildroot](https://img.shields.io/badge/Buildroot-2026.11-2e6da4)](https://buildroot.org/)
 [![Kernel](https://img.shields.io/badge/kernel-6.18.66%20LTS-fcc624?logo=linux&logoColor=black)](https://www.kernel.org/)
 [![RT kernel](https://img.shields.io/badge/RT%20kernel-7.3.7-fcc624?logo=linux&logoColor=black)](#the-real-time-kernel)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](docs/renovate.md)
@@ -56,7 +56,7 @@ at that one point release, the way 5.15.1 was for five years with no `.y` update
 userland outside the kernel, modules and firmware was byte-for-byte unchanged by that
 release. There is no build recipe, no CI, no SBOM and no update path.
 
-This project rebuilds all of it from **Buildroot 2026.08** and a **6.18 LTS kernel that
+This project rebuilds all of it from **Buildroot 2026.11** and a **6.18 LTS kernel that
 tracks the `.y` stable line**. It has reproducible builds, a signed-hash supply chain and a
 per-commit reconciliation of the MiSTer kernel fork. It ships through the update channel
 users already have, plus a real-time kernel and a flashable card image that stock has no
@@ -83,9 +83,9 @@ rows are newer: they were re-measured against Release 20260912 on 2026-10-01.
 |---|---|---|
 | **Kernel** | 6.18.38, pinned with no `.y` updates (5.15.1 from 2021 until 2026-09-07, likewise never updated) | 6.18 LTS, tracking every `.y` stable release via Renovate |
 | **Kernel source** | A squashed-import fork with no shared history with mainline | Pristine kernel.org tarball plus a series of documented patch files |
-| **Userland** | Buildroot 2021.02.4, glibc 2.31, gcc 10 era | Buildroot 2026.08, glibc 2.44, gcc 15.3 |
-| **OpenSSL** | 1.1.1k, end-of-life since 2023-09-11 | 3.6.4 |
-| **OpenSSH / Samba / Python** | 8.6p1 / 4.14.6 / 3.9.6 | 10.5p1 / 4.24.6 / 3.14.7 |
+| **Userland** | Buildroot 2021.02.4, glibc 2.31, gcc 10 era | Buildroot 2026.11, glibc 2.44, gcc 15.3 |
+| **OpenSSL** | 1.1.1k, end-of-life since 2023-09-11 | 3.5.10 (LTS series) |
+| **OpenSSH / Samba / Python** | 8.6p1 / 4.14.6 / 3.9.6 | 10.6p2 / 4.25.2 / 3.14.10 |
 | **SSH host keys** | The same keys on every MiSTer, in the public download | Generated per device on first boot ([ADR 0015](docs/decisions/0015-per-device-ssh-host-keys.md)) |
 | **SSH key login** | `authorized_keys` is lost on every Linux update | Read from the FAT card, so it survives updates |
 | **Remote root login** | Password `1` over SSH and cleartext FTP, for anyone on the network | Updated cards: unchanged. A new SD card starts hardened (SSH by key, no FTP); **Scripts > security.sh** switches ([FAQ](docs/user/faq.md#remote-login)) |
@@ -238,7 +238,7 @@ Write-ups: [`docs/patch-provenance.md` §10](docs/patch-provenance.md).
 
 ### Security
 
-- **OpenSSL 1.1.1k → 3.6.4.** Stock's TLS library has been end-of-life since September 2023.
+- **OpenSSL 1.1.1k → 3.5.10 (LTS series).** Stock's TLS library has been end-of-life since September 2023.
 - **Per-device SSH host keys.** Every stock MiSTer shares one set of host keys from the
   public download, so impersonating one produces no host-key warning. This image generates
   keys on first boot and keeps them on the FAT card
@@ -246,8 +246,8 @@ Write-ups: [`docs/patch-provenance.md` §10](docs/patch-provenance.md).
 - **SSH key login survives updates.** `sshd` also reads `/media/fat/config/authorized_keys`,
   which an OS update never touches. That is the same file `security_fixes.sh` uses, so an
   existing key keeps working ([FAQ](docs/user/faq.md#ssh-key-persist)).
-- **Current network-facing software:** OpenSSH 10.5p1, Samba 4.24.6, BlueZ 5.86,
-  wpa_supplicant 2.12, Python 3.14.7 ([compatibility notes](docs/python-compat.md)).
+- **Current network-facing software:** OpenSSH 10.6p2, Samba 4.25.2, BlueZ 5.87,
+  wpa_supplicant 2.12, Python 3.14.10 ([compatibility notes](docs/python-compat.md)).
 - **An update path.** Renovate tracks the kernel, firmware and every pinned package, and CI
   proves each bump still builds and passes the parity suite.
 - **IPv6 is built in but off** until you opt in on the card (stock has none).

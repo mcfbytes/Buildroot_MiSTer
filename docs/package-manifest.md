@@ -18,9 +18,9 @@ version-jump risk owners **P3.6** (Samba), **P3.7** (SSH/FTP), **P3.9** (Python)
 
 > **Which Buildroot this describes (read first).** The mapping below was *established*
 > against **2026.02.3** — that is the tree every "verified by reading the file" claim
-> here was read from. **The image now ships Buildroot 2026.08** (bumped by hand to
+> here was read from. **The image now ships Buildroot 2026.11** (bumped by hand to
 > 2026.05.x in PR #54, by Renovate within that line, then by hand to 2026.08 on
-> 2026-09-05). Rows touched by those bumps have been updated in place and say so inline; the
+> 2026-09-05 and to 2026.11 on 2026-12-04). Rows touched by those bumps have been updated in place and say so inline; the
 > clearest case is PCRE1, removed upstream in 2026.05 and consequently dropped here
 > (see the `libpcre.so.1` / `libpcreposix.so.0` rows). Untouched rows still carry their
 > 2026.02.3 provenance, which is the honest thing for them to carry — a version string
@@ -482,6 +482,18 @@ its `--with-hooks` host-probing bug is **still unfixed upstream** — Buildroot
 2026.08's `package/dhcpcd/dhcpcd.mk` still passes no `--with-hooks`, so
 `external.mk`'s override remains load-bearing. Versions verified against
 `make show-info` on the 2026.08 build, 2026-09-05.
+
+The **2026.11 line bump** (2026-12-04) kept the compiler and C library (gcc
+15.3.0, glibc 2.44 with upstream's newer 2.44-branch fixes) and moved binutils
+2.45.1 → 2.46.1, U-Boot 2026.07 → 2026.10, Samba 4.24.6 → 4.25.2, bluez 5.86 →
+5.87, nfs-utils 2.9.1 → 3.1.1, glib 2.88.4 → 2.90.1, zstd 1.5.7 → 1.6.0,
+dhcpcd 10.2.4 → 10.5.2 and rust 1.97.1 → 1.99.1. **OpenSSL went DOWN, 3.6.5 →
+3.5.10**: upstream deliberately moved to the 3.5 LTS series. The SONAME is still
+`libssl.so.3`/`libcrypto.so.3`, and no ELF in either board's target tree needs
+an `OPENSSL_3.6.0` symbol version (scanned with `readelf -V`, both boards).
+dhcpcd's `dhcpcd.mk` still passes no `--with-hooks`, so `external.mk`'s
+override stays. Versions read off `make show-info` on both boards' 2026.11
+configurations against the 2026.08.2 ones, 2026-12-04.
 
 | Role | Stock | Buildroot package | BR 2026.02.3 version | Init script (P2.3 parity) |
 |---|---|---|---|---|

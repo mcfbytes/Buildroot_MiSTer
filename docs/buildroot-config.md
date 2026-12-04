@@ -2414,10 +2414,14 @@ resolves to whichever entry upstream happens to list first. That is not
 something a boot artifact should depend on. (`scripts/check-config-fragments.sh`
 (b) now proves each of those six survives olddefconfig on every run, §11.)
 
-### 6.2 Architecture & toolchain — `BR2_aarch64`, `BR2_cortex_a76_a55`, `BR2_KERNEL_HEADERS_7_0`
+### 6.2 Architecture & toolchain — `BR2_aarch64`, `BR2_cortex_a76_a55`, `BR2_KERNEL_HEADERS_7_3`
 
 - aarch64, cortex-a76.cortex-a55 big.LITTLE: the Agilex 5 HPS is a 2xA76 +
-  2xA55 cluster. `BR2_cortex_a76_a55` is Buildroot's own name for that tuning
+  2xA55 cluster. `BR2_aarch64` is NOT a line in the defconfig since the
+  2026.11 bump: that release made AArch64 Buildroot's default architecture
+  (it was i386), so `savedefconfig` drops it and `check-defconfigs.sh` (c)
+  requires the file to match. The resolved `.config` still carries
+  `BR2_aarch64=y`, which is what `scripts/mk-release-de25.sh` checks. `BR2_cortex_a76_a55` is Buildroot's own name for that tuning
   target and resolves to `-mcpu=cortex-a76.cortex-a55`
   (`work/buildroot/arch/Config.in.arm:474`, `:945`). It selects
   `BR2_ARM_CPU_ARMV8A` + `FP_ARMV8` and needs GCC >= 9; this Buildroot's
@@ -2437,7 +2441,7 @@ something a boot artifact should depend on. (`scripts/check-config-fragments.sh`
   comes from `common`, §2.1). glibc is already the default C library for the
   internal toolchain, so it is not a line (savedefconfig drops non-divergent
   symbols); musl is a project-wide non-goal.
-- `BR2_KERNEL_HEADERS_7_1`: pins the headers SERIES explicitly, for exactly
+- `BR2_KERNEL_HEADERS_7_3`: pins the headers SERIES explicitly, for exactly
   the reason §3.2 spells out at length — do not "fix" it to
   `BR2_KERNEL_HEADERS_AS_KERNEL` to keep headers in lockstep with the kernel.
   Under AS_KERNEL the kernel version arrives as the free-form string
@@ -2447,7 +2451,17 @@ something a boot artifact should depend on. (`scripts/check-config-fragments.sh`
   dead compatibility code and syscall-fallback paths for kernels this board
   will never run.
 
-  WHY 7_1 AND NOT 7_2. Buildroot 2026.08 offers NO 7.2 headers series.
+  WHY 7_3 (SINCE THE 2026.11 BUMP). Buildroot 2026.11 offers
+  5.10/5.15/6.1/6.6/6.12/6.18/7.3 (7.3.7 at the bump); 7.3 is the newest
+  series <= our 7.4-rc kernel, so the uapi range to diff is 7.3.y -> 7.4.
+
+  WAS 7_1 UNTIL THE 2026.11 BUMP, WHICH RETIRED IT exactly as 2026.08 retired
+  7_0 (below). This time `check-defconfigs.sh` (b) and its `BR2_LEGACY`
+  handling are in place, and the resolved-config diff read on the bump showed
+  the toolchain otherwise unchanged (glibc, gcc 15.3); only binutils 2.45.1 ->
+  2.46.1 and the headers moved.
+
+  WHY 7_1 AND NOT 7_2 (2026.08 era). Buildroot 2026.08 offered NO 7.2 headers series.
   `package/linux-headers/Config.in.host` tops out at `BR2_KERNEL_HEADERS_7_1`
   (`:55`, resolving to 7.1.13 at `:481`); the series list is
   5.10/5.15/6.1/6.6/6.12/6.18/7.1. 7_1 is therefore the newest series

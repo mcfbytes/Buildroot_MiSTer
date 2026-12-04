@@ -57,8 +57,13 @@ ITSALIVE_LICENSE_FILES = LICENSE
 
 # Static: the stage-1 initramfs has no libc. Replaces pkg-cargo.mk's ARM RUSTFLAGS, so
 # its one flag is repeated here; the later assignment wins.
+ITSALIVE_RUSTFLAGS = -Clink-arg=-Wl,--allow-multiple-definition -Ctarget-feature=+crt-static
+# rustc >= 1.99 makes this static-pie on armv7, which needs an rcrt1.o our ARM glibc lacks.
+ifeq ($(BR2_arm),y)
+ITSALIVE_RUSTFLAGS += -Crelocation-model=static
+endif
 ITSALIVE_CARGO_ENV = \
-	CARGO_TARGET_$(call UPPERCASE,$(RUSTC_TARGET_NAME))_RUSTFLAGS="-Clink-arg=-Wl,--allow-multiple-definition -Ctarget-feature=+crt-static"
+	CARGO_TARGET_$(call UPPERCASE,$(RUSTC_TARGET_NAME))_RUSTFLAGS="$(ITSALIVE_RUSTFLAGS)"
 
 ITSALIVE_BIN = $(ITSALIVE_DIR)/target/$(RUSTC_TARGET_NAME)/$(if $(BR2_ENABLE_DEBUG),debug,release)/itsalive
 

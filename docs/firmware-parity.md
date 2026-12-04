@@ -698,3 +698,21 @@ Wi-Fi 6 combos (`rtl8851bu`, `rtl8852au/bu/btu/cu`) and `carl9170-1.fw`, and bui
 `rtl_bt/rtl8761bu_fw.bin` (2021; upstream 2023), `rtl_bt/rtl8822cu_fw.bin` and
 `rtl8723d_fw.bin` (2018), `rtlwifi/rtl8188eufw.bin` and `rtl8192cu/eu*` (2018), and
 `regulatory.db` (2022). It does not need `rtl_bt/rtl8761b_fw.bin`, which is the UART variant.
+
+### 2026-12-04 — QCC2072 Bluetooth, one linux-firmware release ahead
+
+Linux 7.4 adds btusb's Qualcomm multi-subsystem transport (`CONFIG_BT_HCIBTUSB_QCOM`, on in the
+DE25's `linux.config` §17) for the QCC2072 (`0cf3:ea00`). It loads `qca/QCC2072/rampatch_usb_*`,
+`nvm_usb_*`, `peripatch_usb_*` and `perinvm_usb_*`, which upstream linux-firmware first carries in
+**20261124**; Buildroot 2026.11 (and Buildroot master on this date) pins 20261019.
+
+`linux-firmware-extra` cannot supply them: it copies from Buildroot's own extracted tarball, by design
+(a separately pinned tarball drifted once and doubled a ~650 MB download). So
+`package/qcc2072-bt-firmware` fetches the six files and `LICENSES/LICENSE.qcom` + `NOTICE.qca` one by
+one from gitlab's raw URLs at the `20261124` tag (each fetched twice, byte-identical; `LICENSE.qcom`
+also matches 20261019's), installs them under `/lib/firmware/qca/QCC2072/` with WHENCE's 30
+board-ID links, and is selected by the DE25 defconfig only: no DE10 kernel has the transport.
+
+**Retire it** when Buildroot's linux-firmware reaches 20261124 or later: move the six files and the
+links into `linux-firmware-extra` (whose install would then need the links), and drop the package.
+Untested on hardware: no QCC2072 dongle is at hand.

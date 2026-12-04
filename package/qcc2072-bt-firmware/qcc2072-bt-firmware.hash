@@ -1,0 +1,10 @@
+# Locally computed: each file fetched twice from linux-firmware's 20261124 tag, byte-identical.
+# LICENSE.qcom is also byte-identical to the copy in Buildroot's linux-firmware 20261019.
+sha256  4acf60fbf0975a589d83272b051a6d0d779685a611d4e0f79b67551a4c23dbb0  rampatch_usb_00200101.bin
+sha256  d2675cd4c6905cc589ecbda2a87089b174505c93ce16ed41b7c7f4b27754afe7  nvm_usb_00200101.bin
+sha256  aede34fcc5ec4fb6554e1027095605ebcafa19809b8a444b1a1da8fe6781259e  nvm_usb_00200101_0021.bin
+sha256  1e298e2d25f745f0477b123c87dc725f5d2da293c35e97d40aa0ef9e7a9971a1  nvm_usb_00200101_0022.bin
+sha256  a770f673f80366add8dc6e2476aab295028e0a7395a6b943a53e9ed27f53f9b7  peripatch_usb_00220100.bin
+sha256  92dfb1cd399b608ac49d5603c7632dcf9384c7e1de3096102d98e8adabd045fb  perinvm_usb_00220100.bin
+sha256  be904cd28cb292b80cdb6cf412ab0d9159d431671e987ad433c1f62e0988a9bc  LICENSE.qcom
+sha256  600276e0992c8e5a85300d605fb2db6132ffcf2a21ddcfd0e8566a19e0f491c3  NOTICE.qca

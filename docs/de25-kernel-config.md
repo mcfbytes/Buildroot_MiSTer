@@ -158,6 +158,12 @@ input device), `BT_HCIBTUSB=m` with `BT_HCIBTUSB_MTK=y`, `BT_HCIBCM203X=y`, `BT_
 `linux-patches/0036` (CSR clone LMP subver) rides on btusb and is carried by both boards. See
 [`bluetooth-parity.md`](bluetooth-parity.md).
 
+7.4 moved btusb's newer Qualcomm transport behind `BT_HCIBTUSB_QCOM` (default n). It serves one
+device so far, the QCC2072 (`0cf3:ea00`); the Rome/WCN6855 paths stay unconditional. The DE25 turns
+it on in `board/mister/de25nano/linux.config` §17 (the symbol does not exist in the DE10's 6.18 or
+7.3, so it cannot go in the shared fragment), with its firmware from `package/qcc2072-bt-firmware`
+([`firmware-parity.md`](firmware-parity.md), 2026-12-04).
+
 ### 3.7 Wireless stack and the dongle set (§7, §9)
 `CFG80211=m` / `MAC80211=m` (a Wi-Fi dongle is optional hardware; the stack is ~1 MiB resident
 when loaded), `CFG80211_WEXT` for the older tooling MiSTer scripts use, and then **every driver

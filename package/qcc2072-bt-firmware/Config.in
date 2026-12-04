@@ -1,0 +1,14 @@
+config BR2_PACKAGE_QCC2072_BT_FIRMWARE
+	bool "qcc2072-bt-firmware"
+	help
+	  Firmware for Qualcomm QCC2072 USB Bluetooth controllers
+	  (0cf3:ea00), loaded by btusb's Qualcomm transport
+	  (CONFIG_BT_HCIBTUSB_QCOM, Linux 7.4 and later): the rampatch,
+	  NVM and peripheral patch files under /lib/firmware/qca/QCC2072/.
+
+	  Fetched file by file from linux-firmware's 20261124 tag, the
+	  first to carry them; Buildroot's linux-firmware package is
+	  older. Retire into linux-firmware-extra once it reaches that
+	  release. See docs/firmware-parity.md.
+
+	  https://gitlab.com/kernel-firmware/linux-firmware

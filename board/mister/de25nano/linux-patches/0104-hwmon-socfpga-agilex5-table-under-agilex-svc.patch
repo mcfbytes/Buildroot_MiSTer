@@ -1,0 +1,39 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Fri, 4 Dec 2026 11:15:00 -0600
+Subject: [PATCH] hwmon: socfpga: use the Agilex 5 sensor map when the svc
+ node is bound as intel,agilex-svc
+
+Origin:       original, this repo.
+Author:       Michael C. Ferguson. DE25-local.
+Upstream:     No, at least not yet. Mainline expects intel,agilex5-svc; the
+              override is ours (docs/de25-dts-rationale.md, "The svc node").
+Disposition:  carry -- DE25 only, while the svc node keeps intel,agilex-svc.
+
+The DE25-Nano DTS binds /firmware/svc as "intel,agilex-svc" so that
+stratix10-svc takes the physical-address SMC path our BL31 serves;
+"intel,agilex5-svc" would make it demand the SMMU, which the board leaves
+off. socfpga_hwmon_get_board() keys its sensor table on that same string,
+so it picks the Agilex 7 table. That table has a page-2 "top-left corner"
+sensor Agilex 5 does not have, which shows up as one dead channel. The
+voltage tables are the same.
+
+Also check the machine compatible: an "intel,agilex-svc" node on an
+"intel,socfpga-agilex5" machine gets agilex5_hwmon_board (SDM plus corners
+0, 1, 3, 4). Agilex 7 boards are unaffected.
+
+--- a/drivers/hwmon/socfpga-hwmon.c
++++ b/drivers/hwmon/socfpga-hwmon.c
+@@ -465,6 +465,13 @@
+ 		return &s10_hwmon_board;
+ 	if (of_device_is_compatible(np, "intel,agilex5-svc"))
+ 		return &agilex5_hwmon_board;
++	/*
++	 * An Agilex 5 board may bind its svc node as "intel,agilex-svc" to use
++	 * the physical-address SMC path; the sensor map is still Agilex 5's.
++	 */
++	if (of_device_is_compatible(np, "intel,agilex-svc") &&
++	    of_machine_is_compatible("intel,socfpga-agilex5"))
++		return &agilex5_hwmon_board;
+ 	if (of_device_is_compatible(np, "intel,agilex-svc"))
+ 		return &agilex_hwmon_board;
+ 

@@ -5,6 +5,10 @@
 set -eu
 board_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 rules_dir="$1/etc/udev/rules.d"
+
+# The DE10's CPU1 isolation and CPU0 writeback mask assume its two A9s; on the DE25 CPU1 is an A55.
+# Not shipped until the big.LITTLE layout is decided (DP-6, docs/cpu-isolation.md).
+rm -f "$1/etc/init.d/S02writeback-cpumask" "$1/etc/init.d/S03cpu-isolation" "$1/usr/sbin/mister-cpu-isolation"
 dts="$board_dir/socfpga_agilex5_de25nano.dts"
 
 missing=""

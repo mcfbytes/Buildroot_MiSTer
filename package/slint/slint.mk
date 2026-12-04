@@ -23,9 +23,10 @@ SLINT_DL_ENV = CARGO_HOME=$(BR_CARGO_HOME)
 SLINT_DEPENDENCIES = host-rustc host-corrosion host-slint
 
 # PKG_CARGO_ENV's own ARM rustflag, plus the board's CPU so rustc tunes like GCC does.
+# LLVM has no GCC big.LITTLE tuple (rustc 1.99 segfaults on one): use the LITTLE core.
 SLINT_RUSTFLAGS = \
 	$(if $(filter arm,$(NORMALIZED_ARCH)),-Clink-arg=-Wl$(comma)--allow-multiple-definition) \
-	$(if $(BR2_GCC_TARGET_CPU),-Ctarget-cpu=$(call qstrip,$(BR2_GCC_TARGET_CPU))) \
+	$(if $(BR2_GCC_TARGET_CPU),-Ctarget-cpu=$(lastword $(subst ., ,$(call qstrip,$(BR2_GCC_TARGET_CPU))))) \
 	$(if $(BR2_ARM_CPU_HAS_NEON),-Ctarget-feature=+neon)
 
 # Corrosion runs cargo at configure (metadata) and build time, so both get the env.

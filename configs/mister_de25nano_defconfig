@@ -16,16 +16,17 @@
 # (ADR 0029 D11): stage-1 initramfs, linux.img on exFAT, a first-boot
 # installer of its own (docs/de25-sdcard.md).
 #
-# U-Boot rides Buildroot's own BR2_TARGET_UBOOT_LATEST_VERSION pin (2026.07
-# under Buildroot 2026.08) instead of a custom version + a board-local hash
+# U-Boot rides Buildroot's own BR2_TARGET_UBOOT_LATEST_VERSION pin (2026.10
+# under Buildroot 2026.11) instead of a custom version + a board-local hash
 # file, same as the DE10 (docs/uboot-tasks.md DU1, 2026-09-14): Buildroot
-# 2026.08 bundles the same 2026.07 tarball with its own hash line, so the
-# custom pin and board/mister/de25nano/patches/uboot/uboot.hash were
-# redundant. TF-A stays on its own custom pin -- Buildroot's latest tops out
-# at v2.12, which has no Agilex 5 platform.
-BR2_aarch64=y
+# bundles that tarball with its own hash line, so a custom pin and
+# board/mister/de25nano/patches/uboot/uboot.hash would be redundant.
+# TF-A stays on its own custom pin -- Buildroot's latest tops out at v2.12
+# (still so in 2026.11), which has no Agilex 5 platform.
+#
+# No BR2_aarch64 line: AArch64 is Buildroot's default architecture since 2026.11.
 BR2_cortex_a76_a55=y
-BR2_KERNEL_HEADERS_7_1=y
+BR2_KERNEL_HEADERS_7_3=y
 BR2_TOOLCHAIN_BUILDROOT_CXX=y
 BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_MISTER_PATH)/board/mister/de25nano/patches"
 BR2_DOWNLOAD_FORCE_CHECK_HASHES=y

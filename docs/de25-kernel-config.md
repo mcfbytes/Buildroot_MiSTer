@@ -268,8 +268,13 @@ fragment).
 ### 3.16 Keys and crypto (§17)
 `ENCRYPTED_KEYS`, `INIT_STACK_NONE`, and the generic-C algorithms CIFS / NFS / PPP-MPPE need
 (`NULL`, `DES`, `CTS`, `XTS`, `SEQIV`, `ECHAINIV`, `MD4`, `MD5`, `SHA1`, `CRC32C`). **No arch
-accelerators**: those are per-arch symbol names (`CRYPTO_AES_ARM` vs `CRYPTO_AES_ARM64_*`) and
-belong in a board file if wanted.
+accelerators**: those are per-arch symbol names (`CRYPTO_AES_ARM` vs `CRYPTO_AES_ARM64_*`), so
+they belong in the board file. The DE25's are in `board/mister/de25nano/linux.config` §16, per
+owner decision DP-5 (`de25-nano-plan.md`): the Crypto Extensions AES block modes, CCM and GCM, which
+are what SMB3 signing/encryption and Wi-Fi CCMP/GCMP use, plus bit-sliced NEON AES as the fallback
+for a core without the extensions. The DE10's NEON equivalents measured +54% on SMB3 encrypted reads
+(`de10-kernel-tuning.md` §3.4). SHA-1/256/512 need no line: 7.x's `lib/crypto` arch code is on by
+default.
 
 ### 3.17 Diagnostics (§18)
 `PRINTK_TIME`, `DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT`, `MAGIC_SYSRQ`, `DEBUG_FS`, `FUNCTION_TRACER`,
@@ -296,7 +301,7 @@ Section numbers match the banners in `board/mister/de25nano/linux.config`. 66 se
 | 8 | SD boot | `MMC` → `MMC_SDHCI` → `MMC_SDHCI_PLTFM` → `MMC_SDHCI_CADENCE`, all `=y` because the stage-1 initramfs **loads no modules**, so a driver that is a module cannot be loaded before the root filesystem it is needed to reach exists. See §4.2. |
 | 9 | IOMMU | `ARM_SMMU_V3=y`, kept even though the board DTS ships `&smmu { status = "disabled"; }`, so the SMMU-on fallback is a DTS change with **no kernel rebuild** ([`de25-dts-rationale.md`](de25-dts-rationale.md) §4). |
 | 10 | Ethernet MAC | `STMMAC_ETH` + `STMMAC_PLATFORM` + `DWMAC_SOCFPGA`, all `=y`. `DWMAC_SOCFPGA` is `default ARCH_INTEL_SOCFPGA` but tristate, so it would follow `STMMAC_ETH` to `=m` without these lines. Plus a **temporary** PHY driver set (§4.3). |
-| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` and `SENSORS_ALTERA_SOCFPGA_HWMON` off. See §4.1. |
+| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` on with `linux-patches/0104`. See §4.1. |
 | 12 | low-speed IP | `GPIO_DWAPB`, `I2C_DESIGNWARE_CORE`/`_PLATFORM`, `DW_WATCHDOG`, and the SPI group (`SPI`, `SPI_DESIGNWARE`, `SPI_DW_MMIO`, `SPI_SPIDEV`, `SPI_MEM` off). |
 | 13 | USB controller | `USB_DWC2` + `USB_DWC2_HOST`. `usb0@10b00000` is `compatible = "snps,dwc2"` with a `usb-nop-xceiv` phy (`socfpga_agilex5.dtsi:161-163,483-492`): **dwc2, not dwc3, not xhci**. |
 | 14 | `/dev/mem` policy | `STRICT_DEVMEM=y`, a sentinel for the arm64 default (§5.1). |
@@ -319,14 +324,16 @@ only gate: no `intel,stratix10-rsu` DT node exists or is needed, because the ser
 creates the `stratix10-rsu` platform device itself at probe (7.3.4
 `drivers/firmware/stratix10-svc.c:2099`). With the symbol on, the driver would bind on every boot.
 
-**`SENSORS_ALTERA_SOCFPGA_HWMON` is off for a different reason.** Mainline has an SDM temperature
+**`SENSORS_ALTERA_SOCFPGA_HWMON` is on, with a one-hunk patch.** Mainline has an SDM temperature
 and voltage driver, also instantiated by the service driver with no DT node. It chooses its
-channel table from the service node's compatible and knows only Stratix 10 and Agilex 7 at 7.3.4
-(`drivers/hwmon/socfpga-hwmon.c:444-447`). Our board DTS describes the service node as
-`intel,agilex-svc`, so the driver would report through the Agilex 7 table. v7.4 adds an Agilex 5
-table keyed on `intel,agilex5-svc`, which we do not use with the SMMU off. Leave it off until the
-service compatible is revisited ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md)
-§6.3).
+channel table from the service node's compatible. v7.4 has an Agilex 5 table (SDM plus corner
+sensors 0, 1, 3, 4), but keys it on `intel,agilex5-svc`, which we do not use with the SMMU off.
+Under our `intel,agilex-svc` it would pick the Agilex 7 table, whose extra page-2 corner sensor
+Agilex 5 lacks. `linux-patches/0104` also returns the Agilex 5 table for an `intel,agilex-svc`
+node on an `intel,socfpga-agilex5` machine. The voltage tables are identical. The readings
+appear under `/sys/class/hwmon`. Nothing polls them, so the SDM is asked only when something
+reads them. Drop the patch if the service compatible ever moves back to
+`intel,agilex5-svc` ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
 
 `FPGA_BRIDGE=y` is required even though **no bridge driver is used**: the Cyclone V
 `fpga_bridge0..3` shape has no Agilex analogue and must not be transliterated. It is on purely
@@ -584,7 +591,7 @@ Resolved facts on the DE25, in the same 7.4-rc5 config [V]:
 * The §5.1 exclusions (`EFI`, `PCI`, `VIRTUALIZATION`, `COMPAT`, `DRM`) are `not set`, and there
   is no `CONFIG_ACPI*` line at all. `MEDIA_SUPPORT=m` (from the fragment).
 * `RESET_SIMPLE=y`; `SECCOMP=y`; `STRICT_DEVMEM=y`; `OF_OVERLAY=y`; `FB_MISTER=y`;
-  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` and `SENSORS_ALTERA_SOCFPGA_HWMON` off.
+  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON=y` (+ 0104).
 * `REALTEK_PHY`, `AT803X_PHY`, `DP83867_PHY`, `MICROSEMI_PHY`, `VITESSE_PHY` and
   `QCOM_NET_PHYLIB` are `=y`. At 7.3.4 the five temporary PHY lines were shown to change exactly
   these six symbols and nothing else.

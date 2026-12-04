@@ -59,7 +59,7 @@ for the specific pieces most likely to need a fix on the first live run.
 
 | Pin | File(s) | Mechanism | Hash companion |
 |---|---|---|---|
-| Buildroot release | `Makefile` (`BUILDROOT_VERSION`) | `customManagers` regex, `github-tags` datasource, `allowedVersions` locked to `2026.08.x` | `BUILDROOT_SHA256` — **auto-refreshed since 2026-08-24** by `renovate-hash-sync.yml` (`hash-sync-buildroot.sh`, case 6) from buildroot.org's GPG-signed `.sign` manifest; **manual** before that date (this row used to say so), and the `make buildroot-showsig` transcription remains the fallback — see below. **Since 2026-09-02 a second companion:** `scripts/check-defconfigs.sh` — the resolved-config hashes `scripts/check-defconfigs.sh` asserts per Buildroot version — is recorded for the new version by case 8 (`hash-sync-golden.sh`) in the same PR; if that case skips, `lint-config` only *warns* on the missing lines and the manual step is `scripts/check-defconfigs.sh --update-golden` + commit |
+| Buildroot release | `Makefile` (`BUILDROOT_VERSION`) | `customManagers` regex, `github-tags` datasource, `allowedVersions` locked to `2026.11.x` | `BUILDROOT_SHA256` — **auto-refreshed since 2026-08-24** by `renovate-hash-sync.yml` (`hash-sync-buildroot.sh`, case 6) from buildroot.org's GPG-signed `.sign` manifest; **manual** before that date (this row used to say so), and the `make buildroot-showsig` transcription remains the fallback — see below. **Since 2026-09-02 a second companion:** `scripts/check-defconfigs.sh` — the resolved-config hashes `scripts/check-defconfigs.sh` asserts per Buildroot version — is recorded for the new version by case 8 (`hash-sync-golden.sh`) in the same PR; if that case skips, `lint-config` only *warns* on the missing lines and the manual step is `scripts/check-defconfigs.sh --update-golden` + commit |
 | Kernel (6.18.y longterm) | `configs/mister_de10nano_defconfig` (`BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE`) — the one committed DE10 defconfig (ADR 0030) | one `customManagers` regex on that file + a `customDatasources` entry over `kernel.org/releases.json`, filtered to `moniker=longterm` and the `6.18.` prefix; `allowedVersions` locked to `6.18.y` as defense in depth. Same `depName` for both files, so Renovate emits **one PR touching both** | `board/mister/de10nano/patches/linux/linux.hash` — auto-refreshed by `renovate-hash-sync.yml` from kernel.org's signed `sha256sums.asc` |
 | Kernel (RT/beta, the **7.3 line** since 2026-10-19; 7.2 before. The DE25 pin rode along until 2026-11-17; it is now a local-only 7.4 -rc pin Renovate does not manage — `docs/de25-kernel-config.md`) | `configs/mister_de10nano_defconfig` (`BR2_PACKAGE_LINUX_RT_VERSION` — the `package/linux-rt` pin, a different symbol in the same file; its hash is `package/linux-rt/linux-rt.hash`) | a **separate** `customManagers` regex + its own `kernelStable73` datasource (depName `kernel-rt-7.3`; `kernelStable72`/`kernel-rt-7.2` until the 2026-10-19 line move); `allowedVersions` locked to `/^7\.3(\.\d+)?$/`. Labeled `rt-kernel-pin` + `needs-manual-version-check`. **Rewritten 2026-08-17** when 7.2 released: the datasource was `kernelMainline` (`moniker=mainline`) and the depName `kernel-mainline-rt`. Both were right while 7.2 was in `-rc` and wrong the moment it shipped — mainline moves to 7.3-rc1 about two weeks later, so the old filter would have dragged the variant straight back off the line it had just reached. The filter is now **moniker-agnostic and version-scoped**, because the 7.2 line changes moniker underneath us: today 7.2 is the `mainline` entry and no 7.2.y stable release exists yet, and once 7.2.1 ships it becomes the `stable` entry instead. The matchString accepts two- *and* three-component values for the same reason | `board/mister/de10nano/patches/linux/linux.hash` — **auto-refreshed since 2026-08-17** by `renovate-hash-sync.yml` (`hash-sync-kernel.sh --pin=rt`) from kernel.org's signed `sha256sums.asc`, same as the 6.18 pin. This row says the opposite of what it said before that date, and the reason is that the pin changed sides, not that the rule loosened: an `-rc` is fetched as a cgit `.tar.gz` snapshot upstream signs in no way, so its hash could only be hand-written TOFU; a 7.2.y release is an ordinary `.tar.xz` covered by the signed manifest. The script still **refuses** any `-rc` for either pin, leaving the build to fail closed |
 | 5 driver commit-SHA pins | `package/{rtl8852cu-morrownr,aic8800,xone,zaparoo-scanout,midilink}/*.mk` | `customManagers` regex per package, `git-refs` datasource tracking the upstream default branch's HEAD via `currentDigest` | matching `.hash` file — auto-refreshed by `renovate-hash-sync.yml` |
@@ -640,7 +640,7 @@ package instead), so no submodule pin is expected to land.
 ## Kernel/Buildroot bump scope, restated
 
 Both the Buildroot and kernel `customManagers` entries are intentionally
-narrow: `allowedVersions` locks Buildroot to the `2026.08.x` line and the
+narrow: `allowedVersions` locks Buildroot to the `2026.11.x` line and the
 kernel to `6.18.y`. Neither is meant to propose a Buildroot major/minor
 bump or a kernel LTS-line change — those are larger undertakings (new
 toolchain defaults, a fresh patch-carry audit) that deserve a deliberate,
@@ -655,10 +655,10 @@ ahead; the differing component *count* is not what stops it, and neither is the
 absence of a patch component. `allowedVersions` is what filters the candidate
 out, deliberately, so that moving the line stays a human decision.
 
-**This has now happened twice, the same way both times.** The Buildroot line
+**This has now happened three times, the same way each time.** The Buildroot line
 moved `2026.02.x` → `2026.05.x` by hand in PR #54, and `2026.05.x` →
-`2026.08.x` on 2026-09-05; the `allowedVersions` regex moved with it each time.
-Note what the line number does *not* tell you: **neither 2026.02 nor 2026.08 is
+`2026.08.x` on 2026-09-05, and `2026.08.x` → `2026.11.x` on 2026-12-04; the `allowedVersions` regex moved with it each time.
+Note what the line number does *not* tell you: **none of 2026.02, 2026.08 or 2026.11 is
 an LTS.** Buildroot's LTS releases are the February ones on a two-year cadence
 — **2025.02** was the last, **2027.02** is expected to be the next — so
 `2026.08` is an interim non-LTS line, chosen for currency, not longevity. When

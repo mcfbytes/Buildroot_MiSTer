@@ -182,8 +182,21 @@ and 14 are desk work beside them.
      manager reports `operating`. A fabric reset gated on it depends on the answer. In Altera's
      baseline the bridge clock's PLL is held in reset by `nINIT_DONE` [U].
 6. Hash test 2, then the HDMI checks ([`de25-uboot.md`](de25-uboot.md) §15, what is owed on hardware).
-7. A deliberately mismatched core, several times, then a matching one.
-8. The rest of B4 (the write order and the exposed window; erasing only what the image needs,
+7. **Fan and thermals.** First on the current card, before the fan-curve Menu core: the fan's
+   sound and speed from power-on (the AMC6821's own default, one fixed duty with no temperature
+   loop), and `sensors` (the SDM die temperatures and voltages, kernel patch 0104) idle and under
+   a core load. Then with a Menu core built from the framework's `de25-fan-curve` commit
+   (`e510d0a`), which starts the AMC6821's auto temperature-fan mode from the first HDMI walk:
+   - STATUS bit 9 (`0x1_2024`) reads 0: the fan controller ACKed all ten writes.
+   - The fan follows temperature: quieter than before at idle, faster under load. If it does
+     the reverse, CONF1's PWMINV is wrong for this board (bit 3, `0x79` → `0x71`).
+   - The lowest duty (30%) does not stall the fan, and it spins up from cold.
+   - The remote reading against the SDM die temperature: the table assumes the AMC6821's raw
+     remote reads about 21 °C above the die, per Terasic's demo; the curve's start (68 °C raw)
+     moves with the real offset.
+   - The ARMv8 Crypto Extensions: `aes pmull sha1 sha2` in `/proc/cpuinfo` on all four cores.
+8. A deliberately mismatched core, several times, then a matching one.
+9. The rest of B4 (the write order and the exposed window; erasing only what the image needs,
    not all 16 MiB, would shrink it), the reset after a write (B8: steps B8.1 and B8.2 belong
    before the first write, the rest after it), the
    loader's 20-load loop, and the power-cut campaign.

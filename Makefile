@@ -22,8 +22,8 @@
 # GPG-clearsigned release manifest (`make buildroot-showsig`) by
 # scripts/hash-sync-buildroot.sh -- never from a downloaded tarball. Keep both
 # lines exactly this shape: four scripts and renovate.json parse them.
-BUILDROOT_VERSION  ?= 2026.08.2
-BUILDROOT_SHA256   ?= 8256118146429958ebb9695e7649233875efb5a9568cf7b192017200f7c5e9d2
+BUILDROOT_VERSION  ?= 2026.11
+BUILDROOT_SHA256   ?= 8e8004747786d7462516c84b710aec7190a0ca2a91d41253cb13413b4a08aaef
 
 ROOT_DIR   := $(CURDIR)
 O          ?= $(ROOT_DIR)/output

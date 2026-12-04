@@ -70,3 +70,17 @@ The live switch keeps CPU1's domain, so the load balancer still moves such a chi
 The two can be combined; the live switch is then redundant. `uninstall.sh` leaves the
 command-line tokens in place, and stock's kernel honours them too; run `cmdline-off` first
 to drop them.
+
+## DE25-Nano: not shipped
+
+The DE25-Nano image leaves out this tool, its boot script (`S03cpu-isolation`) and the
+writeback CPU mask (`S02writeback-cpumask`). `board/mister/de25nano/post-build.sh` removes
+them from the shared root overlay. All three assume the DE10's two identical Cortex-A9s:
+CPU0 for Linux housekeeping, CPU1 for Main. On the Agilex 5, CPU0 and CPU1 are little
+Cortex-A55s and CPU2 and CPU3 are big Cortex-A76s. Copying the DE10 arrangement would park
+Main on a little core and squeeze all writeback onto one.
+
+Which cores Main, its threads and Linux's own work should use on that 2+2 layout is open
+decision DP-6 in [`de25-nano-plan.md`](de25-nano-plan.md). It has to be decided together
+with Main's own thread pinning and measured on hardware. Until then the DE25 kernel
+schedules every process on all four cores, with no masks applied.

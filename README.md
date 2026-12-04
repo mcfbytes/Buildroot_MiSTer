@@ -85,7 +85,7 @@ Stock figures are measured from Release 20260907 (the Wi-Fi and Bluetooth rows f
 | **SSH host keys** | The same keys on every MiSTer, in the public download | Generated per device on first boot ([ADR 0015](docs/decisions/0015-per-device-ssh-host-keys.md)) |
 | **SSH key login** | `authorized_keys` is lost on every Linux update | Read from the FAT card, so it survives updates |
 | **Remote root login** | Password `1` over SSH and cleartext FTP, for anyone on the network | Updated cards: unchanged. A new SD card starts hardened (SSH by key, no FTP); **Scripts > security.sh** switches ([FAQ](docs/user/faq.md#remote-login)) |
-| **`.7z` extractor for updates** | p7zip 16.02 (2016), fetched off the internet as `linux/7za` | 7-Zip 26.03, built from source and shipped ([ADR 0023](docs/decisions/0023-ship-7zip-instead-of-fetching-p7zip-16.md)) |
+| **`.7z` extractor for updates** | p7zip 16.02 (2016), fetched off the internet as `linux/7za` | 7-Zip 26, built from source and shipped ([ADR 0023](docs/decisions/0023-ship-7zip-instead-of-fetching-p7zip-16.md)) |
 | **Wi-Fi** | Mainline drivers with firmware for most USB chips; no Broadcom, Redpine, `ath9k_htc` or Wi-Fi 6E | The same, plus those four families ([details](#wi-fi-and-bluetooth)) |
 | **Bluetooth firmware** | Broad; missing the Realtek Wi-Fi 6 combo chips' Bluetooth | Everything stock ships that a driver loads, plus those ([details](#wi-fi-and-bluetooth)) |
 | **Filesystems** | Mainline exFAT and FAT; no NTFS; no way to repair exFAT | Same exFAT and FAT, plus NTFS and an on-device exFAT check and repair |
@@ -144,7 +144,7 @@ to GitHub); if that is not a trade you want, use the read-first form above.
 | File | Change |
 |---|---|
 | `linux/linux.img`, `linux/zImage_dtb` | Replaced: the root filesystem and kernel |
-| `linux/7za` | Replaced: 7-Zip 26.03 instead of the 2016 p7zip |
+| `linux/7za` | Replaced: 7-Zip 26 instead of the 2016 p7zip |
 | `downloader.ini` | One key: `[MiSTer] update_linux = false`. Original saved to `linux/.mlm-backup/` |
 | `Scripts/update_linux_modernization.sh` | Installed: updates this image from now on |
 | `Scripts/check_storage.sh`, `Scripts/pair_logitech.sh`, `Scripts/usb_full_speed_mode.sh`, `Scripts/cpu_isolation.sh`, `Scripts/security.sh` | Installed: [exFAT check](docs/decisions/0026-user-driven-exfat-fsck.md), [Logitech pairing](docs/logitech-pairing.md), [USB full-speed mode](docs/dwc2-usb-irq.md#switching-it-from-the-scripts-menu), [CPU isolation](docs/cpu-isolation.md) and [password login](docs/user/faq.md#remote-login) launchers |

@@ -315,5 +315,8 @@ CONFIG_CMD_HASH=y
 # smc: a raw SiP call from the prompt, for bench work on the reset after the write (ADR 0035
 # gate B8). No script may use it: post-image.sh refuses a shipped script that does.
 CONFIG_CMD_SMC=y
+#
+# fdt_high: booti put the kernel DTB at 0xbeb2e000, inside the FPGA reservations, where a core's
+# DDR writes zeroed it (de25-uboot.md §6.3). Kept below 0x9DF0_0000, inside the kernel's mem=479M.
 CONFIG_USE_PREBOOT=y
-CONFIG_PREBOOT="if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"
+CONFIG_PREBOOT="setenv fdt_high 0x9d000000; if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"

@@ -148,6 +148,9 @@ if test "${bc_ok}" = yes; then
         mw.l 0x20012010 0
         mw.l 0x2001200c ${bc_fb}
         mw.l 0x20012008 1
+        # GPO bit 31 (host present) starts the frames; set inside the core reset hold it wedges HDMI.
+        sleep 0.5
+        mw.l 0x20010100 0x80000000
         echo "DE25: Menu loaded and released; picture on"
     else
         echo "DE25: Menu loaded and released; no picture"

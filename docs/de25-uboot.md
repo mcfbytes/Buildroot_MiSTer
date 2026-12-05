@@ -529,13 +529,15 @@ U-Boot proper loads a kernel there, the FIT staging copy is dead.
 `boot_relocate_fdt()` copies the DTB from `fdt_addr_r` to an allocation taken from the top down. The
 factory 2025.01 U-Boot, booting the reference DE25 tree, put it at `0xBEAD_4000`, which would be
 inside our `mister-core@b0000000` reservation, where a core's DMA would overwrite it. Another DE25
-MiSTer port hit the same thing and fixed it with `fdt_high`. Ours needs no `fdt_high`: in v2026.07
+MiSTer port hit the same thing and fixed it with `fdt_high`. We expected ours to need no `fdt_high`: in v2026.07
 the booti path (`boot/bootm.c:1043`) first calls `boot_fdt_add_mem_rsv_regions()` on the kernel DTB,
 which makes every no-map `/reserved-memory` node an `LMB_NOMAP` reservation
-(`boot/image-fdt.c:119-137`). Our kernel DTB marks no-map everything from `0x9DF0_0000` to the end of
-DRAM, so the DTB should land just below `0x9DF0_0000`, inside the kernel's `mem=479M`. If a board
-shows otherwise, set `fdt_high` (and `initrd_high`, if an initrd is ever added) below `0x9DF0_0000`
-in the default environment.
+(`boot/image-fdt.c:119-137`). **The board says otherwise [V, owner's board, 2026-12-04]:** 2026.07 and
+2026.10 both put it at `0xBEB2_E000`, inside `mister-core@b0000000`. The Menu core's DDR clear then
+zeroed part of it while Linux still read property values from it, and `de25-fpga-load` found no
+FPGA manager (its `compatible` read as zeros). So `CONFIG_PREBOOT` now starts with
+`setenv fdt_high 0x9d000000`, and the DTB lands at `0x9CFF_6000`. Add `initrd_high` the same way if an
+initrd is ever added.
 
 **U-Boot proper itself sits inside the FPGA's reservation.** After relocation, U-Boot runs from the
 top of DRAM, which is inside `mister-core@b0000000`. That is harmless as long as nothing in the
@@ -543,6 +545,10 @@ fabric writes DRAM while U-Boot runs. Under §15 the Menu core itself stays in r
 (§15, step 7) and only its scan-out block reads DDR, at `0xA100_0000` **[S: not run on a board]**. If
 a core ever writes DDR while U-Boot runs, hold it in reset until Linux starts, or keep U-Boot out of
 that range (`CONFIG_SYS_MEM_TOP_HIDE` or a lower `ram_top`).
+**On the board it does write [V, owner's board, 2026-12-04]:** the DTB corruption above shows the
+Menu core writing `mister-core` after its release. A board left at the U-Boot prompt after a core
+load froze about 2 to 4 minutes later, consistent with that write reaching U-Boot. A normal boot
+reaches Linux within seconds and is not affected. Moving U-Boot out of the range is open.
 
 ---
 
@@ -862,7 +868,7 @@ Then, in order:
 | `DE25: Menu loaded and released; picture on` (or a `*** DE25: … ***` line saying why not) | §15 ran |
 | `Scanning mmc 0:1...` / `Found /extlinux/extlinux.conf` | §9's boot path |
 | `Retrieving file: /Image` … `Retrieving file: /socfpga_agilex5_de25nano.dtb` | the card layout matches |
-| `Loading Device Tree to 00000000XXXXXXXX` | the address must be below `0x9DF0_0000` (§6.3). At or above it, the DTB is in the FPGA reservations: set `fdt_high` |
+| `Loading Device Tree to 00000000XXXXXXXX` | the address must be below `0x9DF0_0000` (§6.3); PREBOOT sets `fdt_high` for it. At or above it, the DTB is in the FPGA reservations and a core's DDR writes corrupt it |
 | `Starting kernel ...` | hand-off to Linux 7.4-rc5 |
 
 **Do not** run `saveenv`, `sf`, `mtd` or `ubi` on the first session. The last three do not exist in
@@ -1092,9 +1098,11 @@ Steps, in order:
    SHELL_CAPS `0x1F`; TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
    (`0x2001_0014`) 1 and wait for SHELL_STAT bit 2 (released).
 7. **RUN 1 and the scan-out** (block at `0x2001_2000`, MAGIC `0xDE25FB5A`): 1920×1080, stride 7680,
-   base `0xA100_0000`, CTRL 1. The fabric drives 1080p60 and sets up the ADV7513 itself. U-Boot
-   leaves GPO alone, so the core stays in reset: its DDR sweep (`0xA400_0000` up) never runs under
-   U-Boot.
+   base `0xA100_0000`, CTRL 1. The fabric drives 1080p60 and sets up the ADV7513 itself. After
+   0.5 s U-Boot writes GPO (`0x2001_0100`) bit 31, the host-present bit: the scan-out sends no frames
+   until it is set **[V, owner's board, 2026-12-04]**. Written before the 0.5 s, it left the HDMI
+   status stuck at `0x0800_0000` with no picture, and neither a re-walk nor a toggle recovered it.
+   The Menu core writes DDR after its release, whatever GPO holds (§6.3's DTB corruption).
 8. **`de25_boot`** becomes `de25.boot_core=loaded` (`skipped` otherwise); `extlinux.conf`'s `append`
    carries `${de25_boot}`, which U-Boot expands.
 

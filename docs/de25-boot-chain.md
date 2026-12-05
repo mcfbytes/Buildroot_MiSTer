@@ -33,7 +33,7 @@ step. JTAG is the recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), n
 | Base generation 1 (candidate) | Quartus Prime Pro 26.3.0 Build 114. Altera baseline `terasic-de25-nano-devkit/baseline-a55`, tag `QPDS26.3_REL_BASELINE_PR`, commit `8d88fc5`. HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374` in a core `.rbf` (at `0x200348` in the flash) |
 | Every boot | U-Boot's preboot runs `de25-boot/core.scr`, which loads the Menu core (§2 step 5) |
 | Main | A prebuilt Main (`package/de25-main`, v0.7.0, static aarch64) ships as `/media/fat/MiSTer`. It adopts the Menu core U-Boot loaded |
-| Menu core | `package/de25-menu-core`, release `de25-menu-20261201` from the Menu_MiSTer fork. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
+| Menu core | `package/de25-menu-core`, release `de25-menu-20261204` from the Menu_MiSTer fork. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
 | Runtime loader | `package/de25-fpga-load` passed on #318's bench 2026-12-01 (cold, after a warm reboot, missing file) **[V]**. The pairing check is not done (task D2.11) |
 | HDL in this repo | None. The scan-out block's register map and rules are in [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
 

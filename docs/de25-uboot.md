@@ -1075,7 +1075,7 @@ leaves the board dark and boots on Linux. **Not run on hardware yet.** The other
 that `fpga load` in U-Boot wedged its SDM (`de25-boot-chain.md` §7, F1), so this is the first thing
 the owner's board run tests.
 
-The core is `package/de25-menu-core` (release `de25-menu-20261201` from the Menu_MiSTer fork:
+The core is `package/de25-menu-core` (release `de25-menu-20261204` from the Menu_MiSTer fork:
 `menu.rbf` + `menu.json` manifest on the card), built against base generation 1. The scan-out block
 is the Menu core's; its register map and rules are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6. This repo holds no HDL.

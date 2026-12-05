@@ -14,6 +14,8 @@ can end without the user touching the power (§4, "B8 in order"). The owner also
 for later flash updates: delivered like kernel and Main updates, and applied at the next boot
 (D6a; gate B9). Not built. A possible future state, generations kept in slots with the card
 choosing one, is recorded as a goal pending testing and review (D6b).
+*2026-12-04:* the first day on the owner's board answered B9 (no: the generation-1 flash is
+HPS-owned) and B8 (the SDM refuses the reload on a standard layout). [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) proposes the follow-up.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends

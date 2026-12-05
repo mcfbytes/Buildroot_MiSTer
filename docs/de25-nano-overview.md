@@ -140,7 +140,7 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | 2 | [`de25-boot-guide.md`](de25-boot-guide.md) | how the board boots, step by step: what runs, where it is stored, what can be changed, what we do |
 | 3 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
 | 4 | [`de25-fabric-interface.md`](de25-fabric-interface.md) | what a host program needs: loading, rules around a load, the address map |
-| 5 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) | the flash image and its gates; the scope and the base generations |
+| 5 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md), [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) | the flash image and its gates; the scope and the base generations; generation 2 (SDM-owned flash, RSU layout, proposed) |
 | 6 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
 | 7 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain as an evidence ledger, and what would brick or strand a board |
 | 8 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |

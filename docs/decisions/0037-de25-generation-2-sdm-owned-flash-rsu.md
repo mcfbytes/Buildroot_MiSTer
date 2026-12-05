@@ -1,7 +1,8 @@
 # ADR 0037 — DE25-Nano generation 2: an SDM-owned flash in an RSU layout
 
-**Status:** Accepted (2026-12-04, by the owner, as the route to SDM flash updates and a restart
-after them). The gates in §4 still confirm or reverse each part. Nothing is on a board yet.
+**Status:** On hold (2026-12-05). Accepted 2026-12-04, then G3 failed on the board with Altera's SPL
+(§5), and the owner chose to stay on Altera's stock generation 1, preferring vendor firmware to our
+own build. The board runs generation 1.
 **Amends:** [ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md) D6, D6a and D6b. This turns
 D6b from a goal into a plan with gates, for the owner to accept or reject.
 **Source of record:** the owner's bench, 2026-12-04, the first day on generation 1 (ADR 0035
@@ -107,7 +108,24 @@ refuses unless the SDM reports HPS ownership. Which of the two is a G3 detail.
 
 G1 and G2 run on the build host and touch no board. G3 to G6 need the board, the owner and JTAG.
 
-## 5. Alternatives
+## 5. Bench results
+
+*2026-12-04/05, the owner's board.*
+
+| Gate | Result |
+|---|---|
+| G1 | **Pass.** `QSPI_OWNERSHIP SDM` on Altera's baseline (Quartus 26.3.0 Build 114) keeps HPS IO hash `DF9589F2…`; `quartus_pfg -i` reports "QSPI ownership after HPS bring up: SDM". The generation-1 cores carry over |
+| G2 | **Builds.** Factory `0x210000`, SPT0/1 and CPB0/1 `0x320000`–`0x35FFFF`, P1 `0x400000`–`0x7FFFFF`, P2 `0x800000`–`0xBFFFFF`. Slots need fixed, 64 KiB-aligned addresses; `auto` put P2 at `0x42D000` |
+| G3 | **Fail with Altera's SPL.** The JTAG write verified (22 s). On power-on Altera's SPL (`2026.07`, Oct 13) printed "QSPI: Reference clock at 0 kHz" five times and restarted, then on each later pass "Trying to boot from RAM", "Unsupported Boot Device", and a loop. It never tried the SD card. Generation 1 with the same SPL reports 500000 kHz and boots from MMC1. Not yet separated: SDM ownership against the RSU layout (a standard-layout SDM-owned image, 183 bytes from generation 1, is built and unrun). The board went back to generation 1 by JTAG and booted |
+
+**JTAG note.** With an HPS-first image whose SPL is running, the chain shows the HPS debug port
+(`ARM_CORESIGHT_SOC_600`) as device 1 and the FPGA as device 2, so the Programmer needs `…jic@2`.
+With the SPL stopped or looping, the FPGA is device 1 again. Check `jtagconfig --enum` first.
+
+**Owner, 2026-12-05:** stay on Altera's stock generation 1 for now. The preference is to ship the
+vendor's firmware rather than our own build, while still aiming for a seamless install.
+
+## 6. Alternatives
 
 - **Stay on generation 1.** No self-restart, no flash updates without a PC, `qspiread` forever.
   Fine for a bench, not for users.
@@ -117,7 +135,7 @@ G1 and G2 run on the build host and touch no board. G3 to G6 need the board, the
 - **Write the flash through the HPS controller on generation 1.** Keeps the layout, but needs
   QSPI writes in U-Boot or Linux, which both audits exist to keep out, and still no restart.
 
-## 6. Consequences
+## 7. Consequences
 
 - One more JTAG write on the owner's board (D5), and possibly a rebuild of every core (§3).
 - `flash.scr` grows slot logic, and U-Boot a small RSU addition, both under the same audit.

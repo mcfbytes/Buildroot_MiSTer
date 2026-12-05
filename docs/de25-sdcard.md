@@ -164,7 +164,7 @@ label de25
 	menu label MiSTer DE25-Nano developer OS
 	kernel /Image
 	fdt /socfpga_agilex5_de25nano.dtb
-	append root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 ${de25_boot}
+	append root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0 ${de25_boot}
 ```
 
 `${de25_boot}` is expanded by U-Boot. `de25-boot/core.scr` sets it to `de25.boot_core=loaded`

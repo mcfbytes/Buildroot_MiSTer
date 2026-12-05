@@ -104,6 +104,16 @@ blkid_field() {
 	case "$_out" in *" $2=\""*) _l="${_out#* "$2"=\"}"; printf '%s' "${_l%%\"*}" ;; esac
 }
 
+# Random locally-administered unicast MAC; u-boot.txt must end in a newline.
+gen_mac() {
+	# shellcheck disable=SC2046  # hexdump's hex-only words into $1..$6 is the point
+	set -- $(hexdump -n6 -e '6/1 "%02x "' /dev/urandom)
+	[ $# -eq 6 ] || return 1
+	o1=$(( (0x$1 | 0x02) & 0xFE ))
+	printf '%02X:%02X:%02X:%02X:%02X:%02X' \
+		"$o1" "$((0x$2))" "$((0x$3))" "$((0x$4))" "$((0x$5))" "$((0x$6))"
+}
+
 flag_spend() {
 	dd if=/dev/zero of="$DISK" bs=512 seek="$FLAG_LBA" count=1 conv=notrunc,fsync 2>/dev/null || return 1
 	sync
@@ -315,6 +325,16 @@ for d in Scripts config; do
 	[ -d "/mnt/dst/$PRESEED_DIR/$d" ] || continue
 	if cp -a "/mnt/dst/$PRESEED_DIR/$d" /mnt/dst/; then log "pre-seed applied: $d/"; else log "pre-seed: WARNING $d/ failed (ignored)"; fi
 done
+# U-Boot imports linux/u-boot.txt, so its ethaddr gives the board one MAC for life (as on the DE10).
+stage="writing per-board MAC"
+if [ -s /mnt/dst/linux/u-boot.txt ]; then
+	log "linux/u-boot.txt already present -- keeping its MAC"
+elif mac="$(gen_mac)" && [ -n "$mac" ]; then
+	printf 'ethaddr=%s\n' "$mac" > /mnt/dst/linux/u-boot.txt || rescue "cannot write /linux/u-boot.txt on $P2"
+	log "per-board MAC = $mac"
+else
+	log "WARNING: could not generate a MAC; the board will pick a random one each boot"
+fi
 rm -rf "/mnt/dst/$PRESEED_DIR" 2>/dev/null || log "WARNING: could not remove $PRESEED_DIR/ (harmless clutter)"
 rm -f "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot remove $INSTALL_TOKEN from $P2"
 

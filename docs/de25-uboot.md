@@ -37,9 +37,11 @@ recovery. No power-loss-safe update path for it is demonstrated at this flash si
 > of §14.**
 
 The exception is U-Boot's `sdmflash` command (patch `0003`). It sends the SDM's own QSPI mailbox
-commands, and a preboot script runs it only for a crc-checked request on p1. The QSPI driver, the
-SPI-NOR stack and `sf`/`mtd`/`ubi` stay compiled out. The build audit (§7) pins the preboot line as
-the only caller.
+commands, and a preboot script runs it only for a crc-checked request on p1. `sf`/`sspi`/`mtd`/`ubi`
+stay compiled out. Since 2026-12-04 the QSPI driver and SPI-NOR stack are in, for the read-only
+`qspiread` only (§4.3). The build audit (§7) pins the preboot line as the only caller of `sdmflash`.
+That line also sets `fdt_high` (§6.3), deletes `linux_qspi_enable`, and finally imports p2's
+`linux/u-boot.txt`, whose `ethaddr` the installer writes, as on the DE10.
 
 §7 is the audit, symbol by symbol. The guard has to be structural rather than procedural
 ([`de25-implementation-path.md`](de25-implementation-path.md) §6.2): the danger is not `saveenv`, it
@@ -635,8 +637,8 @@ is inert on the DE10 tree. It checks three things, and the build fails on any:
    still asks to re-open the hazard.
 2. The **resolved `.config`** has none of them, and has `CONFIG_ENV_IS_IN_FAT=y`.
 3. The built **`u-boot.itb`**, by `strings`, carries no QSPI command string except the one documented
-   `linux_qspi_enable` line. When `sdmflash` is compiled in, `CONFIG_PREBOOT` must be exactly the
-   pinned line `MISTER_DE25_QSPI_PREBOOT`.
+   `linux_qspi_enable` line, and a bare `mtdparts=` (the MTD core's prefix parser). When `sdmflash`
+   is compiled in, `CONFIG_PREBOOT` must be exactly the pinned line `MISTER_DE25_QSPI_PREBOOT`.
 
 ---
 
@@ -815,7 +817,7 @@ first** **[V]**.
 |---|---|---|
 | p1 FAT32, MBR (no GPT), label `DE25BOOT`, type `0x1c` (hidden) | yes | U-Boot reads FAT on an MBR/DOS partition table (`CONFIG_DOS_PARTITION`). The label is not used by U-Boot. `part_dos.c` accepts type `0x1c` like any non-zero type ([`de25-sdcard.md`](de25-sdcard.md) §1) |
 | p1 holds `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `/extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` | yes | `/extlinux/...`, **not** `/boot/extlinux/...`; `/` is the first prefix tried |
-| append `root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio ${de25_boot}` | yes | extlinux's `append` **replaces** `bootargs` entirely; the fragment's `CONFIG_BOOTARGS` is only a hand-boot fallback. `${de25_boot}` is expanded by U-Boot (§15). `mem=479M` keeps Linux below the MiSTer windows at `0x9DF0_0000` **[V `post-image.sh`]** |
+| append `root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 ${de25_boot}` | yes | extlinux's `append` **replaces** `bootargs` entirely; the fragment's `CONFIG_BOOTARGS` is only a hand-boot fallback. `${de25_boot}` is expanded by U-Boot (§15). `mem=479M` keeps Linux below the MiSTer windows at `0x9DF0_0000` **[V `post-image.sh`]**. `net.ifnames=0` keeps `eth0` once `ethaddr` fixes the MAC: eudev names a permanent address `enx<mac>` **[V, owner's board, 2026-12-04]** |
 | SD enumerates as **`mmc 0`** | yes | the board DTS declares `aliases { mmc0 = &mmc; }`; `boot_targets=mmc0`, `bootcmd_mmc0=devnum=0`, `ENV_FAT_DEVICE_AND_PART="0:1"` all agree |
 | kernel format | **`Image`**, uncompressed | `BR2_LINUX_KERNEL_IMAGE=y`. Switching to `Image.gz` would change three files at once |
 | **MBR boot flag** | on p1 only | `scan_dev_for_boot_part` runs `part list mmc 0 -bootable devplist` and falls back to `devplist=1` only when **nothing** is bootable **[V, built env]**, so the flag *selects* which partition is scanned. `genimage-sdcard.cfg` sets `bootable = "true"` on **p1 only** **[V]**. Rule: p1 bootable or nothing bootable; never p2 |

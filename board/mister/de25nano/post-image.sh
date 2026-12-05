@@ -88,12 +88,14 @@ CONSOLE_ARG=ttyS0,115200
 # (docs/dts-mister-fpga-interface.md §7).
 MEM_ARG=479M
 UIO_ARG=uio_pdrv_genirq.of_id=generic-uio
+# A fixed MAC would otherwise get eudev's enx<mac> name; keep eth0 as on the DE10.
+IFNAMES_ARG=net.ifnames=0
 # ${de25_boot} is left for U-Boot to expand: de25-boot/core.scr sets it (docs/de25-uboot.md §15).
 # shellcheck disable=SC2016
 BOOT_CORE_ARG='${de25_boot}'
-BOOTARGS="root=$ROOT_DEV loop=linux/linux.img ro rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG $BOOT_CORE_ARG"
+BOOTARGS="root=$ROOT_DEV loop=linux/linux.img ro rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG $IFNAMES_ARG $BOOT_CORE_ARG"
 # The ext4 card: p2 is the root itself, read-write, so it can be edited and grown.
-BOOTARGS_EXT4="root=$ROOT_DEV rw rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG"
+BOOTARGS_EXT4="root=$ROOT_DEV rw rootwait console=$CONSOLE_ARG earlycon mem=$MEM_ARG $UIO_ARG $IFNAMES_ARG"
 
 die() {
 	echo "$prog: FATAL: $*" >&2

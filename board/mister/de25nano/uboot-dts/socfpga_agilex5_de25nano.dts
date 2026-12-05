@@ -148,6 +148,11 @@
 	status = "okay";
 };
 
+/* SPL reports the QSPI reference at 500 MHz on this board; the dtsi says 200. */
+&qspi_clk {
+	clock-frequency = <500000000>;
+};
+
 /* Read only: qspiread is the sole caller; no sf/sspi, no unlock (de25-uboot.md §7). */
 &qspi {
 	status = "okay";

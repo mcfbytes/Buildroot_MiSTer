@@ -1,6 +1,7 @@
 # ADR 0037 — DE25-Nano generation 2: an SDM-owned flash in an RSU layout
 
-**Status:** Proposed (2026-12-04), awaiting the owner's review. Nothing is built.
+**Status:** Accepted (2026-12-04, by the owner, as the route to SDM flash updates and a restart
+after them). The gates in §4 still confirm or reverse each part. Nothing is on a board yet.
 **Amends:** [ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md) D6, D6a and D6b. This turns
 D6b from a goal into a plan with gates, for the owner to accept or reject.
 **Source of record:** the owner's bench, 2026-12-04, the first day on generation 1 (ADR 0035

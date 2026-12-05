@@ -95,17 +95,17 @@ CONFIG_ENV_FAT_DEVICE_AND_PART="0:1"
 # DE10 habit. de25-boot-chain.md section 7 rows 10 and 11 exist because the
 # env guard alone does not cover them.
 #
-# LOCK 1 -- the controller driver. cadence_qspi is the ONLY way U-Boot can
-# reach this flash; the SD/MMC controller is a physically separate block, so
-# with this off no amount of sector arithmetic on mmcblk can touch boot flash.
-# CONFIG_CADENCE_QSPI is not set
-#
-# LOCK 2 -- the SPI-NOR stack above it. Without these, `sf` has nothing to
-# bind to even if a command survived.
-# CONFIG_DM_SPI_FLASH is not set
-# CONFIG_SPI_FLASH is not set
+# LOCKS 1 and 2, opened read-only (de25-uboot.md §7): generation 1 gives the HPS the
+# flash, so the hash check reads it through cadence_qspi. qspiread is the only caller.
+CONFIG_CADENCE_QSPI=y
+CONFIG_DM_SPI_FLASH=y
+CONFIG_SPI_FLASH=y
+CONFIG_SPI_FLASH_STMICRO=y
+CONFIG_CMD_SOCFPGA_QSPIREAD=y
+# UNLOCK_ALL (default y) writes the status register at probe.
+# CONFIG_SPI_FLASH_UNLOCK_ALL is not set
+# CONFIG_SPI_FLASH_LOCK is not set
 # CONFIG_SPI_FLASH_MTD is not set
-# CONFIG_SPI_FLASH_STMICRO is not set
 # CONFIG_SPI_FLASH_SPANSION is not set
 #
 # LOCK 3 -- the commands. Each of these can erase or write flash directly.
@@ -113,6 +113,8 @@ CONFIG_ENV_FAT_DEVICE_AND_PART="0:1"
 # has to be named here even though lock 2 already removes its subject.
 # CONFIG_CMD_SF is not set
 # CONFIG_CMD_SF_TEST is not set
+# sspi sends raw bytes on any SPI bus, the QSPI included.
+# CONFIG_CMD_SPI is not set
 # CONFIG_CMD_MTD is not set
 # CONFIG_CMD_MTDPARTS is not set
 # CONFIG_CMD_UBI is not set
@@ -120,7 +122,8 @@ CONFIG_ENV_FAT_DEVICE_AND_PART="0:1"
 # CONFIG_CMD_NAND is not set
 #
 # ... and the layers those commands sit on, so that nothing can re-select them.
-# CONFIG_MTD is not set
+# The SPI flash menu sits inside "if MTD"; with CMD_MTD, UBI and MTD env off, nothing calls its writers.
+CONFIG_MTD=y
 # CONFIG_DM_MTD is not set
 # CONFIG_MTD_UBI is not set
 # CONFIG_MTD_RAW_NAND is not set
@@ -319,4 +322,4 @@ CONFIG_CMD_SMC=y
 # fdt_high: booti put the kernel DTB at 0xbeb2e000, inside the FPGA reservations, where a core's
 # DDR writes zeroed it (de25-uboot.md §6.3). Kept below 0x9DF0_0000, inside the kernel's mem=479M.
 CONFIG_USE_PREBOOT=y
-CONFIG_PREBOOT="setenv fdt_high 0x9d000000; if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"
+CONFIG_PREBOOT="setenv fdt_high 0x9d000000; setenv linux_qspi_enable; if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 ${scriptaddr} de25-qspi/flash.scr && source ${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 ${scriptaddr} de25-boot/core.scr && source ${scriptaddr}; fi"

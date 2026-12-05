@@ -150,7 +150,7 @@ ifeq ($(call qstrip,$(BR2_TARGET_UBOOT_BOARD_DEFCONFIG)),socfpga_agilex5)
 # "^CONFIG_" and followed by "=" at the use site, so CONFIG_MTD matches
 # CONFIG_MTD= and CONFIG_MTD_UBI= (its own alternative) but never
 # CONFIG_SPL_MTD= or CONFIG_BLOBLIST_SIZE=.
-MISTER_DE25_QSPI_SYMS = ENV_IS_IN_UBI|ENV_IS_IN_SPI_FLASH|ENV_IS_IN_NAND|ENV_IS_IN_MMC|CADENCE_QSPI|DM_SPI_FLASH|SPI_FLASH[A-Z_]*|CMD_SF[A-Z_]*|CMD_MTD[A-Z_]*|CMD_UBI[A-Z_]*|CMD_NAND|MTD|DM_MTD|MTD_UBI|MTD_RAW_NAND|HANDOFF|BLOBLIST
+MISTER_DE25_QSPI_SYMS = ENV_IS_IN_UBI|ENV_IS_IN_SPI_FLASH|ENV_IS_IN_NAND|ENV_IS_IN_MMC|SPI_FLASH_UNLOCK_ALL|SPI_FLASH_MTD|CMD_SPI|CMD_SF[A-Z_]*|DFU[A-Z_]*|CMD_DFU|FASTBOOT|EFI_CAPSULE[A-Z_]*|CMD_MTD[A-Z_]*|CMD_UBI[A-Z_]*|CMD_NAND|DM_MTD|MTD_UBI|MTD_RAW_NAND|HANDOFF|BLOBLIST
 
 # Command strings that must not appear in the built FIT, plus the erase/write
 # verbs that would make one of them dangerous. Section 7 names the first three.
@@ -164,13 +164,13 @@ MISTER_DE25_QSPI_STRS = sf probe|sf erase|sf write|sf update|ubi part|ubi create
 # default-env variable `linux_qspi_enable` unconditionally (unlike
 # bootcmd_qspi, which is gated on CONFIG_CMD_SF and is genuinely absent here
 # [V, checked]), so the string is compiled into every socfpga_soc64 build. Its
-# CALLER is gated: board_prep_linux() (arch/arm/mach-socfpga/board.c:194-197)
-# runs it under `if (use_fit && IS_ENABLED(CONFIG_CADENCE_QSPI))`, and
-# CADENCE_QSPI is one of the symbols check 2 above has already proven absent
-# -- so this hook only ever reaches the strings check with that gate proven
-# closed in the same run. That is section 7's own "inert, and it is the
-# Kconfig gate that makes it so" row, re-derived per build instead of
-# asserted once in prose.
+# CALLER: board_prep_linux() (arch/arm/mach-socfpga/board.c:194-197) runs it
+# under `if (use_fit && IS_ENABLED(CONFIG_CADENCE_QSPI))`. CADENCE_QSPI is now
+# on for the read-only qspiread (de25-uboot.md section 7), so two other gates
+# keep it inert: CMD_SF, proven absent above, so `sf probe` is an unknown
+# command; and PREBOOT's `setenv linux_qspi_enable` deletes the variable. A
+# bare `mtdparts=` line is the MTD core's own read-only prefix parser
+# (drivers/mtd/mtd_uboot.c), and the strings check drops it.
 #
 # The exemption is deliberately the narrowest that lets the good build pass:
 # ONE occurrence, on a line starting with this exact text. Any second
@@ -183,7 +183,7 @@ MISTER_DE25_QSPI_STRS = sf probe|sf erase|sf write|sf update|ubi part|ubi create
 MISTER_DE25_QSPI_ENV_EXEMPT = linux_qspi_enable=if sf probe; then echo Enabling QSPI at Linux DTB
 # The one sanctioned writer: sdmflash, run only by this preboot line (de25-uboot.md §14).
 # Its second script, core.scr, only reads (§15; post-image.sh refuses one that writes).
-MISTER_DE25_QSPI_PREBOOT = setenv fdt_high 0x9d000000; if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 $${scriptaddr} de25-qspi/flash.scr && source $${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 $${scriptaddr} de25-boot/core.scr && source $${scriptaddr}; fi
+MISTER_DE25_QSPI_PREBOOT = setenv fdt_high 0x9d000000; setenv linux_qspi_enable; if test -e mmc 0:1 de25-qspi/flash.scr; then load mmc 0:1 $${scriptaddr} de25-qspi/flash.scr && source $${scriptaddr}; fi; if test -e mmc 0:1 de25-boot/core.scr; then load mmc 0:1 $${scriptaddr} de25-boot/core.scr && source $${scriptaddr}; fi
 
 define MISTER_UBOOT_DE25_QSPI_AUDIT
 	@set -eu; \
@@ -225,7 +225,7 @@ define MISTER_UBOOT_DE25_QSPI_AUDIT
 		echo "MiSTer QSPI-write audit: $$itb not found -- cannot check for embedded QSPI-write strings ($$doc1)" >&2; \
 		exit 1; \
 	fi; \
-	hits=$$(strings "$$itb" | grep -E "$$strs" | sed '/^$$/d' || true); \
+	hits=$$(strings "$$itb" | grep -E "$$strs" | sed '/^$$/d' | grep -vx 'mtdparts=' || true); \
 	bad=$$(printf '%s\n' "$$hits" | sed '/^$$/d' | grep -v -F -e "$$exempt" || true); \
 	nallowed=$$(printf '%s\n' "$$hits" | sed '/^$$/d' | grep -c -F -e "$$exempt" || true); \
 	nverbs=$$(printf '%s\n' "$$hits" | sed '/^$$/d' | grep -F -e "$$exempt" | grep -oE "$$strs" | grep -c . || true); \
@@ -234,8 +234,8 @@ define MISTER_UBOOT_DE25_QSPI_AUDIT
 		printf '%s\n' "$$hits" | sed '/^$$/d;s/^/  /' | cut -c1-120 >&2; \
 		echo "  The only permitted occurrence is ONE line, carrying ONE of these verbs, beginning:" >&2; \
 		echo "    $$exempt" >&2; \
-		echo "  ($$doc1's linux_qspi_enable row: inert only because CADENCE_QSPI is compiled out," >&2; \
-		echo "  which this hook has just re-proved against the resolved .config.)" >&2; \
+		echo "  ($$doc1's linux_qspi_enable row: inert because CMD_SF is compiled out, which this hook" >&2; \
+		echo "  has just re-proved, and PREBOOT deletes the variable.)" >&2; \
 		exit 1; \
 	fi; \
 	pre='$(MISTER_DE25_QSPI_PREBOOT)'; \

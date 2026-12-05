@@ -167,8 +167,12 @@ U-Boot default flip would have to get past. `ENV_IS_IN_SPI_FLASH` would put the 
 ### 4.3 QSPI: three locks on one door
 
 Driver, stack, commands (audit table in §7). `CADENCE_QSPI` is the only route from U-Boot to this
-flash and it is compiled out; the SPI-NOR stack above it is compiled out; every command that could
-reach either is compiled out; MTD and UBI are compiled out.
+flash. **Since 2026-12-04 locks 1 and 2 are open for reading only.** Generation 1 sets
+`QSPI_OWNERSHIP HPS`, so the SDM refuses sdmflash's QSPI_OPEN (error 0x81). §15's hash check reads the
+flash through the HPS's controller instead. Its only caller is `qspiread` (U-Boot patch `0004`),
+which has no erase or write verb. Lock 3 holds: every command that could write is compiled out
+(`sf`, `sspi`, `mtd`, `ubi`), and so are UBI and MTD environments. The board reports the chip as
+`n25q128a11`, 16 MiB **[V, owner's board, 2026-12-04]**.
 
 ### 4.4 DRAM
 
@@ -589,22 +593,25 @@ longer exist in the config.
 | `CONFIG_ENV_IS_IN_SPI_FLASH` | **off** (absent) | Yes: the environment would live in the QSPI | closed |
 | `CONFIG_ENV_IS_IN_NAND` / `_MMC` | **off** | no (wrong media) | stated so a default flip cannot re-open them silently |
 | `CONFIG_ENV_IS_IN_FAT` | **on**, `"0:1"` | no, SD only | the only env location |
-| `CONFIG_CADENCE_QSPI` | **off** | **Yes: the only controller driver that reaches the flash** | closed. Lock 1 |
-| `CONFIG_DM_SPI_FLASH` / `CONFIG_SPI_FLASH` | **off** (absent) | yes, via `sf`/MTD | closed. Lock 2 |
+| `CONFIG_CADENCE_QSPI` | **on** (since 2026-12-04) | **Yes: the only controller driver that reaches the flash** | read-only: its one caller is `qspiread` (patch `0004`). Lock 1, opened |
+| `CONFIG_DM_SPI_FLASH` / `CONFIG_SPI_FLASH` / `CONFIG_MTD` | **on** | yes, via `sf`/`mtd`, both off | read-only. Lock 2, opened; the SPI flash menu sits inside `if MTD` |
+| `CONFIG_SPI_FLASH_UNLOCK_ALL` / `_LOCK` | **off** | **Yes: `UNLOCK_ALL` (default y) writes status register 0 at probe on this Micron part** | closed; the audit refuses it |
+| `CONFIG_CMD_SPI` (`sspi`) | **off** | **Yes: raw SPI bytes on any bus, the QSPI included** (write-enable plus page program) | closed; the audit refuses it |
+| `CONFIG_CMD_SOCFPGA_QSPIREAD` | **on** | no: one verb, read | the §15 hash check's fallback |
 | `CONFIG_SPI_FLASH_MTD` | **off** | yes | closed |
-| `CONFIG_SPI_FLASH_STMICRO` / `_SPANSION` | **off** | the actual `MT25QU128` chip driver | closed |
+| `CONFIG_SPI_FLASH_STMICRO` / `_SPANSION` | STMICRO **on**, SPANSION off | the actual `MT25QU128` chip driver | needed by the read |
 | `CONFIG_CMD_SF` | **off** | **Yes: `sf erase` / `sf write`.** It is `default y if DM_SPI_FLASH`, so **on** in the stock config | closed. Lock 3 |
 | `CONFIG_CMD_SF_TEST` | **off** | yes; its help says "The test is destructive" | closed |
 | `CONFIG_CMD_MTD` | **off** | **Yes: `mtd erase` / `mtd write`.** On in the stock config | closed |
 | `CONFIG_CMD_MTDPARTS` | **off** | indirectly | closed |
 | `CONFIG_CMD_UBI` | **off** | **Yes: `ubi part` auto-formats a blank MTD.** On in the stock config | closed |
 | `CONFIG_CMD_UBIFS` | **off** | yes | closed |
-| `CONFIG_MTD` / `CONFIG_DM_MTD` / `CONFIG_MTD_UBI` | **off** | the layers the above sit on | closed. Needs patch `0001` (§8) |
+| `CONFIG_DM_MTD` / `CONFIG_MTD_UBI` | **off** | the layers the above sit on | closed. Needs patch `0001` (§8) |
 | `CONFIG_MTD_RAW_NAND` / `CONFIG_CMD_NAND` | **off** | no (no NAND on this board) | closed anyway |
 | `CONFIG_SPL_SPI_LOAD`, `SPL_SPI_FLASH_MTD`, `SPL_DM_SPI_FLASH`, `SPL_MTD` | **off** | our SPL never runs, so inert either way | closed for tidiness |
 | **`bootcmd_qspi`** (default env) | **absent** | **Yes, and this is the sharpest finding.** The stock `BOOTENV_DEV_QSPI` body in `include/configs/socfpga_soc64_common.h` is `"ubi detach; sf probe && … env select UBI; saveenv && ubi part root && …"`: a QSPI write *inside the default boot command*, reached by falling through `distro_bootcmd`. It is gated on `IS_ENABLED(CONFIG_CMD_SF)`, so turning `CMD_SF` off deletes the boot target **and** the env string | closed **[V, `boot_targets=mmc0` in the built default env]** |
 | **`bootcmd_nand`** (default env) | **absent** | same shape, `env select UBI; saveenv; ubi part root` | closed (gated on `CMD_NAND`) |
-| `linux_qspi_enable` (default env) | **present** | `board_prep_linux()` in `arch/arm/mach-socfpga/board.c:194-197` runs `run_command(env_get("linux_qspi_enable"), 0)` on every FIT-kernel boot, but that block is `if (use_fit && IS_ENABLED(CONFIG_CADENCE_QSPI))`, and `CADENCE_QSPI` is compiled out, so the call site does not exist in our binary **[V, read]**. Even if it did, the body starts `if sf probe` and `sf` is not a command here. We also boot via extlinux, not a FIT kernel (the weakest of the three arguments) | **inert; the Kconfig gate makes it so** |
+| `linux_qspi_enable` (default env) | **present** | `board_prep_linux()` in `arch/arm/mach-socfpga/board.c:194-197` runs `run_command(env_get("linux_qspi_enable"), 0)` on every FIT-kernel boot, under `if (use_fit && IS_ENABLED(CONFIG_CADENCE_QSPI))`. `CADENCE_QSPI` is on since 2026-12-04, so that gate is open. PREBOOT deletes the variable (`setenv linux_qspi_enable`), and its body starts `if sf probe`, which is not a command here. We also boot via extlinux, not a FIT kernel (the weakest of the three arguments) | **inert: deleted by PREBOOT, and `sf` is absent** |
 | `CONFIG_QSPI_BOOT` | **on** (inherited) | no. A `boot/Kconfig` media choice consumed only by NXP Layerscape and i.MX code **[V, tree-wide grep]** | **inert, argued** |
 | `CONFIG_SPI` / `CONFIG_DESIGNWARE_SPI` | **on** | no. A different controller (spi0/spi1 general-purpose pins), not the Cadence QSPI block behind the SDM | **inert, argued** |
 | RSU (`cmd/rsu.c`, `CONFIG_CMD_RSU`) | **does not exist** in mainline v2026.07 | — | not applicable **[V]** |
@@ -1084,7 +1091,7 @@ Steps, in order:
    `/media/fat/menu.rbf` (from any PC) turns the whole step off. The size must be between 64 KiB and
    16 MiB, or it is not loaded.
 3. **Pairing.** The core's HPS IO hash (pointer at `0x408`, hash at +`0x374`) must equal the one in
-   the flash at `0x200348`, which `sdmflash read` fetches (read only). A mismatch would make the SDM
+   the flash at `0x200348`. `sdmflash read` fetches it. When the image gives the HPS the flash, the SDM refuses that read, and `qspiread` fetches it through the HPS controller instead (§4.3). A mismatch would make the SDM
    refuse the core (the factory 25.1.1 firmware refuses 26.3 cores), so the script skips the load. A refused or failed load still boots Linux, dark.
 4. **The picture**, decompressed to `0xA100_0000` (inside `mister-fb`'s reservation, past
    `/dev/fb0`'s 8 MiB, so fbcon and `MiSTer_fb` never touch it): `de25-boot/install.raw.gz` ("DO NOT

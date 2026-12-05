@@ -1,0 +1,102 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Subject: [PATCH] arm: socfpga: soc64: add qspiread, a read-only QSPI command
+
+When the design in the configuration flash hands the flash to the HPS
+(QSPI_OWNERSHIP HPS), the SDM refuses its own QSPI mailbox commands, so
+sdmflash cannot read the flash. The HPS's Cadence QSPI controller can,
+but the only stock command on that path is sf, which also erases and
+writes. qspiread reads a range and has no other verb, so a board can
+check what its flash holds while CMD_SF and CMD_SPI stay out of the build.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+diff -ruN a/arch/arm/mach-socfpga/Kconfig b/arch/arm/mach-socfpga/Kconfig
+--- a/arch/arm/mach-socfpga/Kconfig	2026-12-04 21:54:03.439773718 -0600
++++ b/arch/arm/mach-socfpga/Kconfig	2026-12-04 21:54:03.448231233 -0600
+@@ -31,6 +31,16 @@
+ 	  from the HPS. No SPI flash driver is involved. It can also ask
+ 	  the SDM to reconfigure the chip from the flash.
+ 
++config CMD_SOCFPGA_QSPIREAD
++	bool "qspiread: read the QSPI flash through the HPS, and nothing else"
++	depends on ARCH_SOCFPGA_SOC64 && DM_SPI_FLASH
++	help
++	  Read a range of the configuration flash through the HPS's own
++	  Cadence QSPI controller, when the design in the flash gives the
++	  HPS the flash. The command has no erase or write verb, so a
++	  board that leaves CMD_SF and CMD_SPI out can read its flash
++	  without being able to change it.
++
+ config SPL_SIZE_LIMIT
+ 	default 0x10000 if ARCH_SOCFPGA_GEN5
+ 
+diff -ruN a/arch/arm/mach-socfpga/Makefile b/arch/arm/mach-socfpga/Makefile
+--- a/arch/arm/mach-socfpga/Makefile	2026-12-04 21:54:03.439810749 -0600
++++ b/arch/arm/mach-socfpga/Makefile	2026-12-04 21:54:03.448315142 -0600
+@@ -139,6 +139,7 @@
+ obj-$(CONFIG_SPL_ATF) += secure_reg_helper.o
+ obj-$(CONFIG_SPL_ATF) += smc_api.o
+ obj-$(CONFIG_CMD_SOCFPGA_SDMFLASH) += sdmflash.o
++obj-$(CONFIG_CMD_SOCFPGA_QSPIREAD) += qspiread.o
+ endif
+ 
+ ifdef CONFIG_ARCH_SOCFPGA_GEN5
+diff -ruN a/arch/arm/mach-socfpga/qspiread.c b/arch/arm/mach-socfpga/qspiread.c
+--- a/arch/arm/mach-socfpga/qspiread.c	1969-12-31 18:00:00.000000000 -0600
++++ b/arch/arm/mach-socfpga/qspiread.c	2026-12-04 21:54:03.451839437 -0600
+@@ -0,0 +1,55 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * qspiread: read the configuration flash through the HPS's Cadence QSPI
++ * controller. Read only by construction: the command has no other verb, and
++ * it is meant for builds without CMD_SF and CMD_SPI.
++ */
++
++#include <command.h>
++#include <dm/device.h>
++#include <mapmem.h>
++#include <spi.h>
++#include <spi_flash.h>
++#include <vsprintf.h>
++
++static int do_qspiread(struct cmd_tbl *cmdtp, int flag, int argc,
++		       char *const argv[])
++{
++	struct udevice *dev;
++	struct spi_flash *flash;
++	ulong off, addr, len;
++	void *buf;
++	int ret;
++
++	if (argc != 4)
++		return CMD_RET_USAGE;
++	off = hextoul(argv[1], NULL);
++	addr = hextoul(argv[2], NULL);
++	len = hextoul(argv[3], NULL);
++
++	ret = spi_flash_probe_bus_cs(CONFIG_SF_DEFAULT_BUS, CONFIG_SF_DEFAULT_CS,
++				     &dev);
++	if (ret) {
++		printf("qspiread: no flash on the HPS QSPI controller (%d)\n", ret);
++		return CMD_RET_FAILURE;
++	}
++	flash = dev_get_uclass_priv(dev);
++	if (!len || off >= flash->size || len > flash->size - off) {
++		printf("qspiread: 0x%lx+0x%lx is outside the %u-byte flash\n",
++		       off, len, flash->size);
++		return CMD_RET_FAILURE;
++	}
++
++	buf = map_sysmem(addr, len);
++	ret = spi_flash_read_dm(dev, off, len, buf);
++	unmap_sysmem(buf);
++	if (ret) {
++		printf("qspiread: read failed (%d)\n", ret);
++		return CMD_RET_FAILURE;
++	}
++	return CMD_RET_SUCCESS;
++}
++
++U_BOOT_CMD(qspiread, 4, 0, do_qspiread,
++	   "read the QSPI flash through the HPS (no write path)",
++	   "<flash offset> <addr> <len> - all hex");

@@ -148,15 +148,21 @@
 	status = "okay";
 };
 
+/* Read only: qspiread is the sole caller; no sf/sspi, no unlock (de25-uboot.md §7). */
+&qspi {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <10000000>;
+		spi-tx-bus-width = <1>;
+		spi-rx-bus-width = <1>;
+	};
+};
+
 /*
  * DELIBERATE OMISSIONS -- each one is a decision, not an oversight:
- *
- *   - NO &qspi and NO flash node. The QSPI holds the factory SDM firmware,
- *     the phase-1 bitstream and the factory SPL, and nothing we ship may
- *     write it (docs/de25-boot-chain.md section 7, rows 1/5/10/12). Leaving
- *     the node at the dtsi's "disabled" default means that even if a QSPI
- *     driver were somehow compiled in, nothing would probe. The fragment
- *     removes the driver too; this is the second lock on the same door.
  *
  *   - NO &nand. Same reasoning, plus the board has no NAND.
  *

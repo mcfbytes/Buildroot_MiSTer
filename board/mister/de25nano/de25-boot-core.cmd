@@ -50,7 +50,8 @@ if test "${bc_ok}" = yes; then
     test "${bc_ok}" = yes || echo "*** DE25: menu.rbf is not a core image; not loading ***"
 fi
 if test "${bc_ok}" = yes; then
-    sdmflash read 0x200000 ${bc_tmp} 0x1000 || setenv bc_ok no
+    # An image that gives the HPS the flash refuses sdmflash; the HPS controller reads it then.
+    sdmflash read 0x200000 ${bc_tmp} 0x1000 || qspiread 0x200000 ${bc_tmp} 0x1000 || setenv bc_ok no
 fi
 if test "${bc_ok}" = yes; then
     setexpr bc_hash ${bc_rbf} + ${bc_ptr}

@@ -9,6 +9,21 @@ rules_dir="$1/etc/udev/rules.d"
 # The DE10's CPU1 isolation and CPU0 writeback mask assume its two A9s; on the DE25 CPU1 is an A55.
 # Not shipped until the big.LITTLE layout is decided (DP-6, docs/cpu-isolation.md).
 rm -f "$1/etc/init.d/S02writeback-cpumask" "$1/etc/init.d/S03cpu-isolation" "$1/usr/sbin/mister-cpu-isolation"
+# Main starts at sysinit, before rcS: give it the core loader, /run/fpga and its sysctls first.
+inittab="$1/etc/inittab"
+main_line='::sysinit:/media/fat/MiSTer &'
+if ! grep -qxF "$main_line" "$inittab"; then
+	echo "post-build.sh(de25nano): FATAL: $inittab has no '$main_line' line" >&2
+	exit 1
+fi
+if ! grep -qxF '::sysinit:/sbin/modprobe de25-fpga-load' "$inittab"; then
+	awk -v m="$main_line" '$0 == m {
+		print "::sysinit:/sbin/modprobe de25-fpga-load"
+		print "::sysinit:/etc/init.d/S12fpga-stage start"
+		print "::sysinit:/sbin/sysctl -q -p /etc/sysctl.d/10-compaction.conf"
+	} { print }' "$inittab" > "$inittab.new" && mv "$inittab.new" "$inittab"
+fi
+
 dts="$board_dir/socfpga_agilex5_de25nano.dts"
 
 missing=""

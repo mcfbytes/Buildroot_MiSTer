@@ -550,6 +550,26 @@ else
 	fi
 fi
 
+# ADR 0022 on the DE25 too: client-only NFS. Its defconfig needs the DE10's explicit
+# `# BR2_PACKAGE_NFS_UTILS_RPC_NFSD is not set`, or the server, rpcbind and CONFIG_NFSD come back.
+if [ ! -d "$DE25_TARGET" ]; then
+	skip "DE25 rootfs: no NFS server or rpcbind" "no $DE25_TARGET -- the DE25 stack has not been built"
+else
+	_de25_nfs=""
+	for _p in usr/sbin/rpc.nfsd usr/sbin/rpc.mountd usr/sbin/exportfs usr/sbin/rpcbind etc/init.d/S60nfs etc/init.d/S30rpcbind; do
+		[ -e "$DE25_TARGET/$_p" ] && _de25_nfs="$_de25_nfs $_p"
+	done
+	_de25_kc=$(find "$ROOT/output-de25/build" -maxdepth 2 -path '*/linux-[0-9]*/.config' 2>/dev/null)
+	for _c in $_de25_kc; do
+		grep -q '^CONFIG_NFSD=' "$_c" && _de25_nfs="$_de25_nfs CONFIG_NFSD(${_c#"$ROOT"/})"
+	done
+	if [ -n "$_de25_nfs" ]; then
+		fail "DE25 rootfs: no NFS server or rpcbind" "found:$_de25_nfs -- BR2_PACKAGE_NFS_UTILS_RPC_NFSD back at its default y in the DE25 defconfig?"
+	else
+		pass "DE25 rootfs: no NFS server or rpcbind, CONFIG_NFSD unset (ADR 0022)"
+	fi
+fi
+
 # =============================================================================
 section "ABI / stock-binary smoke (P2.2 + P2.8 core checks)"
 # =============================================================================

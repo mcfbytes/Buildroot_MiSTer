@@ -682,6 +682,8 @@ CONFIG_AFFS_FS=y
 # docs/de25-kernel-config.md §9; it was removed as a separate symbol after 6.18
 # and NFSv4.1 is unconditional in 7.x.
 CONFIG_NFS_FS=y
+# Client only (ADR 0022): nfs-utils' RPC_NFSD fixup would turn the server on.
+# CONFIG_NFSD is not set
 CONFIG_NFS_V2=y
 CONFIG_NFS_V4=y
 CONFIG_NFS_V4_2=y

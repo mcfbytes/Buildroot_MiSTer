@@ -23,7 +23,7 @@ every boot U-Boot loads the Menu core (`/media/fat/menu.rbf`) and releases it
 often as needed. A warm reboot keeps whatever core is loaded; a power cycle clears it. Records:
 ADR 0035 §5, [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12.
 
-The prebuilt Main (`package/de25-main`, v0.7.0) adopts the Menu core U-Boot loaded: it takes
+The prebuilt Main (`package/de25-main`, v0.7.1) adopts the Menu core U-Boot loaded: it takes
 over `RUN` and the scan-out, and moves `BASE` to `/dev/fb0` (§6) **[S: not yet run on a DE25]**. It reaches the fabric only
 through `/dev/fb0` and the `/dev/mister` UIO nodes (§5), never `/dev/mem`.
 

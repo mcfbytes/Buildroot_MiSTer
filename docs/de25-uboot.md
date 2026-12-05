@@ -1116,7 +1116,7 @@ Steps, in order:
    carries `${de25_boot}`, which U-Boot expands.
 
 **Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`, and only marks
-`core-ok`. The card ships a prebuilt Main (`package/de25-main`, v0.7.0, static aarch64) as
+`core-ok`. The card ships a prebuilt Main (`package/de25-main`, v0.7.1, static aarch64) as
 `/media/fat/MiSTer`. It adopts the running Menu core: it takes over RUN and the scan-out and moves
 BASE to its own framebuffer (`fb0` at `0xA000_1000`), so the picture stays up until Main draws. Main
 uses `/dev/fb0` and the `/dev/mister` UIO nodes (`ddr-aperture` for its three 8 MiB slots), never

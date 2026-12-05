@@ -619,7 +619,7 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 |---|---|---|---|
 | U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: p1's `mister-payload/menu.rbf`), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | not yet run on a board **[S]**; the underlying `fpga load` worked once from U-Boot on the bench **[V]** |
 | `package/de25-fpga-load` | runtime, from Linux | writes a file name to `/sys/class/misc/de25-fpga-load/load`; loads `/lib/firmware/<name>` (or the staging directory) as a full image | **[V]** on #318's bench, 2026-12-01 |
-| Main (`package/de25-main`, v0.7.0) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) | not yet run on a board |
+| Main (`package/de25-main`, v0.7.1) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) | not yet run on a board |
 
 ### 12.2 #318, 2026-11-26/27
 

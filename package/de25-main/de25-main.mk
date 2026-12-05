@@ -5,7 +5,7 @@
 ################################################################################
 
 # Prebuilt and statically linked; runs as Main when installed as /media/fat/MiSTer.
-DE25_MAIN_VERSION = v0.7.0
+DE25_MAIN_VERSION = v0.7.1
 DE25_MAIN_SITE = https://github.com/mcfbytes/Tasty_MiSTer/releases/download/$(DE25_MAIN_VERSION)
 DE25_MAIN_SOURCE = tasty-aarch64
 DE25_MAIN_EXTRA_DOWNLOADS = \

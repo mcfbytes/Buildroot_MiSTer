@@ -203,7 +203,7 @@ description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
 | `de25-boot/boot.raw.gz`, `install.raw.gz` | the pictures: the boot picture, and "DO NOT POWER OFF" for the install boot |
 | `de25-boot/install-flag.bin` | the installer flag, as a file U-Boot can read |
 | `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
-| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202.{rbf,json}`, `_Console/NES_OCRAM_20261202.{rbf,json}` | the prebuilt Main (`package/de25-main`, v0.7.0), the Menu core (`package/de25-menu-core`), the two NES cores (`package/de25-nes-core`; the OCRAM one needs a Main with OCRAM support for its mailbox) and their manifests; the installer copies them to `/media/fat` |
+| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202.{rbf,json}`, `_Console/NES_OCRAM_20261202.{rbf,json}` | the prebuilt Main (`package/de25-main`, v0.7.1), the Menu core (`package/de25-menu-core`), the two NES cores (`package/de25-nes-core`; the OCRAM one needs a Main with OCRAM support for its mailbox) and their manifests; the installer copies them to `/media/fat` |
 
 ### First-boot QSPI update
 

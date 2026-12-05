@@ -86,7 +86,7 @@ The chain explained step by step, with what can be changed at each step:
 | Base generation 1 (candidate): Altera's stock 26.3 image | **hash test 1 passes [V 2026-11-28]**; test 2 partly (a framework core keeps the hash, 2026-11-30) | — | the first load over it |
 | First-boot flash write (U-Boot through the SDM) | built and reviewed | not run | first run |
 | U-Boot loads the Menu core, with the pairing check and the picture | every branch run in a sandbox U-Boot | not run | first run |
-| Main (prebuilt, v0.7.0), adopting the Menu core | packaged | not run | first run |
+| Main (prebuilt, v0.7.1), adopting the Menu core | packaged | not run | first run |
 | Menu core with the scan-out block | built against generation 1, in its own repository | not run | first run |
 | User documentation | drafted, times unmeasured | — | — |
 

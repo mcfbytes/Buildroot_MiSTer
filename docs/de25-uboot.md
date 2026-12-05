@@ -293,19 +293,30 @@ DTB gives a console on a pin nobody wired, and a board that looks dead.
 
 ### 5.1 The `&mmc` block
 
-**What ships:** `bus-width = <4>; sd-uhs-sdr50; max-frequency = <50000000>;`,
-`sdhci-caps-mask = <0x00000006 0x00200000>;` and socdk's `cdns,*` PHY values. The `sd-hs` values are
-also copied into the `*-emmc-sdr` slots. U-Boot settles on **UHS SDR50, 4-bit**. Hardware
-evidence: 10 of 10 cold boots on master with `mmc info` showing UHS SDR50 at 50 MHz, 4-bit, and a
-clean full-card `dd` **[V, #318, 2026-11-24]**. Before the caps mask and PHY changes, SD failed on
-about 2 of 5 cold boots ("No partition table", `-110` on voltage select, "no tuning point found").
+**What ships (since 2026-12-04):** `bus-width = <4>; cap-sd-highspeed; max-frequency = <50000000>;`,
+`sdhci-caps-mask = <0x00000007 0x00200000>;` and socdk's `cdns,*` PHY values. U-Boot settles on **SD
+high speed at 3.3 V, 50 MHz, 4-bit**, the mode Linux runs. No UHS mode is offered, so U-Boot never asks a
+card to switch to 1.8 V.
+
+**Why UHS went.** On the owner's board a SanDisk Ultra 64 GB A1 failed every U-Boot init with
+`Card did not respond to voltage select! : -110`, under 2026.07 and 2026.10, cold and after a reinsert
+**[V, owner's board, 2026-12-04]**. In `drivers/mmc/mmc.c`, `sd_send_op_cond()` sets `OCR_S18R`, the card
+accepts, and `mmc_switch_voltage()` fails, because no `vqmmc` regulator moves the board's SD level
+shifter. The fallback `mmc_power_cycle()` does nothing without a `vmmc`, so the card stays in the
+half-done CMD11 state with DAT[3:0] held low (SRS09 `0x010700f0`), and the 3.3 V retry times out. The
+factory SPL never asks for UHS and reads the card. Another card (ASTC 32 GB) tolerated the failed
+switch and ran "UHS SDR50"; #318's 10/10 boots (UHS SDR50, 2026-11-24) were on such a card. With the
+mask above, the SanDisk runs SD High Speed at 50 MHz: the Menu core reads at 17.7 MiB/s.
+
+**Earlier evidence.** Before the caps mask and PHY changes, SD failed on about 2 of 5 cold boots on
+#318's board ("No partition table", `-110` on voltage select, "no tuning point found").
 
 **What Terasic's own board support does** (public branch `de25-nano-v2025.01`,
 `socfpga_agilex5_de25_nano-u-boot.dtsi`): `bus-width = <4>; sd-uhs-sdr50; cap-mmc-highspeed;`, the
 dev kit's PHY values unchanged and **no vmmc/vqmmc regulator**. The tester's factory itb runs SDR50
-on 10 of 10 boots like that, so the 1.8 V switch works without a regulator driver and
-`sd-uhs-sdr50` is copied. No regulator phandles are declared, because socdk's (`<&portb 3>`) are
-dev-kit wiring.
+on 10 of 10 boots like that, on a card that tolerates a failed 1.8 V switch. We copied
+`sd-uhs-sdr50` until 2026-12-04, when it wedged a SanDisk card (above). No regulator phandles are
+declared. Altera's DE25 tree puts `vqmmc` on `<&portb 3>`; it has not been run on our board.
 
 **`sdhci-caps-mask` is a u64, so the first cell is CAPS1.** U-Boot (`sdhci.c:871-876`) and Linux
 (`sdhci_read_caps`) both read the property with `*_read_u64` and apply `lower_32_bits` to
@@ -353,10 +364,10 @@ on its own timings (`de25-dts-rationale.md` §2.8).
 - "no tuning point found": the caps mask is not hiding a UHS mode.
 - `Retrieving file: /Image` stalling, or CRC errors: the `emmc-sdr` PHY values. Try socdk's SDR50
   stanza above.
-- `-110` on voltage select, or a card that intermittently goes missing: controller state. Check
-  that patch `0002` applied.
-- Rollback ("golden" setting): drop `sd-uhs-sdr50`, set `max-frequency = <25000000>`, and use mask
-  `<0x00000007 0x00200000>`, which is 4-bit default speed.
+- `-110` on voltage select on every boot: a UHS mode is offered and the card took the 1.8 V switch
+  (above). Only a power cycle frees the card. Otherwise, controller state: check that patch `0002` applied.
+- Rollback below high speed: drop `cap-sd-highspeed` and set `max-frequency = <25000000>`, which is
+  4-bit default speed.
 - `dd if=/dev/mmcblk0 of=/dev/null bs=1M` under Linux is the independent check of the card.
 
 **Deliberate omissions:** no `&qspi` and no flash node (the node stays at the dtsi's `disabled`
@@ -874,7 +885,7 @@ in the log.
 | U-Boot 2026.07 + TF-A v2.16.0 boot this board | **[U]** needs hardware |
 | The factory SPL accepts our unsigned crc32 FIT | **[V]** by the boot results above, and by reference: the `u-boot.itb` on Terasic's factory SD image (`de25_nano_revA_sdcard_console_v1.1.img`, partition 1) has the same shape (crc32 only, no signature value; U-Boot `2025.01-gd0f8813fd6bf`, whose defconfig sets `SPL_FIT_SIGNATURE=y` with no keys in the SPL DTB, i.e. hash-only) |
 | Altera's 26.3 SPL accepts the same FIT and loads it from the hidden `0x1c` p1 | **[U]** owed (§14) |
-| The SD controller works with our `&mmc` block (UHS SDR50) | **[V, #318]** 10/10 cold boots, clean `dd` |
+| The SD controller works with our `&mmc` block (SD high speed, 3.3 V) | **[V, owner's board, 2026-12-04]** SanDisk and ASTC cards; UHS SDR50 had 10/10 on #318 but wedges some cards (§5.1) |
 | DRAM is 1 GiB at `0x8000_0000` | **[U, vendor declaration]** the `DDR:` lines settle it |
 | The TF-A v2.16.0 tag signature is authentic | **[V]** against the tagger's self-published key (`arm-trusted-firmware.hash`) |
 | BL31 carries TF-A patch `0002` (FPGA service path) | **[V]** the tester confirmed it in their loads, 2026-12-01 |
@@ -892,7 +903,7 @@ in the log.
    way.
 2. **`CONFIG_HANDOFF` off with a declared 1 GiB** (§4.4), not `CONFIG_BLOBLIST_ADDR=0x72000`.
    Revisit only if the board reports the wrong size.
-3. **`&mmc`** as in §5.1: socdk's silicon-validated PHY timings, UHS SDR50. The rollback is in §5.1.
+3. **`&mmc`** as in §5.1: socdk's silicon-validated PHY timings, SD high speed at 3.3 V (no UHS).
 4. **No seeded `uboot.env`** (§10).
 5. **`CONFIG_FS_EXFAT=y`**: the two-stage exFAT layout is the target (ADR 0029 D11), and §15 reads
    p2.

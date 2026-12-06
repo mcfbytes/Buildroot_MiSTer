@@ -164,6 +164,12 @@ before; the framework's `tb/de25/de10_same.sh` checks that.
 3. Connect `locked` to something that can be read. An unlocked PLL still produces a clock.
 4. Measure every clock on the board with the probe before believing a symptom.
 
+**The same fault a second time (2026-12-06).** The rule applies to the framework's own PLLs as
+well. A project with the fabric-side LPDDR4 moves `pll_audio` to an HVIO site, and the first such
+builds left it on `CLK_50M`: no HDMI audio and no transmitter set-up, behind a picture that
+looked right ([`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md), PLL sites). The framework's lint
+now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO site.
+
 ## 6. Open
 
 - **One load with no PLL locked.** On 2026-12-05 one load of a test build showed all four PLLs

@@ -74,11 +74,41 @@ The device has eleven I/O PLL sites. What we know of them:
 | `IOPLL_X63_Y0_N91` | bank 2A | the core's PLL |
 | `IOPLL_X106_Y53_N346` | bank 6, V16's own | the 100 MHz DDR-clock PLL |
 | `IOPLL_X106_Y2_N346` | bank 6 | a core's second PLL (PSX's video clock) |
-| `IOPLL_X121_Y6_N846` | bank 6 | audio PLL (moved here from `IOPLL_X63_Y0_N0`) |
+| `IOPLL_X121_Y6_N846` | bank 6 | audio PLL (moved here from `IOPLL_X63_Y0_N0`), on the DDR-clock PLL's reference; see below |
 | `IOPLL_X121_Y31_N846`, `IOPLL_X1_Y3_N346` | bank 6 | free |
 
 The bank-6 site names come from a small fit that asked for more PLLs than could be routed from
 V16 directly; its error message lists the sites it considered.
+
+Only a project that builds the memory moves the video and audio PLLs. A project without it keeps
+the video PLL at `IOPLL_X63_Y0_N84` and the audio PLL at `IOPLL_X63_Y0_N0`.
+
+**The audio PLL needs a different reference at its new site.** A bank-6 PLL locks only on a
+reference that already runs when the fabric enters user mode
+([`de25-core-clocks.md`](de25-core-clocks.md)). `CLK_50M` starts later, at the release. Every
+build up to 2026-12-06 left the audio PLL on `CLK_50M` there, and its clock domain never left
+reset:
+
+| Reading | Builds at the old sites | Builds with the memory |
+|---|---|---|
+| scan-out `STATUS` bit 7 (HDMI transmitter set-up done) | 1 | 0, in every sample |
+| `DDR_STAT` ports open | both | the core's only |
+| frames per second | 60.0 | 60.0 |
+
+So there was no HDMI audio, the transmitter's set-up never ran, and the palette port never
+opened. The picture hid it: the transmitter keeps the set-up of the core loaded before, and the
+Menu has no sound. The memory results in this document stand, because none of those tests uses
+the audio clock.
+
+The fix: with the memory built, the audio PLL takes the reference of the 100 MHz DDR-clock PLL,
+which runs from user mode, and a reset of its own holds it until the release. The framework's
+lint fails a fit that has the video PLL, or the audio PLL without the memory, at a bank-6 site.
+**The fix has not yet run on a board.**
+
+A clock gate after the audio PLL, which is what a core's PLL at such a site uses, does not fit
+beside the PSX core's own: the fitter found no site for the PSX video clock's gate (error
+175001). The PLLs at `IOPLL_X121_Y6_N846` and `IOPLL_X106_Y2_N346` reach the same clock-gate
+input, at `CLKGATE_X121_Y51`. So only one gated PLL output fits in that corner of bank 6.
 
 ## The probe
 
@@ -286,6 +316,8 @@ where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
   core that expects zeroed RAM must clear it itself.
 - **`IOPLL_X63_Y0_N84` is the EMIF's.** A core PLL placed there by an older project file fails
   the fit once the memory is enabled.
+- **A picture does not prove the HDMI set-up ran.** The transmitter keeps the previous core's
+  set-up. Read scan-out `STATUS` bit 7 after the load (PLL sites, above).
 - **A bench tool that maps the window with `/dev/mem` gets device memory.** Unaligned accesses
   fault there. Python's `struct` reads a 32-bit word as four byte accesses; `memoryview.cast("I")`
   makes one.
@@ -294,6 +326,7 @@ where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
 
 ## Open
 
+- The audio PLL's new reference on the board (PLL sites, above).
 - A cold power-on calibration with equalisation off.
 - PSX on `DDRAM2` on the board: gameplay, the core-drawn framebuffer route, and the HD OSD tear
   measured again.

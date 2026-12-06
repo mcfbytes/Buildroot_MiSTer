@@ -1,8 +1,9 @@
 # DE25-Nano: a core's clocks, and the PLL that never locked
 
-**Status as of 2026-12-05.** Bench notes from the PSX port. One fault is explained, fixed and
+**Status as of 2026-12-06.** Bench notes from the PSX port. One fault is explained, fixed and
 confirmed on the bench (the PSX core's video clock). One observation is not explained (§6).
-§7 (clock accuracy and a PAL clock) was added on 2026-12-06 and is desk work plus trial fits.
+§7 (clock accuracy and a PAL clock) was added on 2026-12-06. Its PAL clock (§7.3) is built and
+ran on the board that day; its closer core clock (§7.2) is desk work and trial fits.
 Sources: the
 core framework's `de25/README.md` ("Clocks and resets") in the fork `mcfbytes/PSX_MiSTer`, and
 the bench readings quoted here.
@@ -182,12 +183,13 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   explained. Altera's rule (§4.4) covers these three PLLs as well: they work on a late reference
   without being promised to. Moving them to `PLL_REFCLK` with gated outputs would put every PLL
   inside the rule; the SDRAM clock's phase against a gated core clock must then be measured again.
-- **No PAL clock and no fast-forward.** The DE10 retunes the video PLL at run time (53.693 MHz
-  NTSC, 53.203 MHz PAL, 85 MHz fast-forward). The DE25 clock is fixed at NTSC, so a PAL game's
-  video timing runs about 0.9% fast and fast-forward does not speed up. Candidates: a
-  reconfigurable HVIO IOPLL (it needs an explicit recalibration after each change), or a PLL per
-  rate behind a glitch-free clock multiplexer. The second form fits (§7.3); it has not run on a
-  board, and it waits for the owner's decision.
+- **No fast-forward.** The DE10 retunes the video PLL at run time (53.693 MHz NTSC, 53.203 MHz
+  PAL, 85 MHz while fast-forward is held). The DE25's PLLs are fixed, so each rate is a PLL of
+  its own behind a glitch-free selector. NTSC and PAL are built (§7.3, on the board
+  2026-12-06). The 85 MHz rate is not: it would take a third PLL (one bank-6 site is left) and
+  a third selector input, for a convenience that is not part of running a game correctly. The
+  owner asked for PAL before the release, not for this. A reconfigurable HVIO IOPLL was the
+  other candidate; it needs an explicit recalibration after each change and was not tried.
 - **The core clocks are 432 ppm slow.** §7 lists what a closer clock would cost.
 - **The HDMI output is a fixed 60.000 Hz.** The core's 59.9 fields a second do not divide into
   it, so a frame repeats now and then. The DE10 hides this by tuning its pixel clock to the
@@ -202,7 +204,8 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
 ## 7. How close the clocks can get
 
 Worked out on 2026-12-06 for two questions: the core clocks' 432 ppm, and a PAL video clock.
-Nothing in this section has run on a board, and only §7.3 has been through a fit.
+The PAL clock (§7.3) is in the PSX release candidate and ran on the board. The closer core clock
+(§7.2) has not left the trial fits.
 
 ### 7.1 The limits
 
@@ -224,9 +227,7 @@ must divide by 6, so that 1x, 2x and 3x are exact. The search script is not in a
 
 A cascade here means the first PLL's output through the clock network into the second PLL's
 reference, not the dedicated cascade path, which the HVIO sites do not have. The generator
-accepts the counter sets. No fit has been run, so two things are open: whether a bank-6 PLL's
-second output counter can drive a global clock to the core PLL in bank 2A, and whether one more
-clock gate has a site.
+accepts the counter sets. The trial fits below found the tool's rules for it.
 
 What a cascade changes besides the frequency:
 
@@ -237,6 +238,73 @@ What a cascade changes besides the frequency:
 
 For scale: 432 ppm is 0.043%, about 1.6 seconds an hour, or about 245 CPU cycles in each frame
 of about 565,000. An oscillator's own tolerance is usually tens of ppm.
+
+**Trial fits, 2026-12-06.** The owner asked for a trial of the third row (+1.1 ppm) on top of
+the PAL commit: the core PLL's reference from the NTSC video PLL's second output counter. A
+trial branch, not for release. Quartus calls this "core clock network cascading" and has rules
+for it that the generator's counter check does not show:
+
+| Trial | Stops at | What the tool says |
+|---|---|---|
+| the core PLL's reference wired to the video PLL's output | synthesis, error 20181 | the downstream PLL needs a `permit_cal` input, tied to the upstream PLL's `locked` |
+| the same with `permit_cal` | fitter, error 22851 | the upstream PLL must be generated as an upstream |
+| the same with the upstream option | fitter, error 175005 | the video PLL's site, `IOPLL_X106_Y2_N346`, has no `CAN_CASCADE` |
+| the two PLLs' sites exchanged | fitter, error 175005 | the same site, now for the core PLL |
+
+So both ends of a cascade need a site that can cascade, and the bank-6 HVIO sites cannot be
+either end. That rules out the rows of the table that start from the video PLL, `pll_ddr` or
+`pll_audio` where those sit in bank 6, and it rules out a first-stage PLL of its own there.
+
+What is left for a project with the fabric memory: the bottom I/O bank has three IOPLLs, the
+memory's controller holds one (`IOPLL_X63_Y0_N84`), and the other two are `pll_pix` (`N0`) and
+the core PLL (`N91`). The top bank's three are the HPS memory's bank, where a fabric PLL
+changes the HPS IO hash. Leaving out PAL frees nothing: the PAL PLL is at an HVIO site.
+
+| Option | Error | Cost |
+|---|---|---|
+| A: `pll_pix` as the upstream, its VCO 2970 MHz / 57 = 52.105263 MHz, then 39 / 1 / 60 | -11.2 ppm | a third output on `pll_pix` and a reference port to the core, both in the framework; the core PLL's reference starts when `pll_pix` locks |
+| B: move `pll_pix` to the last free HVIO site, so the video PLL can take `N0` | +1.1 ppm | `HDMI_TX_CLK`'s timing (+0.13 ns setup today) and `pll_pix`'s reference have to be redone |
+| C: stay at one PLL | -432 ppm | none |
+
+The owner chose a trial of A on 2026-12-06. It fits. The trial branch is
+`de25-psx-cascade-pix-trial`; the same change written for release is `de25-psx-r4-casc`, and
+its build `r4` is byte for byte the trial's second build:
+
+| | `r3` (one PLL) | the trial |
+|---|---|---|
+| Core clock | 33.854167 MHz, -432 ppm | 33.868421 MHz, -11.2 ppm |
+| Core PLL | 50 MHz x 195 / 4 / 72 | 52.105263 MHz x 39 / 1 / 60 |
+| PLL sites, all eight | | the same |
+| HPS IO hash | | the same |
+| `HDMI_TX_CLK` setup / hold | +0.130 / +0.907 ns | +0.137 / +0.904 ns |
+| Core 3x clock, worst setup | +2.843 ns | +2.772 ns |
+| `SDRAM_CLK`, PLL output to pin | 6.776 ns | 6.820 ns |
+| SDRAM clock phase | 4923 ps | 4921 ps |
+| Uncertainty the analyser applies to the 3x clock | 0.070 ns | 0.100 ns |
+
+Three things about it:
+
+- **One path is declared untimed.** `pll_pix`'s lock output goes to the core PLL's `permit_cal`.
+  The analyser times it from the 50 MHz reference to the 52.1 MHz cascade clock, 0.2 ns apart,
+  across 4.5 ns of routing, so it fails by 4.7 ns in any placement. The signal is a level that
+  only orders the two calibrations, so `de25_lw.sdc` cuts it. No vendor note was found that
+  says to; it is a judgement.
+- **Start-up.** The release opens `CLK_50M`; `pll_pix` leaves reset on its third edge and
+  locks; the core PLL leaves reset 15 cycles after the release and calibrates when `pll_pix`
+  reports lock. A warm reboot resets neither.
+- **It ties the core clock to the HDMI pixel clock.** `pll_pix` must stay at 148.5 MHz. A later
+  change that retunes `pll_pix` to lock the HDMI frame rate to the core would move the core
+  clock with it, and this cascade would have to go or change.
+
+For the framework it is one more output on `pll_pix`, two `emu` ports under a macro, and a
+per-project file with the numbers. A project without the file and the macro gets the same IP
+and ports as before, so the Menu and other cores do not change.
+
+Not yet known: how the core PLL locks on a reference that arrives over a global clock line,
+and whether the SDRAM passes at CL2 with it. Both need the board: MemTest with the same
+reference (build `r2`, 101.605263 MHz at 4921 ps), then the PSX build. The probe variant of
+the trial missed `HDMI_TX_CLK` setup by about 0.1 ns in two fits, through 0.25 ns less skew on
+the pixel clock's network, so its picture is not evidence about the cascade.
 
 ### 7.3 A PAL video clock, target 53.203425 MHz
 
@@ -252,7 +320,7 @@ of about 565,000. An oscillator's own tolerance is usually tens of ppm.
 
 **Trial fit, 2026-12-06.** The PSX release candidate plus a second fixed video PLL from 50 MHz
 (+32 ppm) and Altera's clock-control IP as a glitch-free two-input selector, switched by the
-core's region flag. A trial branch, not for release.
+core's region flag.
 
 | PAL PLL site | Result |
 |---|---|
@@ -266,4 +334,23 @@ the video clock's gate, so the design still has four clock gates and no more glo
 before. The selector is 6 registers and about 4 ALMs of logic ahead of its clock gate: both video
 clocks pass through logic cells before the clock network. One bank-6 PLL site stays free.
 
-Open: the PAL PLL's lock, the field rate with a PAL disc, and a region change, all on the board.
+**In the release candidate, and on the board (2026-12-06).** The owner ruled that PAL goes in
+before the release. The clean form uses the bank 6H site. In the framework it is one more file,
+`de25/vid_alt_mhz`: a project that has it gets a second video PLL at that rate and the selector
+IP generated. Both PLLs run all the time on `PLL_REFCLK`; the core's region flag picks one, the
+same flag that retunes the DE10's PLL. The build (`r3`): no negative slack, HPS IO hash
+unchanged, 44,131 ALMs, `HDMI_TX_CLK` setup +0.130 ns and hold +0.907 ns, both video clocks
+setup +8.59 ns and hold +0.092 ns.
+
+| Reading on the board | NTSC disc | PAL disc (MediEvil, Europe) | NTSC disc again |
+|---|---|---|---|
+| video clock | 53.693 MHz | 53.205 MHz | 53.693 MHz |
+| fields a second | 59.6 | 49.9 | 59.6 |
+| lock losses, any PLL | 0 | 0 | 0 |
+
+The other clocks read the same through both switches (audio 24.576, DDR 100, HDMI 148.5, core
+33.854 MHz), the scaler's read-error count stayed 0, and the game played. The probe build can
+also flip the selector by hand, so each PLL can be read without the other region's disc.
+
+Open: the two PLLs after a cold power-on, and a region change in the middle of a game (the
+check above changed discs).

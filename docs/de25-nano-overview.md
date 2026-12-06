@@ -157,6 +157,11 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | [`de25-dts-rationale.md`](de25-dts-rationale.md) | every device-tree node and why |
 | [`de25-kernel-config.md`](de25-kernel-config.md) | the kernel configuration |
 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) | the reconfiguration path through the kernel; §12 is what was measured |
+| [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) | porting a core's SDRAM controller to the board's 1.8 V SDRAM: the PSX core's case, CL limits, the bench method |
+| [`de25-core-clocks.md`](de25-core-clocks.md) | a core's clocks and PLL sites; the PSX video PLL that never locked, why, and the rule for a port |
+| [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | constructs Quartus Prime Pro builds differently from the DE10's Quartus 17, the PSX core's sites, and how to check a core |
+| [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) | the fabric-side LPDDR4 as a core's RAM: the IP, PLL sites, bench figures, the shell design and its quirks |
+| [`de25-bench-methods.md`](de25-bench-methods.md) | measuring a core on the bench: loading a test core, the clock probe, the scaler's frame buffers |
 | [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) | vendor kernels against mainline; the test order T0–T5 and its results |
 | [`de25-memory-layout-proposal.md`](de25-memory-layout-proposal.md) | a proposal for the HPS-DDR layout |
 | [ADR 0027](decisions/0027-de25-nano-multi-board-readiness.md), [ADR 0029](decisions/0029-de25-implementation-path.md), [ADR 0034](decisions/0034-de25-fpga-service-path.md) | the earlier decisions, each with its amendments |

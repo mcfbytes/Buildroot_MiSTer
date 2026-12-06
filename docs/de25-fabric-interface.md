@@ -127,6 +127,25 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 | Framebuffer | `0xA000_0000` (image at `+0x1000`) | 32 MiB tile | `/dev/fb0` (`MiSTer_fb`) | §6 |
 | Fabric DDR aperture | `0xA000_0000` | 512 MiB | `/dev/mister/ddr-aperture` | core DDRAM; a core's DE10 address plus `0x8000_0000`. Main uses it for its three 8 MiB slots |
 | OCRAM | `0x0` | 504 KiB | `/dev/mister/ocram` | boot stages; BL31's page at `0x7e000` and the handoff page are excluded |
+| Fabric LPDDR4B (planned) | `0x4000_0000` (H2F) | 1 GiB | `/dev/mister/core-ram` (planned) | a core's DDRAM on the board's fabric-side bank, for cores built with it; §5.1 |
+
+### 5.1 The fabric memory path (LPDDR4B) **[V: bench, 2026-12-06, a probe build of the Menu core]**
+
+The board's second 1 GiB LPDDR4 bank (LPDDR4B) has its own memory controller in the fabric. The
+framework's plan is for a core's DDRAM to live there, with Main reaching it through the H2F
+window. This is not shipped yet. Design, method and the full results are in
+[`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
+
+| Measured | Figure | How it was measured |
+|---|---|---|
+| Calibration, every core load | **5.73 to 5.77 s** after user mode (21 loads), on top of the 2.1 s load | the probe's timer; Terasic's IP settings, with read and write equalisation on. Variants that may shorten it are pending |
+| The fabric port itself | 3,175 MB/s write, 3,200 MB/s read, sequential | the probe's built-in test: the port's ceiling at 100 MHz × 256 bits |
+| CPU through the H2F bridge, 16-byte accesses | **33 MB/s write, 17 MB/s read** | `/dev/mem`, which maps the window as **device memory**: one bridge transaction per 16 bytes. This is the **floor** |
+| CPU through the H2F bridge, 8-byte accesses | 16.6 MB/s write, 8.7 MB/s read | same mapping; about 480 ns per write and 920 ns per read transaction, whatever the width |
+| CPU through the planned write-combining node | writes estimated 75 to 110 MB/s; reads expected to stay about 17 MB/s | **not measured**: the node does not exist yet. The CPU merges writes, not reads |
+
+Nothing else changed while the test ran: 886 passes over 1 GiB with Linux under memory load, 0
+errors. Don't quote the `/dev/mem` figures as the path's ceiling for writes.
 
 This is the host's view. The one full table (every reserved tile, UIO names, mapping rules) is
 [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §5 and §7; other documents link
@@ -172,15 +191,21 @@ framebuffers today **[P: from the shell's sources; not yet run on a board]**.
 | 6 | `HEIGHT` | RW | `480` | lines, 1–1080 |
 | 7 | `STRIDE` | RW | `2560` | bytes per line; bits 7:0 read as 0. Must be ≥ `WIDTH`×4 |
 | 8 | `HDMI_CTL` | RW | `0x60` | bit 16: re-run the ADV7513 init |
-| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 reserved, read as 0 on the Menu core; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error; 0 sticky underrun |
+| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 reserved, read as 0 on the Menu core; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error (an AXI error, or a read outside the DDR window); 0 sticky underrun, which no build sets: the scaler has no underrun output, so a late fetch is not reported here |
 | 10 | `HDMI_ST` | RO | | the ADV7513 side's state |
-| 11–15 | — | — | `0` | read as 0; writes are ignored |
+| 11–15 | — | — | `0` | read as 0; writes are ignored. A bench build made with `MISTER_DE25_PROBE` puts its clock meters here ([`de25-bench-methods.md`](de25-bench-methods.md) §3) |
+| 16–19 | — | — | `0` | read as 0; writes are ignored. The same bench macro puts the scaler's read timing here ([`de25-bench-methods.md`](de25-bench-methods.md) §3.4) |
 
 **The contract** ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §5 item 1).
 Every bitstream with video presents this block at this offset with these rules:
 
 - `BASE` is a CPU physical address. XRGB8888 only (byte 0 blue, byte 2 red).
-- The registers latch at a frame boundary, so a `BASE` write is a tear-free flip.
+- The registers latch at a frame boundary, so a `BASE` write is a tear-free flip. The boundary is
+  the rising edge of the HDMI vertical sync, where the frame count in `STATUS` also steps. The
+  scaler takes the new base at the falling edge of that sync, five lines later at 1080p, so the
+  frame after the boundary is read from the new buffer **[S: from the RTL]**. For a host that
+  flips between two buffers: once the frame count has moved by one after the store, the old
+  buffer is no longer read. Two stores of `BASE` inside one frame show only the second.
 - An invalid setting shows black, not garbage. Invalid means a zero size, a size over 1080p, a
   stride under `WIDTH`×4, or a region (`BASE` to `BASE` + `HEIGHT`×`STRIDE` + 256) outside HPS DDR.
   The last burst of a row may read up to 252 B past the row's last pixel, so the region must stay
@@ -204,6 +229,42 @@ prebuilt Main then moves `BASE` to `/dev/fb0` at `0xA000_1000`.
   (idle), at most two frames (34 ms). A load turns the F2SDRAM bridge off with no drain, and a
   warm reboot keeps the fabric running while the HPS resets DDR; an abandoned burst may hang the
   HPS until a power cycle. Neither has been tried with the reader running.
+
+**How large a framebuffer the reader can fetch** **[V: bench, 2026-12-04, the Menu core]**. The
+framebuffer is read through the core's scaler: 128-bit words at 100 MHz, in bursts whose length
+is fixed when the core is built.
+
+| Build | Burst | Measured | 1920×1080 at 60 Hz (498 MB/s) |
+|---|---|---|---|
+| the Menu core (`MENU_CORE` in its qsf) | 2048 B | bursts 128 clocks long, first word after at most 1.8 µs | clean: a 1-pixel test pattern is steady |
+| a core without `MENU_CORE`: every other core today (measured on the Menu core before its qsf set the macro) | 256 B | two bursts in flight, first word after about 1.5 µs: about 290 MB/s | too slow: the right end of each line arrives late |
+
+- The symptom of a fetch that is too slow is a vertical bar of stale pixels near the right edge
+  (x about 1880) and shimmer on 1-pixel patterns. It looks like an HDMI link fault and is not
+  one: the ADV7513's clock-delay setting does not move it.
+- `STATUS` bit 0 (underrun) did not report it.
+- At 960×540 with the same stride, scaled 2× by the block, the 256 B build was steady. A host
+  that draws over a core other than the Menu should therefore use a 960×540 framebuffer until
+  the burst is raised.
+- The Menu core was first built without `MENU_CORE` and showed exactly this; its qsf now sets it
+  (release `de25-menu-20261204`). A larger burst for every core is a framework change that has
+  not been tried.
+- Over the PSX core, while that core produced no video at all (2026-12-04), a framebuffer did
+  not show. The reading then was that the scaler had no input vertical sync. With the core's
+  video running ([`de25-core-clocks.md`](de25-core-clocks.md)) a 960×540 framebuffer shows over
+  it (2026-12-05).
+- **Open: an occasional small tear over the PSX core** **[V: seen by the owner, 2026-12-05; cause
+  not known]**. A 960×540 framebuffer over the PSX core showed an occasional small tear or
+  flicker across the whole surface. Over the NES core it showed none. The PSX core is the only
+  one whose own DDR port is busy (its video memory is in HPS DDR), and all three ports share one
+  in-order queue into the HPS, so a late line fetch is the first suspect: 960×540 has a margin
+  of about 2.2 with the port to itself. A late fetch shows stale pixels at the right end of a
+  line; one longer than two output lines shifts the rest of that frame by a source line.
+  Nothing in a release build reports it. The bench macro's words 16–19 measure it.
+- **The scaler's bob deinterlacing also applies to a host framebuffer** **[S: from the RTL, not
+  tried]**. While the core's video is interlaced and the core asks for bob (the PSX core's
+  "Deinterlacing" option; weave is its default), the scaler reads the framebuffer's lines in
+  bob's pattern, a different half of the rows in each field. This is upstream's behaviour.
 
 **The shell and the LW map.** A host program's core carries a shell, and the Menu core's is the
 one U-Boot checks. Map **[U: from the shell's design; not confirmed on a board]**: `0x1_0000`–`0x1_0FFF`

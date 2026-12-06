@@ -185,9 +185,8 @@ The sequential rates (3,175 and 3,200 MB/s) and the CPU path's rates are the sam
 - **We build with equalisation off**: `ADV_CAL_ENABLE_REQ` and `ADV_CAL_ENABLE_WEQ` false. It is
   4.8 times faster to calibrate, and the HPS's controller on the same board runs that way at a
   higher memory clock.
-- Equalisation is there to add margin. The evidence for running without it is so far a
-  two-minute test; a one-hour soak under memory load and a cold power-on are owed before the
-  setting is final.
+- Equalisation is there to add margin. Without it, a one-hour soak under Linux memory load gave
+  5,166 passes over 1 GiB with 0 differing beats (2026-12-06). A cold power-on is still owed.
 - 800 MHz gains nothing: slower to calibrate and three cycles slower per random read.
 
 ## The design
@@ -269,11 +268,17 @@ Terasic's settings.
 
 ### Area
 
-PSX fits with it. The first PSX build with the memory (everything on the fabric memory, CPU path
-and framebuffer route included; 2026-12-06) used 44,937 of 46,800 ALMs (96%) and 321 of 358
-M20K, against 42,076 and 292 without, and met timing. By block, in ALMs: the second `ddr_axi4`
-2,486 (its core port 675, bridge port 689, scaler port 376), the EMIF's soft logic 256, the
-bridge adapter 191, the scaler route 51.
+PSX fits with it, and meets timing (two builds, 2026-12-06):
+
+| PSX build | ALMs of 46,800 | M20K of 358 |
+|---|---|---|
+| without the fabric memory | 42,076 (90%) | 292 |
+| `DDRAM2` and the framebuffer route, no CPU path (the design for PSX) | 44,188 (94%) | 321 |
+| everything on the fabric memory with the CPU path (the superseded first design) | 44,937 (96%) | 321 |
+
+By block in the PSX build, in ALMs: the second `ddr_axi4` 1,627 (its core port 614, its scaler
+port 392), the EMIF's soft logic 245, the scaler route 52, the address steer 45. The CPU path,
+where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
 
 ## Quirks worth knowing
 
@@ -289,7 +294,7 @@ bridge adapter 191, the scaler route 51.
 
 ## Open
 
-- A one-hour soak and a cold power-on calibration with equalisation off.
+- A cold power-on calibration with equalisation off.
 - PSX on `DDRAM2` on the board: gameplay, the core-drawn framebuffer route, and the HD OSD tear
   measured again.
 - The write-combining device node's real write rate.

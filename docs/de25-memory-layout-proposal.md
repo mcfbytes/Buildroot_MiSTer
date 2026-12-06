@@ -338,6 +338,16 @@ C2 is the right long-term home for a core's own RAM, on latency grounds as much 
 shell project, not a layout agreement. It should not hold up the agreement, and the agreement
 should not foreclose it.
 
+**Update, 2026-12-06: C2 was measured and designed, in a narrower form.** The bank works beside
+the HPS's (1 GiB tested for one hour under Linux memory load, no error), calibrates in 1.19 s at
+each core load, and carries 3.2 GB/s. The CPU's path to it through the bridge is slow: 33 MB/s
+writing and 17 MB/s reading. So the design does **not** move a core's `DDRAM` there, and K stays
+`0x8000_0000`. The bank is a second core port, `DDRAM2`, for a core's own gameplay traffic; what
+Main loads or reads stays in HPS RAM. The table rows above that say "K = `0x4000_0000`" and "no
+Main source" describe the first idea, not the design. See
+[`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) and
+[`de25-memory-interfaces.md`](de25-memory-interfaces.md).
+
 **C3. Linux gets the RAM back when the core does not need it.** The kernel mechanism is CMA: a
 reserved-memory node that is `shared-dma-pool` and `reusable` at a fixed `reg` is used by Linux
 for movable pages until a driver claims it, when the pages are migrated out. Claiming a whole area
@@ -509,9 +519,9 @@ unmasked. [S: stock `sys/sysmem.sv:74-84,204`]
 | # | what | how |
 |---|---|---|
 | 1 | Linux's real floor on the DE25 | `head -3 /proc/meminfo` on the first boot of each layout |
-| 2 | the first bridge window's size and that it is usable for bulk data | Altera's documents say 1 GiB at `0x4000_0000`; unproven on this board |
-| 3 | LPDDR4B calibration time after a full configuration | the port's bench; decides whether C2 is tolerable on every core load |
-| 4 | HPS throughput into LPDDR4B through the bridge | a `dd`-style copy once a shell exposes it |
+| 2 | the first bridge window's size and that it is usable for bulk data | **answered 2026-12-06:** 64 MiB at offset 256 MiB written and read back without error; usable, but slow (item 4) |
+| 3 | LPDDR4B calibration time after a full configuration | **answered 2026-12-06:** 1.19 s with our IP settings, 5.75 s with Terasic's, at every core load |
+| 4 | HPS throughput into LPDDR4B through the bridge | **answered 2026-12-06:** 33 MB/s write, 17 MB/s read in 16-byte accesses through `/dev/mem`; a write-combining mapping is not yet measured |
 | 5 | whether the ACE5-Lite path lets the HPS map the window cached | the port reports coherence; our image maps it write-combined and has not measured |
 | 6 | whether any published DE10 core relies on an address this table does not list | §1.1 is a grep of stock Main and five cores, not a survey of all of them |
 | 7 | the block's encoding in rule 5 | belongs with the lightweight-bridge directory design, when video is reached |

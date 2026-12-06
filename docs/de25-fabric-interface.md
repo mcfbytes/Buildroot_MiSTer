@@ -143,7 +143,7 @@ How every memory path compares with the DE10-Nano's, and what goes on which port
 
 | Measured | Figure | How it was measured |
 |---|---|---|
-| Calibration, every core load | **1.19 s** after user mode (3 loads), on top of the 2.1 s load | the probe's timer; our IP settings, without the read and write equalisation stages. With Terasic's settings (both on): 5.73 to 5.77 s over 21 loads. A one-hour soak without them is owed |
+| Calibration, every core load | **1.19 s** after user mode (3 loads), on top of the 2.1 s load | the probe's timer; our IP settings, without the read and write equalisation stages. With Terasic's settings (both on): 5.73 to 5.77 s over 21 loads. Without them, one hour under Linux memory load: 5,166 passes over 1 GiB, 0 errors |
 | The fabric port itself | 3,175 MB/s write, 3,200 MB/s read, sequential | the probe's built-in test: the port's ceiling at 100 MHz × 256 bits |
 | CPU through the H2F bridge, 16-byte accesses | **33 MB/s write, 17 MB/s read** | `/dev/mem`, which maps the window as **device memory**: one bridge transaction per 16 bytes. This is the **floor** |
 | CPU through the H2F bridge, 8-byte accesses | 16.6 MB/s write, 8.7 MB/s read | same mapping; about 480 ns per write and 920 ns per read transaction, whatever the width |

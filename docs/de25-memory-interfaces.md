@@ -110,7 +110,7 @@ A second 1 GiB LPDDR4 that only the fabric is wired to. A core opts in with
 | Calibration at every core load | **1.19 s** (3 loads, 3 ms apart) | [M: 2026-12-06, our IP settings] |
 | The same with Terasic's settings | 5.73 to 5.77 s (21 loads) | [M: 2026-12-06] |
 | Errors, Terasic's settings | 0 in 886 passes over 1 GiB, 10 minutes, Linux under memory load | [M] |
-| Errors, our settings | 0 in 181 passes, 2 minutes; **one-hour soak: to be added** | [M] |
+| Errors, our settings | 0 in 5,166 passes over 1 GiB, one hour, Linux under memory load (2026-12-06) | [M] |
 | Latency at the core's port | adds the two clock crossings of `ddr_axi4` | not measured |
 
 - The random figures are at the memory controller's own port. A core sees them plus its
@@ -190,8 +190,8 @@ own logic is unchanged.
 
 Main's PSX code is the same on both boards: it reads savestates from HPS RAM. The core's
 savestate logic already copies video RAM into the slot through its one port; on the DE25 the
-steer sends the read to one memory and the write to the other. Status: written and simulated,
-not yet built into PSX.
+steer sends the read to one memory and the write to the other. Status: built (44,188 of 46,800
+ALMs, timing met, 2026-12-06); its run on the board is owed.
 
 ## To measure on the DE10
 
@@ -207,7 +207,7 @@ feature beyond a bench timer like the DE25's.
 ## Still owed on the DE25
 
 - A core's own latency on `DDRAM` and on `DDRAM2`, measured at the core's port.
-- The one-hour soak and a cold power-on calibration with our IP settings.
+- A cold power-on calibration with our IP settings.
 - PSX running on `DDRAM2`, and the host framebuffer tear measured again with it.
 - The write-combining node's real rate.
 - The PSX SDRAM controller at CL2 with the DE10's timing, on the board.

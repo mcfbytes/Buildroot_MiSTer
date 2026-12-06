@@ -160,6 +160,7 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) | porting a core's SDRAM controller to the board's 1.8 V SDRAM: the PSX core's case, CL limits, the bench method |
 | [`de25-core-clocks.md`](de25-core-clocks.md) | a core's clocks and PLL sites; the PSX video PLL that never locked, why, and the rule for a port |
 | [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | constructs Quartus Prime Pro builds differently from the DE10's Quartus 17, the PSX core's sites, and how to check a core |
+| [`de25-memory-interfaces.md`](de25-memory-interfaces.md) | every memory path a core or Main uses, DE10-Nano beside DE25-Nano: speed, latency, what is shared, and what goes on which port |
 | [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) | the fabric-side LPDDR4 as a core's RAM: the IP, PLL sites, bench figures, the shell design and its quirks |
 | [`de25-bench-methods.md`](de25-bench-methods.md) | measuring a core on the bench: loading a test core, the clock probe, the scaler's frame buffers |
 | [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) | vendor kernels against mainline; the test order T0–T5 and its results |

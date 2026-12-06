@@ -2,8 +2,9 @@
 
 The DE25-Nano has two LPDDR4 devices of 1 GiB each. One belongs to the HPS: Linux runs in it, and
 the fabric reaches it through the one FPGA-to-SDRAM port. The other is wired to the FPGA only
-(the board manual's "LPDDR4B"). This page is about using the second one as the memory behind a
-core's `DDRAM` port, so that a core does not share a port with the scaler and Linux.
+(the board manual's "LPDDR4B"). This page is about using the second one as a memory a core has
+to itself, behind a second port `DDRAM2`, so that its gameplay traffic does not share a port with
+the scaler and Linux.
 
 Status: **feasible; the shell is written, the bench is in progress.** The sections say which facts
 are measured, which come from a build only, and which are still a plan. Nothing here is in a
@@ -18,7 +19,8 @@ released image.
 - Its controller needs one particular PLL site in bank 2A, which the framework's video PLL was
   using. The video PLL moves to the site beside it and the audio PLL to a bank-6 site.
 - The memory starts over at every core load: the bank calibrates each time the FPGA is
-  configured, and its contents do not survive. With Terasic's IP settings that takes 5.8 s.
+  configured, and its contents do not survive. That takes 1.2 s with our IP settings (5.8 s with
+  Terasic's).
 - The CPU reaches it only through the fabric: the HPS-to-FPGA bridge window at `0x4000_0000`.
 
 ## The hardware
@@ -47,7 +49,9 @@ variant (in their project the file is named `EMIF_Qsys_emif_ddr4a_0`, instantiat
   reserves the bank";
 - `INSTANCE_ID = 1`, reference clock 166.6667 MHz, address/command placement "bottom";
 - Terasic's timing overrides (tCCD 16 ns, tRFCab 180 ns, tRFCpb 90 ns and five more);
-- mainband access "asynchronous": the AXI4 port runs on a clock we supply.
+- mainband access "asynchronous": the AXI4 port runs on a clock we supply;
+- **one deliberate difference from Terasic's**: the read and write equalisation stages of
+  calibration are off ("Calibration variants" below).
 
 Ports: `s0_axi4` (AXI4, 30-bit byte address, 256-bit data, 7-bit ID), `s0_axi4_clock_in`,
 `s0_axi4_reset_n` (an output: high once the port may be used), `core_init_n` (in: the fabric is in
@@ -157,7 +161,7 @@ Notes on these figures:
   before it. So a core on this memory starts about 5.8 s later than one without.
 - Altera's table gives about 1.2 s for this memory type. Terasic's settings turn on the read and
   write equalisation stages of calibration, which the HPS's own controller on this board runs
-  without. [variants without them, and at 800 MHz: to measure]
+  without. They are what takes the time: see the variants below.
 - **The CPU path is transaction-bound, not data-bound.** A bridge transaction costs about 480 ns
   (write) or 920 ns (read) whatever its width, and about 360 ns of that is on the HPS side. The
   rates above are through `/dev/mem`, which maps the window as device memory: one transaction per
@@ -166,41 +170,69 @@ Notes on these figures:
   savestate.
 - Not yet measured: a cold power-on, and the picture judged by eye.
 
+### Calibration variants
+
+Three probe builds that differ only in the EMIF's parameters, three loads each (the first: 21):
+
+| Variant | User mode to ready | Random 32-byte read, mean | Test |
+|---|---|---|---|
+| Terasic's settings: 1066.667 MHz, equalisation on | 5.73 to 5.77 s | 27.6 cycles | 886 passes, 0 errors |
+| **1066.667 MHz, equalisation off (ours)** | **1.186 to 1.190 s** | 27.7 cycles | 181 passes, 0 errors |
+| 800 MHz, equalisation off | 1.480 to 1.481 s | 30.9 cycles | 179 passes, 0 errors |
+
+The sequential rates (3,175 and 3,200 MB/s) and the CPU path's rates are the same in all three.
+
+- **We build with equalisation off**: `ADV_CAL_ENABLE_REQ` and `ADV_CAL_ENABLE_WEQ` false. It is
+  4.8 times faster to calibrate, and the HPS's controller on the same board runs that way at a
+  higher memory clock.
+- Equalisation is there to add margin. The evidence for running without it is so far a
+  two-minute test; a one-hour soak under memory load and a cold power-on are owed before the
+  setting is final.
+- 800 MHz gains nothing: slower to calibrate and three cycles slower per random read.
+
 ## The design
 
-One rule decides where a byte lives: **who writes it.**
+**`DDRAM` does not move.** It stays on the HPS's memory for every core, at the DE10's addresses,
+with everything Main loads or reads: ROMs, savestate slots, shared windows. The fabric memory is
+an extra port, `DDRAM2`, that a core uses for its own traffic during gameplay. (An earlier design
+put `DDRAM` itself on the fabric memory; the owner's ruling of 2026-12-06 replaced it, because
+Main would have reached ROMs and savestates only at the bridge's 17 to 33 MB/s.)
 
 | Memory | Who uses it | Path |
 |---|---|---|
-| HPS LPDDR4, the fabric aperture | the scaler's scratch buffers; the surfaces Main draws; the audio and palette pages the CPU writes for `ddr_svc`; a core port routed here | FPGA-to-SDRAM port, `ddr_axi4` (as before) |
-| Fabric LPDDR4 | what the core reads or writes through `DDRAM_*`: its RAM, a ROM the CPU loaded for it, savestates, a framebuffer the core draws | the EMIF, a second `ddr_axi4` (`de25_lp4b`) |
+| HPS LPDDR4, the fabric aperture | the core's `DDRAM`; the scaler's buffers; the surfaces Main draws; the audio and palette pages | FPGA-to-SDRAM port, `ddr_axi4` (as before) |
+| Fabric LPDDR4 | the core's `DDRAM2`: working RAM, video RAM, a framebuffer the core draws | the EMIF, a second `ddr_axi4` (`de25_lp4b`) |
+
+Which data belongs on which port, with PSX as the example, is in
+[`de25-memory-interfaces.md`](de25-memory-interfaces.md) section 6.
 
 ### Build options
 
 | Macro | Effect |
 |---|---|
-| none | No fabric memory: no EMIF, no second `ddr_axi4`, no calibration wait. `DDRAM` is HPS memory |
-| `MISTER_DE25_LP4B` | The fabric memory is built and `DDRAM` goes to it |
-| `MISTER_DE25_LP4B` + `MISTER_DE25_DDRAM_HPS` | The fabric memory is built (CPU path only); `DDRAM` stays on HPS memory |
-| `MISTER_DE25_DDRAM2` | Planned, not built: a second core port, on the HPS memory by default. For cores with a heavy and a light stream (N64, Saturn) |
+| none | No fabric memory: no EMIF, no second `ddr_axi4`, no calibration wait |
+| `MISTER_DE25_DDRAM2` | The core gets the `DDRAM2_*` port (`sys/emu_ports.vh`), and is held in reset until the memory is ready |
+| `MISTER_DE25_DDRAM2_CPU` | The HPS-to-FPGA bridge window is the fabric memory, for Main. Alone, it builds the memory with no core port (the Menu bench build) |
+| `MISTER_DE25_DDRAM2_FB` | With `DDRAM2`: the core's `FB_BASE` is a `DDRAM2` address, so the scaler reads that framebuffer from the fabric memory |
 
-Routing is decided at build time by `generate`, so a core carries only what it selected. Both
-`ddr_axi4` instances have three client slots; an unused slot has its clock tied to 0 and
-synthesises away.
+Each option is a `generate` choice: a core carries only what it selected. A core also needs the
+EMIF's IP file, its pin file and the PLL sites below in its project file.
+
+`DDRAM2_*` has `DDRAM_*`'s signals and rules. Its address counts 8-byte words from the start of
+the fabric memory, with no base. `DDRAM2_BUSY` stays high until the memory has calibrated.
 
 ### What each side sees
 
-1. **The core sees no difference.** `DDRAM_*` is the same port with the same order rule. Its byte
-   address is used as it is, masked to 30 bits: the device is as large as the DE10's whole DDR3.
-2. **The scaler reads from two places.** Its scratch buffers and Main's surfaces stay in HPS
-   memory. A framebuffer the core supplies (`FB_EN` with the core's `FB_BASE`, as PSX does) is in
-   the fabric memory. `de25_vbuf_route` sends each read burst to one side or the other and keeps
-   the answers in order.
-3. **The CPU reaches core RAM through the bridge**, at `0x4000_0000 + (address & 0x3FFF_FFFF)`.
-   `de25_h2f_ram` answers every access. While the memory is not ready a read returns zeros and a
-   write is dropped, and a sticky bit records it.
-4. **The core stays in reset until the memory is ready.**
-5. **A warm reboot does not reset the EMIF**, so the shell stops its master, lets the open bursts
+1. **The core** has two DDR ports. A core that kept everything in one `DDRAM` on the DE10 puts
+   `de25_ddram_split` between its logic and the two ports: commands in one address range go to
+   `DDRAM`, the rest to `DDRAM2`, and read data comes back in order.
+2. **The scaler** keeps its buffers and Main's surfaces in HPS memory. With
+   `MISTER_DE25_DDRAM2_FB`, `de25_vbuf_route` sends its reads of a core-drawn framebuffer to the
+   fabric memory and keeps the answers in order.
+3. **The CPU**, with `MISTER_DE25_DDRAM2_CPU`, reaches the fabric memory at
+   `0x4000_0000 + DDRAM2 byte address`. `de25_h2f_ram` answers every access. While the memory is
+   not ready a read returns zeros and a write is dropped, and a sticky bit records it.
+4. **A warm reboot does not reset the EMIF**, so the shell stops its master, lets the open bursts
    finish, and only then resets it. Resetting at once leaves the EMIF with half a write burst;
    the simulation shows it.
 
@@ -208,35 +240,45 @@ synthesises away.
 
 | Word | Bit | Meaning |
 |---|---|---|
-| `SHELL_CAPS` (`0x008`) | 5 | `DDRAM` is the fabric memory. Constant for the whole life of a loaded core |
-| | 6 | reserved: `DDRAM2` is the fabric memory |
+| `SHELL_CAPS` (`0x008`) | 5 | this core has the fabric memory. Main waits for ready or failed after the load |
+| | 6 | the CPU window to it exists. Only then may Main map it |
 | `SHELL_STAT` (`0x00C`) | 3 | memory ready |
 | | 4 | memory failed. Sticky until the next configuration |
-| `CRAM_STAT` (`0x020`) | 0 | an access was answered without the memory. A store of 1 clears it |
+| `CRAM_STAT` (`0x020`) | 0 | an access through the window was answered without the memory. A store of 1 clears it |
 | | 1 | a bus error of the memory's master |
+| | 2 | the core's `DDRAM2` port is open |
 | | 31:16 | time from user mode to calibrated, in units of 1.31 ms |
+
+Neither CAPS bit changes any `DDRAM` address.
 
 "Failed" is set by the controller's own failure bit, by no "ready" 2^29 cycles of V16 (10.7 s)
 after user mode, by a port that was usable and stopped being so, and by a drain that does not
-end. Main waits for bit 3 or bit 4 and treats bit 4 as a refused load.
+end. Main waits for bit 3 or bit 4 and treats bit 4 as a refused load. Its own backstop is 12 s.
+The timeout is long on purpose: it costs time only when the memory has failed, and it also covers
+Terasic's settings.
 
 ### What changes in Main
 
-- Without CAPS bit 5: nothing. One aperture, core address + `0x8000_0000`.
-- With it: the same aperture for the scaler scratch, Main's surfaces and the `0x1FFF_F000` audio
-  page. Core RAM (ROM loads into DDR, savestates, shared-memory mailboxes) is at core address
-  (30 bits) + `0x4000_0000`, through a device node of its own.
-- That mapping is released before a core load and made again after ready, like every fabric
-  window.
-- After a savestate copy Main reads `CRAM_STAT`. Bit 0 or 1 set, or ready gone, means the copy
-  is not to be trusted.
+- For a core without CAPS bit 5: nothing.
+- With bit 5: after the load, wait for ready or failed before the first download.
+- With bit 6, and only where a core's support code wants it (a savestate or a debug dump taken
+  from the workspace): map the window through its device node after ready, release it before a
+  core load, and after a copy read `CRAM_STAT`. Bit 0 or 1 set, or ready gone, means the copy is
+  not to be trusted.
+- PSX needs none of the bit-6 work: its savestate slots stay in `DDRAM`.
+
+### Area
+
+PSX fits with it. The first PSX build with the memory (everything on the fabric memory, CPU path
+and framebuffer route included; 2026-12-06) used 44,937 of 46,800 ALMs (96%) and 321 of 358
+M20K, against 42,076 and 292 without, and met timing. By block, in ALMs: the second `ddr_axi4`
+2,486 (its core port 675, bridge port 689, scaler port 376), the EMIF's soft logic 256, the
+bridge adapter 191, the scaler route 51.
 
 ## Quirks worth knowing
 
 - **The fabric memory's content after calibration is undefined, not zero.** Nothing clears it. A
   core that expects zeroed RAM must clear it itself.
-- **The Menu core cannot have `DDRAM` on the fabric memory.** Its console reads a framebuffer the
-  CPU wrote into HPS memory, through `DDRAM`. It needs `MISTER_DE25_DDRAM_HPS`.
 - **`IOPLL_X63_Y0_N84` is the EMIF's.** A core PLL placed there by an older project file fails
   the fit once the memory is enabled.
 - **A bench tool that maps the window with `/dev/mem` gets device memory.** Unaligned accesses
@@ -247,8 +289,7 @@ end. Main waits for bit 3 or bit 4 and treats bit 4 as a refused load.
 
 ## Open
 
-- Calibration variants (no equalisation stages; 800 MHz) and the final timeout figure.
-- A cold power-on calibration.
-- PSX on the memory: area (PSX is at 91% of the device's logic), the core-drawn framebuffer route
-  on the board, and the HD OSD tear measured again.
+- A one-hour soak and a cold power-on calibration with equalisation off.
+- PSX on `DDRAM2` on the board: gameplay, the core-drawn framebuffer route, and the HD OSD tear
+  measured again.
 - The write-combining device node's real write rate.

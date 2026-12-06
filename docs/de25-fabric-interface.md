@@ -127,18 +127,23 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 | Framebuffer | `0xA000_0000` (image at `+0x1000`) | 32 MiB tile | `/dev/fb0` (`MiSTer_fb`) | §6 |
 | Fabric DDR aperture | `0xA000_0000` | 512 MiB | `/dev/mister/ddr-aperture` | core DDRAM; a core's DE10 address plus `0x8000_0000`. Main uses it for its three 8 MiB slots |
 | OCRAM | `0x0` | 504 KiB | `/dev/mister/ocram` | boot stages; BL31's page at `0x7e000` and the handoff page are excluded |
-| Fabric LPDDR4B (planned) | `0x4000_0000` (H2F) | 1 GiB | `/dev/mister/core-ram` (planned) | a core's DDRAM on the board's fabric-side bank, for cores built with it; §5.1 |
+| Fabric LPDDR4B (planned) | `0x4000_0000` (H2F) | 1 GiB | `/dev/mister/core-ram` (planned) | the fabric-side bank, a core's second DDR port (`DDRAM2`), for cores built with the CPU path to it; §5.1 |
 
 ### 5.1 The fabric memory path (LPDDR4B) **[V: bench, 2026-12-06, a probe build of the Menu core]**
 
 The board's second 1 GiB LPDDR4 bank (LPDDR4B) has its own memory controller in the fabric. The
-framework's plan is for a core's DDRAM to live there, with Main reaching it through the H2F
-window. This is not shipped yet. Design, method and the full results are in
+framework's plan is a second core port on it, `DDRAM2`, for a core's gameplay traffic. A core's
+`DDRAM` stays in HPS memory behind the aperture above, with everything Main loads or reads. Main
+may reach the fabric memory through the H2F window for things outside gameplay. This is not
+shipped yet. Design, method and the full results are in
 [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
+
+How every memory path compares with the DE10-Nano's, and what goes on which port, is in
+[`de25-memory-interfaces.md`](de25-memory-interfaces.md).
 
 | Measured | Figure | How it was measured |
 |---|---|---|
-| Calibration, every core load | **5.73 to 5.77 s** after user mode (21 loads), on top of the 2.1 s load | the probe's timer; Terasic's IP settings, with read and write equalisation on. Variants that may shorten it are pending |
+| Calibration, every core load | **1.19 s** after user mode (3 loads), on top of the 2.1 s load | the probe's timer; our IP settings, without the read and write equalisation stages. With Terasic's settings (both on): 5.73 to 5.77 s over 21 loads. A one-hour soak without them is owed |
 | The fabric port itself | 3,175 MB/s write, 3,200 MB/s read, sequential | the probe's built-in test: the port's ceiling at 100 MHz × 256 bits |
 | CPU through the H2F bridge, 16-byte accesses | **33 MB/s write, 17 MB/s read** | `/dev/mem`, which maps the window as **device memory**: one bridge transaction per 16 bytes. This is the **floor** |
 | CPU through the H2F bridge, 8-byte accesses | 16.6 MB/s write, 8.7 MB/s read | same mapping; about 480 ns per write and 920 ns per read transaction, whatever the width |

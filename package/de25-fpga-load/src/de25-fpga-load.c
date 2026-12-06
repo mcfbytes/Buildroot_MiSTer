@@ -4,9 +4,14 @@
 #include <linux/atomic.h>
 #include <linux/fpga/fpga-mgr.h>
 #include <linux/miscdevice.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pfn.h>
 #include <linux/random.h>
+#include <linux/sched/mm.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/time64.h>
@@ -21,6 +26,78 @@ static const char * const de25_fpga_mgr_compat[] = {
 	"intel,agilex-soc-fpga-mgr",
 };
 
+/* The fabric windows (board DTS: lw-bridge, h2f-bridge). An access to one during a load never */
+/* completes and wedges its CPU (docs/de25-fpga-reconfig.md §7.5), so a load waits for none. */
+static const struct { phys_addr_t base, size; } de25_fabric_windows[] = {
+	{ 0x20000000, 0x00200000 },
+	{ 0x40000000, 0x40000000 },
+};
+#define DE25_SCAN_MAX	1024
+
+/* A PFN mapping (UIO window or /dev/mem) is contiguous: its first page dates the whole range. */
+static bool de25_vma_maps_fabric(struct vm_area_struct *vma)
+{
+	struct follow_pfnmap_args args = { .vma = vma, .address = vma->vm_start };
+	unsigned long first, last;
+	unsigned int i;
+
+	if (!(vma->vm_flags & VM_PFNMAP) || follow_pfnmap_start(&args))
+		return false;
+	first = args.pfn;
+	follow_pfnmap_end(&args);
+	last = first + vma_pages(vma) - 1;
+	for (i = 0; i < ARRAY_SIZE(de25_fabric_windows); i++)
+		if (first <= PHYS_PFN(de25_fabric_windows[i].base + de25_fabric_windows[i].size - 1) &&
+		    last >= PHYS_PFN(de25_fabric_windows[i].base))
+			return true;
+	return false;
+}
+
+/* The pid of a process other than the caller with a fabric window mapped, else 0. */
+static pid_t de25_fabric_user(struct device *dev, char comm[TASK_COMM_LEN])
+{
+	struct task_struct **tasks, *p;
+	unsigned int n = 0, i;
+	pid_t pid = 0;
+
+	tasks = kmalloc_array(DE25_SCAN_MAX, sizeof(*tasks), GFP_KERNEL);
+	if (!tasks)
+		return 0;
+	rcu_read_lock();
+	for_each_process(p) {
+		if (p->flags & PF_KTHREAD)
+			continue;
+		if (n == DE25_SCAN_MAX) {
+			dev_warn(dev, "more than %d processes: the fabric-user check is partial\n", DE25_SCAN_MAX);
+			break;
+		}
+		get_task_struct(p);
+		tasks[n++] = p;
+	}
+	rcu_read_unlock();
+
+	for (i = 0; i < n; i++) {
+		struct mm_struct *mm = pid ? NULL : get_task_mm(tasks[i]);
+		struct vm_area_struct *vma;
+
+		if (mm && mm != current->mm) {
+			mmap_read_lock(mm);
+			for (vma = find_vma(mm, 0); vma; vma = find_vma(mm, vma->vm_end))
+				if (de25_vma_maps_fabric(vma)) {
+					pid = task_pid_nr(tasks[i]);
+					strscpy_pad(comm, tasks[i]->comm, TASK_COMM_LEN);
+					break;
+				}
+			mmap_read_unlock(mm);
+		}
+		if (mm)
+			mmput(mm);
+		put_task_struct(tasks[i]);
+	}
+	kfree(tasks);
+	return pid;
+}
+
 /* generation moves before a load reaches the fabric, completed after it returns. */
 /* The nonce tells module loads apart. Equal counts: no load in flight, state is final. */
 static u64 de25_fpga_load_nonce;
@@ -33,8 +110,9 @@ static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 	struct fpga_image_info *info;
 	struct fpga_manager *mgr;
 	struct device_node *np;
-	char *copy, *name;
+	char *copy, *name, comm[TASK_COMM_LEN];
 	ktime_t start;
+	pid_t pid;
 	unsigned int i;
 	int ret;
 
@@ -78,6 +156,13 @@ static ssize_t load_store(struct device *dev, struct device_attribute *attr,
 	ret = fpga_mgr_lock(mgr);
 	if (ret) {
 		dev_warn(dev, "%s: a load is already in progress\n", name);
+		goto out_info;
+	}
+	pid = de25_fabric_user(dev, comm);
+	if (pid) {
+		dev_warn(dev, "%s: refused: pid %d (%s) has a fabric window mapped\n", name, pid, comm);
+		fpga_mgr_unlock(mgr);
+		ret = -EBUSY;
 		goto out_info;
 	}
 	atomic64_inc(&de25_fpga_load_count);

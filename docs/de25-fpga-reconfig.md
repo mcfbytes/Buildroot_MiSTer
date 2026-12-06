@@ -540,6 +540,33 @@ still says "HDMI 2.0" and "[U, D0.1]" **[open edit]**.
 The scan-out block that drives it, and its register map, are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
 
+### 7.5 A load while another process holds a fabric window
+
+**Measured on the bench board, 2026-12-05, with the serial console attached [V].** A second Main
+started beside a running one loads the Menu core at startup. The first Main still had the LW and
+H2F windows mapped and in use. About 20 s after the load, CPU1 (the CPU Main pins itself to)
+stopped answering even an NMI: a load or store into the window never completed. From there the
+board either stays wedged, with the network and HDMI dead because one CPU still feeds the
+watchdog, or the hardware watchdog U-Boot arms (30 s) resets it. Linux runs with `panic=0`, so a
+panic alone never reboots the board. A field report of "HDMI dark, board unreachable" earlier
+the same day has the same serial signature (an RCU stall on CPU1).
+
+Linux cannot hold the bridges in reset around a load on Agilex 5, because it has no bridge
+device (§7.1). So `de25-fpga-load` refuses instead. Before each load it walks every process and
+returns `-EBUSY` if any process other than the writer has a page-frame mapping (a UIO window or
+`/dev/mem`) that overlaps a fabric window: LWH2F `0x2000_0000`, 2 MiB, or the first H2F window
+`0x4000_0000`, 1 GiB. The kernel log names the process:
+`refused: pid N (comm) has a fabric window mapped`. The writer's own mappings are allowed. Main
+stops its own window traffic around a load, and only it can do that.
+
+Verified on the board: the same double-Main start is refused, the board stays up, and Main's own
+core switches still load. What it does not cover:
+- a thread of the writing process that touches a window during the load;
+- a process that maps a window after the check and before the load reaches the fabric;
+- devmem-style tools that map, access and unmap inside that window of time.
+
+A single-instance lock in Main is the matching fix on that side.
+
 ## 8. DP-9: how the DE25 loads and signals
 
 **Decision (DP-9, as narrowed).** The DE25 loads bitstreams through the kernel's FPGA manager

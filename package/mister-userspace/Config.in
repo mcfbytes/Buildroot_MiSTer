@@ -241,6 +241,7 @@ config BR2_PACKAGE_MISTER_USERSPACE
 	select BR2_PACKAGE_KMOD_TOOLS
 	# --- T5: process / file / syscall inspection (§5.32) ---
 	select BR2_PACKAGE_HTOP
+	select BR2_PACKAGE_BTOP
 	select BR2_PACKAGE_STRACE
 	select BR2_PACKAGE_LSOF
 	# --- T5: USB / input / joystick & force-feedback (§5.33) ---

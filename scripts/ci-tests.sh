@@ -1904,6 +1904,7 @@ require_present "usr/bin/dtc" "dtc (BR2_PACKAGE_DTC_PROGRAMS -- library-only bef
 require_present "usr/bin/loadkeys" "loadkeys (kbd -- what makes the guarded inittab line + T3's etc/kbd.map actually load)"
 require_present "usr/bin/setfont" "setfont (kbd)"
 require_present "usr/bin/htop" "htop"
+require_present "usr/bin/btop" "btop"
 require_present "usr/bin/tmux" "tmux"
 
 # -- Regression guards: the BusyBox-applet collisions T5 found and fixed ------

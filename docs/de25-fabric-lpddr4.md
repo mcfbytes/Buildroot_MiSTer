@@ -103,7 +103,9 @@ the audio clock.
 The fix: with the memory built, the audio PLL takes the reference of the 100 MHz DDR-clock PLL,
 which runs from user mode, and a reset of its own holds it until the release. The framework's
 lint fails a fit that has the video PLL, or the audio PLL without the memory, at a bank-6 site.
-**The fix has not yet run on a board.**
+It passed on the board on 2026-12-06, in two PSX builds: `STATUS` bit 7 is set, both ports are
+open, and the probe build reads the audio PLL locked at 24.576 MHz. The sound itself has not yet
+been heard.
 
 A clock gate after the audio PLL, which is what a core's PLL at such a site uses, does not fit
 beside the PSX core's own: the fitter found no site for the PSX video clock's gate (error
@@ -326,7 +328,6 @@ where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
 
 ## Open
 
-- The audio PLL's new reference on the board (PLL sites, above).
 - A cold power-on calibration with equalisation off.
 - PSX on `DDRAM2` on the board: gameplay, the core-drawn framebuffer route, and the HD OSD tear
   measured again.

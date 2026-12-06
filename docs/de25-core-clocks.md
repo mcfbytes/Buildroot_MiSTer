@@ -2,6 +2,7 @@
 
 **Status as of 2026-12-05.** Bench notes from the PSX port. One fault is explained, fixed and
 confirmed on the bench (the PSX core's video clock). One observation is not explained (§6).
+§7 (clock accuracy and a PAL clock) was added on 2026-12-06 and is desk work plus trial fits.
 Sources: the
 core framework's `de25/README.md` ("Clocks and resets") in the fork `mcfbytes/PSX_MiSTer`, and
 the bench readings quoted here.
@@ -185,7 +186,9 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   NTSC, 53.203 MHz PAL, 85 MHz fast-forward). The DE25 clock is fixed at NTSC, so a PAL game's
   video timing runs about 0.9% fast and fast-forward does not speed up. Candidates: a
   reconfigurable HVIO IOPLL (it needs an explicit recalibration after each change), or a PLL per
-  rate behind a glitch-free clock multiplexer.
+  rate behind a glitch-free clock multiplexer. The second form fits (§7.3); it has not run on a
+  board, and it waits for the owner's decision.
+- **The core clocks are 432 ppm slow.** §7 lists what a closer clock would cost.
 - **The HDMI output is a fixed 60.000 Hz.** The core's 59.9 fields a second do not divide into
   it, so a frame repeats now and then. The DE10 hides this by tuning its pixel clock to the
   core.
@@ -195,3 +198,72 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   **[V: one load, 2026-12-05]**.
 - **Lock is not reported to the host.** Only a probe build shows it. A status bit per PLL in the
   shell would have shortened this hunt by a day.
+
+## 7. How close the clocks can get
+
+Worked out on 2026-12-06 for two questions: the core clocks' 432 ppm, and a PAL video clock.
+Nothing in this section has run on a board, and only §7.3 has been through a fit.
+
+### 7.1 The limits
+
+From the IP generator's own checker for this device, with its advanced parameters on: the phase
+detector takes 10 to 325 MHz, the VCO runs from 600 to 3200 MHz, and M is 4 to 320. The search
+below tried every legal M, N and output counter. For the core clocks the first output counter
+must divide by 6, so that 1x, 2x and 3x are exact. The search script is not in a repository.
+
+### 7.2 The core clocks, target 33.8688 MHz
+
+| Reference | Counters M / N / C | Error | Cost |
+|---|---|---|---|
+| 50 MHz (today) | 195 / 4 / 72 | -432 ppm | none; the next best single PLL is +593 ppm |
+| the fabric memory's 166.6667 MHz pin | 239 / 14 / 84 | +91 ppm | not tried; only a core that builds the memory has it |
+| the NTSC video PLL's spare output, 2362.5 / 71 = 33.2746 MHz | 171 / 2 / 84 | +1.1 ppm | no new PLL, no framework change |
+| `pll_ddr`'s spare output, 3200 / 137 = 23.3577 MHz | 87 / 1 / 60 | -5.5 ppm | a new reference port in the framework |
+| `pll_audio`'s spare output, 2900 / 41 = 70.7317 MHz | 181 / 7 / 54 | +2.5 ppm | the same, and `pll_audio` has two sites |
+| a first-stage PLL of its own | for example 237 / 4 / 10, then 83 / 11 / 66 | 0.02 to 0.05 ppm | one more PLL site |
+
+A cascade here means the first PLL's output through the clock network into the second PLL's
+reference, not the dedicated cascade path, which the HVIO sites do not have. The generator
+accepts the counter sets. No fit has been run, so two things are open: whether a bank-6 PLL's
+second output counter can drive a global clock to the core PLL in bank 2A, and whether one more
+clock gate has a site.
+
+What a cascade changes besides the frequency:
+
+- The first PLL's jitter reaches the SDRAM clock. The SDRAM margin has to be checked again.
+- MemTest tests at the core's clock, so it needs the same cascade to stay the same setting.
+- `make-ip.sh` generates every PLL for one reference frequency. It needs one per PLL.
+- The core PLL's reference starts when the first PLL locks. Today it starts at the release (§6).
+
+For scale: 432 ppm is 0.043%, about 1.6 seconds an hour, or about 245 CPU cycles in each frame
+of about 565,000. An oscillator's own tolerance is usually tens of ppm.
+
+### 7.3 A PAL video clock, target 53.203425 MHz
+
+| Reference | Counters M / N / C | Error |
+|---|---|---|
+| 50 MHz | 83 / 2 / 39 (generated as 166 / 3 / 52) | +32.0 ppm; the next best single PLL is -64 ppm |
+| the NTSC video PLL's spare output, 2362.5 / 199 | 121 / 1 / 27 | +1.7 ppm |
+| `pll_ddr`'s spare output, 3200 / 137 | 41 / 1 / 18 | +2.7 ppm |
+| `pll_audio`'s spare output, 2900 / 263 | 193 / 1 / 40 | -0.06 ppm |
+
+`pll_ddr` / 137 is the one output that serves both the core clocks (-5.5 ppm) and PAL
+(+2.7 ppm). The NTSC video PLL has one spare output, so it can serve one of the two.
+
+**Trial fit, 2026-12-06.** The PSX release candidate plus a second fixed video PLL from 50 MHz
+(+32 ppm) and Altera's clock-control IP as a glitch-free two-input selector, switched by the
+core's region flag. A trial branch, not for release.
+
+| PAL PLL site | Result |
+|---|---|
+| none given; the fitter chose `IOPLL_X63_Y53_N0` (bank 3A) | fits, but the HPS IO hash changes, so the core would not load. The framework's lint fails it |
+| `IOPLL_X121_Y31_N846` (bank 6H) | pass: no negative slack, HPS IO hash unchanged, lint passes |
+| `IOPLL_X1_Y3_N346` | pass, the same |
+
+At the bank 6H site: 8 of 11 PLLs, 44,137 ALMs, `HDMI_TX_CLK` setup +0.088 ns and hold
++0.945 ns, both video clocks setup +8.4 ns and hold +0.058 ns. The selector takes the place of
+the video clock's gate, so the design still has four clock gates and no more global clocks than
+before. The selector is 6 registers and about 4 ALMs of logic ahead of its clock gate: both video
+clocks pass through logic cells before the clock network. One bank-6 PLL site stays free.
+
+Open: the PAL PLL's lock, the field rate with a PAL disc, and a region change, all on the board.

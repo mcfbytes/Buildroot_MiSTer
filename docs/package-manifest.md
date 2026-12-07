@@ -807,6 +807,7 @@ surprise found while adding it):**
 | Package | Binaries | Notes |
 |---|---|---|
 | `htop` | `htop` | zero marginal dependency cost — selects `NCURSES`, already on |
+| `btop` | `btop` | resource monitor (C++); needs libstdc++, threads, WCHAR, locale, GCC >= 14, all already on; `BTOP_GPU` left off |
 | `linuxconsoletools` (+`JOYSTICK`, +`FORCEFEEDBACK`) | `jstest`, `jscal`, `jscal-store`, `jscal-restore`, `evdev-joystick`, `fftest`, `ffcfstress`, `ffmvforce`, `ffset` (+ `inputattach`, upstream's own unconditional default, not asked for but harmless) | on a games console, arguably the single most valuable item in this whole pass. `FORCEFEEDBACK` selects `SDL2`, already on |
 | `ethtool` | `ethtool` | no dependencies |
 | `usbutils` | `usr/bin/lsusb`, `usr/bin/usb-devices` | this image did not already get `lsusb` from anywhere else (checked); **collides with BusyBox's own `lsusb` applet**, which was already on — disabled in `busybox.fragment` |

@@ -1,6 +1,6 @@
 # DE25-Nano kernel patch series — what is here and why
 
-**Base:** mainline Linux **7.4-rc5**, aarch64 (Agilex 5), since 2026-11-30 (7.4-rc4 from 2026-11-23, 7.4-rc3 from 2026-11-17): a local-only pin with no
+**Base:** mainline Linux **7.4-rc6**, aarch64 (Agilex 5), since 2026-12-07 (7.4-rc5 from 2026-11-30, 7.4-rc4 from 2026-11-23, 7.4-rc3 from 2026-11-17): a local-only pin with no
 CI artifact ([`docs/de25-kernel-config.md`](../../../../docs/de25-kernel-config.md), 2026-11-17 note). See
 [`docs/de25-implementation-path.md`](../../../../docs/de25-implementation-path.md) §5 for the
 version pin's history.
@@ -11,7 +11,7 @@ shared with the DE10 is a **relative symlink** into the DE10 series, so there is
 of each shared patch in the tree and a fix to it lands on both boards at once. Only genuinely
 DE25-specific patches are real files here — plus, since the 7.4 move, **seven 7.4-rebased copies**
 (`0014`, `0015`, `0017`, `0031`, `0033`, `0036`, `0061`) that are real files because the DE10's 6.18 and
-7.3 copies no longer apply at zero fuzz (see "RE-ANCHORED AT 7.4-rc3", "MOVED TO 7.4-rc4" and "MOVED TO 7.4-rc5" at the end).
+7.3 copies no longer apply at zero fuzz (see "RE-ANCHORED AT 7.4-rc3", "MOVED TO 7.4-rc4", "MOVED TO 7.4-rc5" and "MOVED TO 7.4-rc6" at the end).
 
 **Numbering.** The shared series keeps its DE10 4-digit prefixes (`0010`–`0042`) so
 `support/scripts/apply-patches.sh` applies it in the same order on both boards. DE25-local
@@ -253,3 +253,10 @@ waits for the hub's TT-buffer clear before freeing an endpoint; a gadget endpoin
 an ISOC-IN periodic-frame workaround for cores from 2.70a). None overlaps a carried patch. Every
 requested config line survives `olddefconfig`, and `make de25` builds with 109 in-tree modules
 and a passing `check-sdcard-de25.sh`. Not run on hardware.
+
+MOVED TO 7.4-rc6 (2026-12-07). All 42 patches apply to a pristine `linux-7.4-rc6` with
+`apply-patches.sh`: zero fuzz, exit 0, no copy changed. rc6 sets `STMMAC_FLAG_SPH_DISABLE` in
+`dwmac-socfpga` (split header off on the board's Ethernet) and carries MMC core fixes (erase
+timeout overflow, `GFP_NOIO` in the SD switch path, request-flag reset on PDU reuse). None
+overlaps a carried patch. All 504 requested config lines survive `olddefconfig`, and `make de25`
+builds with 109 in-tree modules and a passing `check-sdcard-de25.sh`. Not run on hardware.

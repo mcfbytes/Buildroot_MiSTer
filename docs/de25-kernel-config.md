@@ -1,6 +1,6 @@
 # DE25-Nano kernel configuration — the diet, and the shared MiSTer driver set
 
-**Status as of 2026-12-02.** Kernel pin 7.4-rc5, local-only. Nothing of the new boot path has
+**Status as of 2026-12-02.** Kernel pin 7.4-rc6 (since 2026-12-07), local-only. Nothing of the new boot path has
 run on a board yet; the first board run is planned for 2026-12-04. History of how this
 configuration came about is in [`de25-history.md`](de25-history.md).
 
@@ -14,7 +14,7 @@ configuration came about is in [`de25-history.md`](de25-history.md).
 
 The DE10 no-op check script was removed; §6 keeps its method.
 
-> **Kernel pin: 7.4-rc5, local-only.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4-rc5"` in
+> **Kernel pin: 7.4-rc6, local-only.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4-rc6"` in
 > `configs/mister_de25nano_defconfig`. The DE25 follows the 7.4 -rc line for v7.4's SD6HC driver and
 > Agilex 5 service path ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
 > The pin stays hand-managed until a board has run a DE25 build, so it is **not managed by
@@ -25,7 +25,7 @@ The DE10 no-op check script was removed; §6 keeps its method.
 >
 > To move the pin: edit the version, run `sha256sum dl/linux/linux-<pin>.tar.gz` into that file,
 > and re-run the patch series (`board/mister/de25nano/linux-patches/README.md`, last section).
-> At 7.4-rc5 all 42 patches apply unchanged and every requested config line survives `olddefconfig`
+> At 7.4-rc6 all 42 patches apply unchanged and every requested config line survives `olddefconfig`
 > (§8).
 
 ## 1. Why this is a MiSTer kernel and not a distro kernel

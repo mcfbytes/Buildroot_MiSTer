@@ -149,6 +149,8 @@ Delta 5 fold: 7c75b1b469e4dfd8bf59f9c28a25af16cddd2d9b -> 0017 (as delta
 
 Signed-off-by: eniva <58012997+eniva@users.noreply.github.com>
 Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Refresh: 6.18.67 / 7.3.8, 2026-12-07 (context only: the stable releases backported
+         the 8BitDo M30 row next to the Qanba row).
 ---
 diff --git a/drivers/input/joystick/xpad.c b/drivers/input/joystick/xpad.c
 index 1b6f38f..5f2a572 100644
@@ -218,7 +220,7 @@ index 1b6f38f..5f2a572 100644
 +	/* The left and right triggers share the same Z-axis on PC mode (XInput) = Xbox One */
 +	{ 0x2c22, 0x2303, "Qanba Obsidian Arcade Joystick", 0, XTYPE_XBOX360 },  /* Works better in XBOX360 */
  	{ 0x2dc8, 0x2000, "8BitDo Pro 2 Wired Controller fox Xbox", 0, XTYPE_XBOXONE },
- 	{ 0x2dc8, 0x200f, "8BitDo Ultimate 3-mode Controller for Xbox", MAP_SHARE_BUTTON, XTYPE_XBOXONE },
+ 	{ 0x2dc8, 0x200a, "8BitDo M30 Wired Controller for Xbox", MAP_SHARE_BUTTON, XTYPE_XBOXONE },
 @@ -435,6 +454,7 @@ static const struct xpad_device {
  	{ 0x3651, 0x1000, "CRKD SG", 0, XTYPE_XBOX360 },
  	{ 0x366c, 0x0005, "ByoWave Proteus Controller", MAP_SHARE_BUTTON, XTYPE_XBOXONE, FLAG_DELAY_INIT },

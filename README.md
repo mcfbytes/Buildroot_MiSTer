@@ -9,8 +9,8 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](#contributing-and-licensing)
 [![Platform: MiSTer FPGA](https://img.shields.io/badge/platform-MiSTer%20FPGA-orange)](https://github.com/MiSTer-devel/Wiki_MiSTer/wiki)
 [![Buildroot](https://img.shields.io/badge/Buildroot-2026.11-2e6da4)](https://buildroot.org/)
-[![Kernel](https://img.shields.io/badge/kernel-6.18.66%20LTS-fcc624?logo=linux&logoColor=black)](https://www.kernel.org/)
-[![RT kernel](https://img.shields.io/badge/RT%20kernel-7.3.7-fcc624?logo=linux&logoColor=black)](#the-real-time-kernel)
+[![Kernel](https://img.shields.io/badge/kernel-6.18.67%20LTS-fcc624?logo=linux&logoColor=black)](https://www.kernel.org/)
+[![RT kernel](https://img.shields.io/badge/RT%20kernel-7.3.8-fcc624?logo=linux&logoColor=black)](#the-real-time-kernel)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen?logo=renovatebot)](docs/renovate.md)
 [![Ask DeepWiki](art/badges/deepwiki.svg)](https://deepwiki.com/mcfbytes/Buildroot_MiSTer)
 

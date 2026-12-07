@@ -1,0 +1,10 @@
+config BR2_PACKAGE_DE25_PSX_CORE
+	bool "de25-psx-core"
+	depends on BR2_aarch64
+	depends on BR2_PACKAGE_DE25_MENU_CORE # check-core.py
+	help
+	  The DE25-Nano PSX core and its manifest, checked at build
+	  time against the HPS IO hash of the flash image the card
+	  writes. The installer copies them to /media/fat/_Console
+	  as PSX_<date> (.rbf + .json). The BIOS files are the
+	  user's own and are not included.

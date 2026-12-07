@@ -1,0 +1,10 @@
+config BR2_PACKAGE_DE25_MEMTEST_CORE
+	bool "de25-memtest-core"
+	depends on BR2_aarch64
+	depends on BR2_PACKAGE_DE25_MENU_CORE # check-core.py
+	help
+	  The DE25-Nano MemTest core and its manifest, checked at
+	  build time against the HPS IO hash of the flash image the
+	  card writes. It tests the board's SDRAM at the setting the
+	  PSX core uses. The installer copies them to
+	  /media/fat/_Utility as MemTest_<date> (.rbf + .json).

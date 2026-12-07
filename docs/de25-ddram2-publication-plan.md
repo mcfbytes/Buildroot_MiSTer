@@ -1,8 +1,14 @@
 # DE25-Nano: publishing DDRAM2 and the PSX core
 
-**Status as of 2026-12-06.** A plan, not a record. Nothing named here is pushed or released: every
-branch is local. The owner has chosen what ships (PSX build `r4`, MemTest build `r2`) and the
-public names; publishing itself is not yet approved. It lists the order in which the fabric-side LPDDR4 work and the PSX core would
+**Status as of 2026-12-07: published.** The owner approved publishing on 2026-12-07 without the
+PAL and memory-card reruns on `r4` (both passed on `r3`). Published: Template `de25-framework`
+(`01f868c`) and `de25-framework-diag` (`03f9b08`); PSX branch `de25-psx`, tag and pre-release
+`de25-psx-20261206` (`4f02cfd`); MemTest fork, branch `de25-memtest`, tag and pre-release
+`de25-memtest-20261206` (`fe359be`). Each tagged commit is the built one plus a wording change
+to `docs/OCRAM_MAILBOX.md`; no RTL differs. The packages `de25-psx-core` and `de25-memtest-core`
+put both cores on the card. The rest of this document is the plan as written before publishing.
+
+It lists the order in which the fabric-side LPDDR4 work and the PSX core would
 reach a test card, what must be true before each step, and the decisions that are the owner's.
 The design is in [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md); the memory paths side by side
 are in [`de25-memory-interfaces.md`](de25-memory-interfaces.md).
@@ -303,7 +309,7 @@ up but waits for the owner's approval in that project, and it is not a gate here
    framework (`de25/core_casc`). With it the core clock is right only while the HDMI pixel
    clock stays at 148.5 MHz, and one path between the two PLLs is declared untimed.
 8. **"DDR3 Framebuffer": decided.** It ships as a known problem (above).
-9. **Publishing.** Not yet approved. Nothing is pushed or tagged.
+9. **Publishing.** Approved and done 2026-12-07 (status line at the top).
 
 ## Known gaps
 

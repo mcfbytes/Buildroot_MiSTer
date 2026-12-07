@@ -488,9 +488,9 @@ else
 				-e 'de25-boot/install.raw.gz' -e 'de25-boot/install-flag.bin' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
-			# Cores for /media/fat/_Console (package/de25-nes-core): a core and its manifest only.
+			# Cores for /media/fat/_Console and _Utility (package/de25-*-core): a core and its manifest only.
 			extras=$(printf '%s\n' "$extras" |
-				grep -v -E '^mister-payload/_Console/([A-Za-z0-9_.-]+\.(rbf|json))?$' || true)
+				grep -v -E '^mister-payload/_(Console|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' || true)
 		else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \

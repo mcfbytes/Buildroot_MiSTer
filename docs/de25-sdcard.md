@@ -51,7 +51,7 @@ After the installer has run (§3):
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
 | 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
-| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202` and `_Console/NES_OCRAM_20261202` (`.rbf` + `.json` each), plus the user's pre-seed files; `/media/fat` |
+| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202`, `_Console/NES_OCRAM_20261202`, `_Console/PSX_20261206` and `_Utility/MemTest_20261206` (`.rbf` + `.json` each), plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -203,7 +203,7 @@ description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
 | `de25-boot/boot.raw.gz`, `install.raw.gz` | the pictures: the boot picture, and "DO NOT POWER OFF" for the install boot |
 | `de25-boot/install-flag.bin` | the installer flag, as a file U-Boot can read |
 | `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
-| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202.{rbf,json}`, `_Console/NES_OCRAM_20261202.{rbf,json}` | the prebuilt Main (`package/de25-main`, v0.7.1), the Menu core (`package/de25-menu-core`), the two NES cores (`package/de25-nes-core`; the OCRAM one needs a Main with OCRAM support for its mailbox) and their manifests; the installer copies them to `/media/fat` |
+| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261202.{rbf,json}`, `_Console/NES_OCRAM_20261202.{rbf,json}`, `_Console/PSX_20261206.{rbf,json}`, `_Utility/MemTest_20261206.{rbf,json}` | the prebuilt Main (`package/de25-main`, v0.7.2), the Menu core (`package/de25-menu-core`), the two NES cores (`package/de25-nes-core`; the OCRAM one needs a Main with OCRAM support for its mailbox), the PSX core (`package/de25-psx-core`) and MemTest at the PSX core's SDRAM setting (`package/de25-memtest-core`), with their manifests; the installer copies them to `/media/fat` |
 
 ### First-boot QSPI update
 
@@ -334,7 +334,7 @@ read-only, so **nothing the installer does can leave the card unbootable**:
    against the intended start and size.
 5. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then write the
    in-progress token and the pre-seed files to the card.
-6. Copy the payload (`MiSTer`, `menu.rbf`, `menu.json`, `_Console/`), and expand `linux.img.gz` to
+6. Copy the payload (`MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Utility/`), and expand `linux.img.gz` to
    `linux/linux.img` through a `.part` name.
 7. Apply the pre-seed files (same destinations as the DE10), then remove the token.
 8. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer

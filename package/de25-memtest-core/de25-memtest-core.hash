@@ -1,0 +1,3 @@
+# github.com/mcfbytes/MemTest_MiSTer release de25-memtest-20261206 (its SHA256SUMS), built 2026-12-06
+sha256  64a9dc523b43bc4aa7f95b11f0a1fe0b2703e5a7057493c67bde984e54c28c31  memtest_DE25.core.rbf
+sha256  5b011582f483ac288feeccac16403e0c722d05d2b17fd65290c1b70162bbdb00  memtest_DE25.core.json

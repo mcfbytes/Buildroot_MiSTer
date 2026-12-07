@@ -1,7 +1,8 @@
 # DE25-Nano: publishing DDRAM2 and the PSX core
 
 **Status as of 2026-12-06.** A plan, not a record. Nothing named here is pushed or released: every
-branch is local. It lists the order in which the fabric-side LPDDR4 work and the PSX core would
+branch is local. The owner has chosen what ships (PSX build `r4`, MemTest build `r2`) and the
+public names; publishing itself is not yet approved. It lists the order in which the fabric-side LPDDR4 work and the PSX core would
 reach a test card, what must be true before each step, and the decisions that are the owner's.
 The design is in [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md); the memory paths side by side
 are in [`de25-memory-interfaces.md`](de25-memory-interfaces.md).
@@ -17,10 +18,16 @@ are in [`de25-memory-interfaces.md`](de25-memory-interfaces.md).
 - One fault was found while preparing this (2026-12-06): every build with the fabric memory had
   a dead audio clock domain. The fix is in the branches below, and it passed on the board the
   same day (builds `r1` and `r1-vbp`).
-- The release candidate is PSX build `r3`: SDRAM at CL2, and a PAL video clock. It passed the
-  bench checklist on 2026-12-06 with one known problem, the "DDR3 Framebuffer" debug option.
-- MemTest is prepared the same way (a clean branch, a build, a package draft), for a fork that
-  does not exist yet.
+- What ships is PSX build `r4`: SDRAM at CL2, a PAL video clock, and the core clock 11 ppm from
+  the DE10's by a second PLL stage. On the board it boots a game with picture and sound and
+  takes a savestate; a PAL disc and the memory card are still to run on it. The build before
+  it, `r3` (the same without the second stage, 432 ppm slow), passed the whole bench checklist
+  and is the fallback.
+- One known problem ships with it: the "DDR3 Framebuffer" debug option shows a broken picture.
+- MemTest is prepared the same way (a branch, build `r2` at `r4`'s SDRAM setting, a package
+  draft), for a fork that does not exist yet. It ran 2 minutes on the board without an error.
+- The files to attach, their checksum lists, the two package drafts and the ordered list of
+  commands are in `/mnt/source/de25-bench/publish/`.
 - Main needs no change for PSX. The shell holds the core in reset until the memory is ready, and
   the savestate slots stay where Main already reads them.
 
@@ -28,16 +35,17 @@ are in [`de25-memory-interfaces.md`](de25-memory-interfaces.md).
 
 | Repository | Local branch | On top of | Content |
 |---|---|---|---|
-| `Template_MiSTer` | `de25-fw-ddram2`, tip `b6963bf` | the published `de25-framework` (`e510d0a`) | five commits: `PLL_REFCLK`/`PLL_REFRST` and `de25/vid_mhz`; `HDMI_TX_CLK` at 5008 ps; `DDRAM2`; a fix to `tb/de25/lp4b.sh`'s verdict under Icarus 12; `de25/vid_alt_mhz`, a second fixed rate and the clock selector |
-| `Template_MiSTer` | `de25-fw-ddram2-diag`, tip `c69304c` | `de25-fw-ddram2` | one bench commit: `MISTER_DE25_PROBE`, the PLL frequency and lock words and the scaler's read timing. With the macro off the DE25 text is the same |
-| `PSX_MiSTer` | `de25-psx-r2`, tip `f5ce33b` | the published `ocram-trims-psx` (`96b573d`) | seven commits, below: the release candidate (build `r3`) |
+| `Template_MiSTer` | `de25-fw-ddram2-casc`, tip `3c22673`, to publish as `de25-framework` | the published `de25-framework` (`e510d0a`) | seven commits, the last two `de25/core_casc` and the board results in the README. The first five (to `b6963bf`, local `de25-fw-ddram2`): `PLL_REFCLK`/`PLL_REFRST` and `de25/vid_mhz`; `HDMI_TX_CLK` at 5008 ps; `DDRAM2`; a fix to `tb/de25/lp4b.sh`'s verdict under Icarus 12; `de25/vid_alt_mhz`, a second fixed rate and the clock selector |
+| `Template_MiSTer` | `de25-framework-diag`, tip `4d1e44e` | the tip above | one bench commit (`c69304c` on the older tip is the same before the move): `MISTER_DE25_PROBE`, the PLL frequency and lock words and the scaler's read timing. With the macro off the DE25 text is the same |
+| `PSX_MiSTer` | `de25-psx-r4-casc`, tip `6dc4262`, to publish as `de25-psx` | the published `ocram-trims-psx` (`96b573d`) | nine commits, below: the release (build `r4`). The first seven are `de25-psx-r2` (`f5ce33b`, build `r3`), the fallback |
 | `PSX_MiSTer` | `de25-psx-r3-diag`, tip `a31acd0` | `de25-psx-r2` | two bench commits: the Template diagnostic branch's files, then the core's probe words with the macro on (build `r3-vbp2`; `r3-vbp`, which ran on the board, is the same probes before a tidy-up) |
 | `PSX_MiSTer` | `de25-psx-r1`, tip `b452420` | `ocram-trims-psx` | the first six with the SDRAM at CL3, one cycle slower per access, and no PAL: the fallback only |
 | `MemTest_MiSTer` | `de25-memtest-r1`, tip `06b4611` | upstream `master` (`86f8956`) | three commits: the Template's `sys/` as the DE25 work was cut from it; the framework at the Template tip above; the DE25 revision at the PSX core's SDRAM setting (CL2, 101.5625 MHz, the same clock phase). Build `r1` |
 | `MemTest_MiSTer` | `de25-memtest-vidfix` | upstream `master` | the bench line on an older framework copy. `d436f20` is what is on the bench card as `MemTest_20261206`; its tip adds a host-readable counter. Not for publication |
-| all three | `de25-fw-ddram2-casc` (`05b8215`), `de25-psx-r4-casc` (`6dc4262`), `de25-memtest-r2-casc` (`273796b`) | the three release branches above | the closer core clock (decision 7), for use only if the owner takes it: one Template commit (`de25/core_casc`), and in each core the framework files of that commit and then the core's own change. The trial branches before them (`de25-psx-cascade-pix-trial`, `de25-psx-casc-pix-diag`, `de25-memtest-casc-trial`) are bench only |
-| this one | uncommitted | `master` | `package/de25-psx-core`, its `Config.in` line and defconfig line, pinned to a tag that will not ship |
-| scratch, outside the repositories | `de25-memtest-core` | | a package draft for this repository, with the `r1` build's hashes (`/mnt/source/de25-bench/memtest-builds/package/`) |
+| `MemTest_MiSTer` | `de25-memtest-r2-casc`, tip `273796b`, to publish as `de25-memtest` | upstream `master` (`86f8956`) | five commits: the three of `de25-memtest-r1` below, then the framework's `de25/core_casc` files and the tester on the cascaded clock (build `r2`) |
+| `PSX_MiSTer`, `MemTest_MiSTer` | `de25-psx-cascade-pix-trial`, `de25-psx-casc-pix-diag`, `de25-memtest-casc-trial`, `de25-psx-cascade-trial` | | the cascade's trial branches, bench only |
+| this one | uncommitted | `master` | `package/de25-psx-core`, its `Config.in` line and defconfig line, pinned to a tag that will not ship; the draft above replaces it |
+| scratch, outside the repositories | `/mnt/source/de25-bench/publish/` | | the release files and their checksum lists, the two package drafts for this repository (`de25-psx-core` retargeted, `de25-memtest-core` new) and the ordered commands |
 
 The PSX branch, oldest first:
 
@@ -50,8 +58,12 @@ The PSX branch, oldest first:
 6. `de25:` the video RAM in `DDRAM2`; the savestate slots stay in `DDRAM`.
 7. `de25:` the video clock at the PAL rate for a PAL disc, from a second fixed PLL and a
    selector ([`de25-core-clocks.md`](de25-core-clocks.md) §7.3).
+8. `sys, de25:` the framework's `de25/core_casc`, the seven files of the Template commit that
+   adds it.
+9. `de25:` the core clocks from a reference `pll_pix` makes, 11.2 ppm below the DE10's
+   ([`de25-core-clocks.md`](de25-core-clocks.md) §7.2). The tip, `6dc4262`, build `r4`.
 
-Each commit builds on the one before, and `tb/de25/de10_same.sh` passes on the tip (353 checks):
+Each commit builds on the one before, and `tb/de25/de10_same.sh` passes on the tip (355 checks):
 every difference in a file the DE10 build reads is inside `MISTER_DE25`. `tb/de25/psx_sdram.sh`
 runs the SDRAM controller as the DE10 builds it beside the DE25 build on one random traffic:
 over 300,000 requests every SDRAM pin and every output is the same in every cycle.
@@ -74,11 +86,11 @@ over 300,000 requests every SDRAM pin and every output is the same in every cycl
 | MemTest at CL2 (`de25-memtest-vidfix`, `d436f20`) on the board | pass: 2 minutes on the screen, no errors |
 | PSX build `r3` (CL2 and PAL, `f5ce33b`) | pass: no negative slack, `HDMI_TX_CLK` setup +0.130 ns and hold +0.907 ns, HPS IO hash unchanged, 44,131 ALMs (94%), 8 of 11 PLLs. sha256 `1562e756…f1644a` |
 | `r3` on the board, the bench checklist | pass, below, but for the "DDR3 Framebuffer" option |
-| MemTest `r1` (the clean branch, `06b4611`) | builds: no negative slack, HPS IO hash unchanged, the same PLL setting and sites as the build above. sha256 `e5b6b51e…ed95b9`. Not yet on the board |
-| The closer core clock, PSX build `r4` (`6dc4262`; the trial build `casc6` is the same file) | builds: no negative slack with the `permit_cal` path untimed, `HDMI_TX_CLK` setup +0.137 ns and hold +0.904 ns, HPS IO hash unchanged, 44,293 ALMs (95%), the same eight PLL sites. sha256 `a2f36071…0a2ee8`. `de10_same.sh` and `lint-a5.sh` pass. Not yet on the board |
-| The closer core clock, MemTest build `r2` (`273796b`; the trial build `r2c` is the same file) | builds: no negative slack, `HDMI_TX_CLK` setup +0.344 ns and hold +0.771 ns, HPS IO hash unchanged. sha256 `64a9dc52…c28c31`. Not yet on the board |
+| MemTest `r1` (the clean branch, `06b4611`) | builds: no negative slack, HPS IO hash unchanged, the same PLL setting and sites as the build above. sha256 `e5b6b51e…ed95b9`. On the board: 2 minutes on the screen, no errors |
+| The closer core clock, PSX build `r4` (`6dc4262`; the trial build `casc6` is the same file) | builds: no negative slack with the `permit_cal` path untimed, `HDMI_TX_CLK` setup +0.137 ns and hold +0.904 ns, HPS IO hash unchanged, 44,293 ALMs (95%), the same eight PLL sites. sha256 `a2f36071…0a2ee8`. `de10_same.sh` and `lint-a5.sh` pass. On the board: below |
+| The closer core clock, MemTest build `r2` (`273796b`; the trial build `r2c` is the same file) | builds: no negative slack, `HDMI_TX_CLK` setup +0.344 ns and hold +0.771 ns, HPS IO hash unchanged. sha256 `64a9dc52…c28c31`. On the board: 2 minutes on the screen, no errors |
 | The closer core clock with the bench probes (`casc6p`, `casc6p2`) | two fits miss `HDMI_TX_CLK` setup, by 0.089 and 0.110 ns at the hot corner; everything else meets. Usable on the bench for the PLL words, not a pass |
-| Template `de25-fw-ddram2-casc` (`05b8215`) | `de10_same.sh` 327 checks and `lint-a5.sh` pass; the IP generator's new branch checked against the trial's parameters. No bench arm has the macro; `top.sh` not rerun on it (it changes nothing with the macro off) |
+| Template tip `3c22673` and the diagnostic tip `4d1e44e` | `de10_same.sh` (327 and 329 checks) and `lint-a5.sh` pass; the IP generator's new branch checked against the trial's parameters; with the probe macro off the diagnostic branch preprocesses to the clean tip's tokens. No bench arm has the cascade macro. `tb/de25/top.sh` passes on `3c22673` (15 arms) |
 
 The Template tip differs from the built commit only inside the memory's own `ifdef`, in
 documents, in `lp4b.sh`, and in the IP generation for a project that has `de25/vid_alt_mhz`
@@ -95,7 +107,7 @@ documents, in `lp4b.sh`, and in the IP generation for a project that has `de25/v
 | A PAL disc, MediEvil (Europe) | video clock 53.205 MHz, 49.9 fields a second, no lock loss; plays |
 | Back to the NTSC disc | 53.693 MHz, 59.6 fields a second, no lock loss |
 | The HD on-screen menu over the game, redrawn continuously for 30 s | tear not observed with R3 plus the hd-flip Main; HPS-side stalls of ~10 µs remain, absorbed |
-| "DDR3 Framebuffer" (Debug page) | wrong picture; see the known gaps |
+| "DDR3 Framebuffer" (Debug page) | wrong picture; see below |
 
 The stalls, from the probe build over those 30 s: a read's first word took 0.35 to 0.41 µs on
 average and 9.7 µs at worst, and the longest fetch of one line took 22 µs. A line of the output
@@ -106,6 +118,23 @@ diagnostic branch now has 32-bit counts beside it (words 20 and 21).
 Each PSX build reports one net without a driver that the earlier bench builds did not have,
 `o_ler0.r[7]` in `ascal.vhd`. It comes from the published framework's 2048-pixel scaler line
 and the Template's own build has it too; the scaler assigns that register only for wider lines.
+
+### `r4` on the board, 2026-12-06
+
+`r4` is `r3` with the core clock from the second PLL stage. The files that ran are the trial
+builds, which are byte for byte `r4` and MemTest `r2`.
+
+| Check | Result |
+|---|---|
+| MemTest `r2`: the SDRAM at 101.605 MHz on the cascaded clock, CL2 | 2 minutes on the screen, no errors |
+| A game from the BIOS | Castlevania: Symphony of the Night (USA) boots, with picture and sound |
+| Savestates | save and load work |
+| A PAL disc and back | owed |
+| The memory card | owed |
+| The lock and frequency words | not read: the probe variant of this build missed `HDMI_TX_CLK` setup in two fits |
+
+`r3`'s other results (the memory's ready time, the on-screen menu, the save-room freeze) were
+not repeated. The change between the two builds is the core PLL's reference and nothing else.
 
 The bench results for the memory itself (calibration time, the one-hour soak, the CPU path, a warm
 reboot) are in [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md). They were taken on builds that
@@ -144,21 +173,31 @@ fit report it flags the audio PLL.
 
 | Step | Where | What | Before it |
 |---|---|---|---|
-| 0 | bench | the fixed PSX build on the board | done 2026-12-06 on `r3`, but for a cold power-on |
-| 1 | `Template_MiSTer` | `de25-framework` moves forward by the five commits; the diagnostic branch beside it, if the owner wants it public | step 0; the owner's approval |
-| 2 | `PSX_MiSTer` | the branch is pushed; a release tag `de25-psx-YYYYMMDD` carries `PSX_DE25.core.rbf` and `.json` | step 1, so the commit can cite a public revision |
-| 2m | `MemTest_MiSTer` | the fork is made; the branch is pushed; a release tag `de25-memtest-YYYYMMDD` carries `memtest_DE25.core.rbf` and `.json` | step 1; the `r1` build's two minutes on the board |
+| 0 | bench | the release build on the board | `r4` boots a game; a PAL disc and the memory card are owed on it, and a cold power-on on any build |
+| 1 | `Template_MiSTer` | `de25-framework` moves forward by seven commits, a fast-forward from `e510d0a` to `3c22673`; the diagnostic branch `de25-framework-diag` (`4d1e44e`) beside it | step 0; the owner's approval |
+| 2 | `PSX_MiSTer` | the branch `de25-psx` (`6dc4262`) is pushed; a release tag `de25-psx-YYYYMMDD` carries `PSX_DE25.core.rbf` and `.json` | step 1, so the commits can cite a public revision |
+| 2m | `MemTest_MiSTer` | the fork is made; the branch (`273796b`) is pushed; a release tag `de25-memtest-YYYYMMDD` carries `memtest_DE25.core.rbf` and `.json` | step 1 |
 | 3 | this repository | `package/de25-psx-core` and `package/de25-memtest-core` pin the tags and hashes; `Config.in` and the defconfig select them | steps 2 and 2m |
-| 4 | releases | a `de25-test-*` card with PSX in `_Console` and MemTest in `_Utility` | step 3; the card boots on the bench |
+| 4 | releases | a `de25-test-YYYYMMDD` card with PSX in `_Console` and MemTest in `_Utility` | step 3; the card boots on the bench |
 | later | `Menu_MiSTer` | sync `sys/` from the Template, rebuild, new `de25-menu-*` tag, new pin here | its next release; see the decisions |
 
 Step 3 goes straight to `master`: it is DE25-only and changes nothing for the DE10-Nano.
 
+The names are the owner's, approved on 2026-12-06. Three of them are already taken locally by
+older work, so each push names its commit, not a local branch: the local `de25-framework` is
+another worktree's and behind the published branch, the local `de25-psx` (`5a69451`) and
+`de25-memtest` (`a4aa6da`) are earlier unpublished lines. The commands, in order, are in
+`/mnt/source/de25-bench/publish/publish-steps.sh`, which is a list to read and does not run.
+
+The PSX and MemTest commit messages name the Template revision by its commit and by the local
+branch name it had (`de25-fw-ddram2`, `de25-fw-ddram2-casc`). The commits are the same ones
+that become `de25-framework`; only those two names will not exist in public.
+
 **MemTest's fork.** `mcfbytes/MemTest_MiSTer` does not exist. The plan: fork
-`MiSTer-devel/MemTest_MiSTer`, push `de25-memtest-r1` under its public name, tag its tip, and
-attach the `r1` build's two files with their sums. The branch's first commit replaces `sys/` with
+`MiSTer-devel/MemTest_MiSTer`, push the branch (five commits on upstream `master`), tag its
+tip, and attach the `r2` build's two files with their sums. The branch's first commit replaces `sys/` with
 the Template's, as the DE25 work started from it, so the framework commit after it is the same
-kind of copy as in the PSX branch and `de10_same.sh` passes against that first commit (321
+kind of copy as in the PSX branch and `de10_same.sh` passes against that first commit (323
 checks). That first commit changes what the DE10-Nano project compiles; the DE10 project was
 compiled once to check it (see the known gaps). The release notes for both cores are drafted in
 `/mnt/source/de25-bench/psx-builds/release-notes-draft.md`.
@@ -182,31 +221,39 @@ On the fixed build, in this order. Done on `r3` on 2026-12-06 unless a line says
 ### "DDR3 Framebuffer"
 
 The option (PSX Debug page, off by default) points the scaler at the game's video RAM in place
-of the core's video output. On the board it showed a black vertical bar with part of another
-frame, the same on a build without the fabric memory, so it is not the memory path. With the
-colour setting at 24 it also showed a garbled picture.
+of the core's video output. On the board the picture is broken. The owner decided on 2026-12-06
+that it ships as a known problem.
 
-Triage, 2026-12-06, in simulation only. The real scaler on the real DDR bridge, with a video RAM
-dump of the game and the core's framebuffer settings (256 x 240, stride 2048, 16-bit), shows a
-finished frame correctly at either of the game's two buffers, with the read latency the board
-has. So the pixel format, the stride, the burst size and the bridge are not the fault. The
-garbled picture at 24 is what that setting does to a game in 15-bit colour, on any board; the
-simulation reproduces it.
+What the screen shows (photographs, Symphony of the Night, the `r4` files):
 
-The likely cause of the rest is a race the framework cannot remove. The scaler takes the
-buffer's address once per output frame and reads it over the next 16.7 ms. The game swaps its
-two buffers every frame, and after a swap the buffer the scaler is reading is the one being
-drawn. The DE10 can lock its output to the core; this board's HDMI output is a fixed 60.000 Hz,
-so the swap lands at a drifting point of every frame. The dump itself holds one buffer caught
-half drawn, with black areas. This is not proven on the board: a moving fault, and a correct
-"VRAMViewer" picture, would confirm it.
+- **16-bit:** the colours are right, the picture is stretched wide, and sprites are missing or
+  half drawn: the player's figure was a few fragments, the familiar part of its wings.
+- **"DDR3 FB Color" at 24:** a garbled double image.
+- **"VRAMViewer" with the framebuffer off:** the ordinary picture at a 2:1 shape.
 
-If confirmed there is nothing to fix in the framework. The choices are a known issue in the
-release notes, or hiding the Debug page's three framebuffer options in the DE25 build (three
-lines and a rebuild).
+What that means:
 
-The cleaned branch is not the bench build with a new name. It also picks up the fan controller's
-automatic mode from the published framework, which the earlier PSX bench builds did not have.
+- The 16-bit picture is a frame under construction. The scaler takes the buffer's address once
+  per output frame and reads it over the next 16.7 ms. The game swaps its two buffers every
+  frame, and after a swap the buffer being read is the one being drawn. The DE10 can lock its
+  output to the core; this board's HDMI output is a fixed 60.000 Hz, so the swap lands at a
+  drifting point of every frame.
+- It is not the memory path. The same fault showed on a build without the fabric memory. In
+  simulation the real scaler on the real DDR bridge, with a video RAM dump of the game and the
+  core's settings (256 x 240, stride 2048, 16-bit), shows a finished frame correctly at either
+  buffer.
+- The 24-bit picture is what that setting does to a game in 15-bit colour, on any board. The
+  simulation reproduces it.
+- "VRAMViewer" shows the video RAM only together with "DDR3 Framebuffer". By itself it only
+  sets the aspect ratio to 2:1, so a stretched ordinary picture is what the code does. The two
+  options together have not been photographed.
+
+Not explained: why the 16-bit picture is stretched wide and not 4:3. The core computes the
+aspect from its own video output, which the option turns off.
+
+There is nothing to fix in the framework. A fix needs the output locked to the core, which is
+the separate fixed-60 Hz item. Hiding the Debug page's three framebuffer options in the DE25
+build (three lines and a rebuild) was the alternative, not taken.
 
 ## What Main sees
 
@@ -238,7 +285,10 @@ up but waits for the owner's approval in that project, and it is not a gate here
    there is a bench probe for the scaler's reads. Either they go into the Template before the
    Menu's next sync, or the sync would drop them. (Its 2 KiB scaler bursts are a setting of the
    Menu's own project and are not affected.)
-4. **Names.** The public PSX branch name, and the tag date.
+4. **Names: decided.** Approved on 2026-12-06: Template branches `de25-framework` (the clean
+   one, a fast-forward) and `de25-framework-diag`; PSX branch `de25-psx` and tag
+   `de25-psx-YYYYMMDD`; MemTest tag `de25-memtest-YYYYMMDD`; the card `de25-test-YYYYMMDD`. The
+   date is still to fix. MemTest's branch name was not given; `de25-memtest` is assumed.
 5. **PAL: decided and done.** The owner ruled on 2026-12-06 that PAL goes in before the
    release. A second fixed video PLL (50 MHz x 83 / 2 / 39 = 53.205128 MHz, 32 ppm above PAL's
    53.203425) and a selector driven by the core's region flag are in `r3`, and a PAL disc ran
@@ -246,18 +296,20 @@ up but waits for the owner's approval in that project, and it is not a gate here
    The DE10's third rate, 85 MHz while fast-forward is held, is not built: it would be a third
    PLL and selector input for a convenience. The release notes say so.
 6. **Whether the PSX release waits for a cold power-on run.**
-7. **The core clocks: 432 ppm slow, or 11 ppm with a second PLL stage.** One PLL from 50 MHz
-   gives -432 ppm (`r3`). The owner asked for a trial of a cascade on 2026-12-06. The first
-   form (from the video PLL, +1.1 ppm) cannot be placed. The second (from `pll_pix`,
-   -11.2 ppm) fits and meets timing with one path declared untimed
-   ([`de25-core-clocks.md`](de25-core-clocks.md) §7.2). It needs a framework change (a third
-   `pll_pix` output and two `emu` ports, opt-in per core), a board run of a probe build and of
-   MemTest at the same reference, and it ties the core clock to a fixed HDMI pixel clock.
-   To decide after the board run: release `r3` as it is, or rebuild the release on the cascade.
+7. **The core clocks: decided.** One PLL from 50 MHz gives -432 ppm (`r3`). The owner asked for
+   a trial of a second PLL stage on 2026-12-06 and, after it ran on the board, chose it for
+   the release: PSX `r4` and MemTest `r2`, -11.2 ppm
+   ([`de25-core-clocks.md`](de25-core-clocks.md) §7.2). It adds one opt-in piece to the
+   framework (`de25/core_casc`). With it the core clock is right only while the HDMI pixel
+   clock stays at 148.5 MHz, and one path between the two PLLs is declared untimed.
+8. **"DDR3 Framebuffer": decided.** It ships as a known problem (above).
+9. **Publishing.** Not yet approved. Nothing is pushed or tagged.
 
 ## Known gaps
 
-- A cold power-on followed by a first load has not been run on `r3`.
+- A cold power-on followed by a first load has not been run on `r3` or `r4`.
+- On `r4`: a PAL disc and the memory card have not been run, the PLL lock words have not been
+  read, and no session longer than a few minutes has been played.
 - `HDMI_TX_CLK`'s setup margin is thin, +0.13 ns in `r3`, and it moves between fits. Two fits of
   the bench probe variant on the closer-clock trial missed it by 0.09 and 0.11 ns at the hot
   corner (the pixel clock's network came out 0.25 ns different); the clean variant of the same
@@ -279,8 +331,9 @@ up but waits for the owner's approval in that project, and it is not a gate here
 - The Template's "not yet shown on a board" lists predate the December bench runs.
 - No PLL's lock is reported to the host. The fault above would have been one register read.
 - `CRAM_STAT` bit 0 has not been seen set on hardware.
-- MemTest's fork does not exist yet, so its branch, tag and package are local drafts. The `r1`
-  build has not run on the board.
+- MemTest's fork does not exist yet, so its branch, tag and package are local drafts.
+- The Template has no bench arm with `MISTER_DE25_CASC`: the cascade is checked by the two
+  cores' builds and on the board, not by a simulation.
 
 ## Candidates for upstream, listed only
 

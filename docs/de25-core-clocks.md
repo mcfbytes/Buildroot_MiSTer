@@ -3,7 +3,8 @@
 **Status as of 2026-12-06.** Bench notes from the PSX port. One fault is explained, fixed and
 confirmed on the bench (the PSX core's video clock). One observation is not explained (§6).
 §7 (clock accuracy and a PAL clock) was added on 2026-12-06. Its PAL clock (§7.3) is built and
-ran on the board that day; its closer core clock (§7.2) is desk work and trial fits.
+ran on the board that day; its closer core clock (§7.2) was built, ran on the board and was
+chosen for the release the same day.
 Sources: the
 core framework's `de25/README.md` ("Clocks and resets") in the fork `mcfbytes/PSX_MiSTer`, and
 the bench readings quoted here.
@@ -62,8 +63,9 @@ Limits that shape a port:
   the video clock cannot share the core PLL even where one VCO could make it.
 - **The HVIO sites in banks 6E to 6H have two output counters**, no compensation modes and no
   cascading.
-- **Integer-N from 50 MHz.** The PSX clocks are 33.854167 / 67.708333 / 101.5625 MHz, the
-  DE10's 1:2:3 ratios exactly and 432 ppm slow. The video clock is 50 × 189 / 4 / 44 =
+- **Integer-N from 50 MHz.** One PLL gives the PSX clocks as 33.854167 / 67.708333 /
+  101.5625 MHz, the DE10's 1:2:3 ratios exactly and 432 ppm slow. The release takes a second
+  PLL stage and is 11.2 ppm slow (§7.2). The video clock is 50 × 189 / 4 / 44 =
   53.693182 MHz, the DE10's NTSC clock to 0.2 ppm.
 
 ## 4. The fault
@@ -190,7 +192,8 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   a third selector input, for a convenience that is not part of running a game correctly. The
   owner asked for PAL before the release, not for this. A reconfigurable HVIO IOPLL was the
   other candidate; it needs an explicit recalibration after each change and was not tried.
-- **The core clocks are 432 ppm slow.** §7 lists what a closer clock would cost.
+- **The core clocks were 432 ppm slow from one PLL.** The release is 11.2 ppm slow, by a
+  second PLL stage. §7.2 has what that costs.
 - **The HDMI output is a fixed 60.000 Hz.** The core's 59.9 fields a second do not divide into
   it, so a frame repeats now and then. The DE10 hides this by tuning its pixel clock to the
   core.
@@ -204,8 +207,8 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
 ## 7. How close the clocks can get
 
 Worked out on 2026-12-06 for two questions: the core clocks' 432 ppm, and a PAL video clock.
-The PAL clock (§7.3) is in the PSX release candidate and ran on the board. The closer core clock
-(§7.2) has not left the trial fits.
+The PAL clock (§7.3) and the closer core clock (§7.2) are both in the PSX release build and ran
+on the board.
 
 ### 7.1 The limits
 
@@ -300,11 +303,15 @@ For the framework it is one more output on `pll_pix`, two `emu` ports under a ma
 per-project file with the numbers. A project without the file and the macro gets the same IP
 and ports as before, so the Menu and other cores do not change.
 
-Not yet known: how the core PLL locks on a reference that arrives over a global clock line,
-and whether the SDRAM passes at CL2 with it. Both need the board: MemTest with the same
-reference (build `r2`, 101.605263 MHz at 4921 ps), then the PSX build. The probe variant of
-the trial missed `HDMI_TX_CLK` setup by about 0.1 ns in two fits, through 0.25 ns less skew on
-the pixel clock's network, so its picture is not evidence about the cascade.
+**On the board, 2026-12-06, and the decision.** MemTest with the same reference (build `r2`,
+101.605263 MHz at 4921 ps, CL2) ran 2 minutes without an error. The PSX build boots Symphony of
+the Night with picture and sound, and a savestate round trip works. The owner then chose this
+form for the release: PSX `r4` and MemTest `r2`.
+
+Still not known: the core PLL's lock history on a reference that arrives over a global clock
+line. The probe variant of the trial, which would read it, missed `HDMI_TX_CLK` setup by about
+0.1 ns in two fits, through 0.25 ns less skew on the pixel clock's network, and has not run.
+A PAL disc, the memory card and a long session are also still to run on `r4`.
 
 ### 7.3 A PAL video clock, target 53.203425 MHz
 

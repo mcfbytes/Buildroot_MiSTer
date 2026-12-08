@@ -86,6 +86,8 @@ branch `de25-memtest-nesctl`) found the cause:
 - Release `de25-nes-20261207` uses 2 clocks at 208 degrees. A simulation of NES's real request
   timing showed that 2 clocks let a save access push a PPU or CPU read past its deadline, so
   saves now start only clear of those slots.
+- Release `de25-nes-20261208` also holds each request one controller clock before acting on it: the
+  slow timing model puts the request's address paths at up to 12.9 ns, past one 11.6 ns clock.
 - Every DE25 port should check its controller's ACTIVE-to-READ gap before sweeping the phase.
   The framework's `docs/DE25.md` (Template_MiSTer `de25-framework`) has the rule.
 

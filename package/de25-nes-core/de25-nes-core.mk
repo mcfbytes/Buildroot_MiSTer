@@ -5,7 +5,7 @@
 ################################################################################
 
 # The NES core for base generation 1 (Quartus 26.3; docs/de25-sdcard.md), with the LW and OCRAM tiers.
-DE25_NES_CORE_VERSION = de25-nes-20261207
+DE25_NES_CORE_VERSION = de25-nes-20261208
 DE25_NES_CORE_SITE = https://github.com/mcfbytes/NES_MiSTer/releases/download/$(DE25_NES_CORE_VERSION)
 DE25_NES_CORE_SOURCE = NES_DE25.core.rbf
 DE25_NES_CORE_EXTRA_DOWNLOADS = $(DE25_NES_CORE_SITE)/NES_DE25.core.json
@@ -16,7 +16,7 @@ DE25_NES_CORE_INSTALL_IMAGES = YES
 DE25_NES_CORE_DEPENDENCIES = host-python3
 
 # Release name -> card name. Main lists _Console/<name>_<date>.rbf as <name> and reads the .json beside it.
-DE25_NES_CORE_CORES = NES_DE25:NES_20261207
+DE25_NES_CORE_CORES = NES_DE25:NES_20261208
 
 define DE25_NES_CORE_EXTRACT_CMDS
 	$(foreach c,$(DE25_NES_CORE_CORES),

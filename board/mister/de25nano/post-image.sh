@@ -286,6 +286,10 @@ if [ -d "$binaries_dir/de25-cores" ]; then
 	cp -pR "$binaries_dir/de25-cores/." "$payload/"
 	note "staged $PAYLOAD_DIR: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 fi
+# Menu backgrounds: Main picks one of /media/fat/wallpapers at random when there is no menu.png.
+mkdir -p "$payload/wallpapers"
+cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$payload/wallpapers/"
+note "staged $PAYLOAD_DIR/wallpapers: $(cd "$payload/wallpapers" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 

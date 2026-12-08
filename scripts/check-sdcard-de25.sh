@@ -490,7 +490,8 @@ else
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
 			# Cores for /media/fat/_Console and _Utility (package/de25-*-core): a core and its manifest only.
 			extras=$(printf '%s\n' "$extras" |
-				grep -v -E '^mister-payload/_(Console|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' || true)
+				grep -v -E '^mister-payload/_(Console|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
+				grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
 		else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \

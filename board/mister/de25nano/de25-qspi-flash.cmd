@@ -39,12 +39,22 @@ if test -e mmc 0:1 de25-qspi/write-on-boot.rpd; then
         setenv qf_ok no
     fi
 
+    setenv qf_hps no
     if test "${qf_ok}" = yes; then
         setenv qf_step "reading the flash"
         echo "${qf_step} twice (a few minutes)"
-        sdmflash read 0 0x90000000 0x1000000 || setenv qf_sdm failed
-        test "${qf_sdm}" = ok && sdmflash read 0 0x94000000 0x1000000 || setenv qf_sdm failed
-        test "${qf_sdm}" = ok || setenv qf_ok no
+        if sdmflash read 0 0x90000000 0x1000000; then
+            sdmflash read 0 0x94000000 0x1000000 || setenv qf_sdm failed
+            test "${qf_sdm}" = ok || setenv qf_ok no
+        else
+            # A flash that gives the HPS the QSPI refuses sdmflash: read it through the HPS instead.
+            echo "the SDM does not own this flash; reading it through the HPS"
+            setenv qf_hps yes
+            qspiread 0 0x90000000 0x1000000 || setenv qf_ok no
+            if test "${qf_ok}" = yes; then
+                qspiread 0 0x94000000 0x1000000 || setenv qf_ok no
+            fi
+        fi
     fi
     if test "${qf_ok}" = yes; then
         setenv qf_step "comparing the two reads"
@@ -56,6 +66,11 @@ if test -e mmc 0:1 de25-qspi/write-on-boot.rpd; then
     fi
     if test "${qf_ok}" = yes && test "${qf_same}" = yes; then
         echo "*** DE25 QSPI update: the flash already holds this image; nothing written ***"
+    fi
+    # Only the SDM can write, and it refuses this flash: say so and boot on (qf_ok skip ends here).
+    if test "${qf_ok}" = yes && test "${qf_same}" = no && test "${qf_hps}" = yes; then
+        echo "*** DE25 QSPI update: this flash belongs to the HPS, so it cannot be updated from here; nothing written. JTAG: docs/user/de25-recovery.md ***"
+        setenv qf_ok skip
     fi
 
     if test "${qf_ok}" = yes && test "${qf_same}" = no; then

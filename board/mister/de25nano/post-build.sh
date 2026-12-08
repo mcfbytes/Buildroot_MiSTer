@@ -9,6 +9,8 @@ rules_dir="$1/etc/udev/rules.d"
 # The DE10's CPU1 isolation and CPU0 writeback mask assume its two A9s; on the DE25 CPU1 is an A55.
 # Not shipped until the big.LITTLE layout is decided (DP-6, docs/cpu-isolation.md).
 rm -f "$1/etc/init.d/S02writeback-cpumask" "$1/etc/init.d/S03cpu-isolation" "$1/usr/sbin/mister-cpu-isolation"
+# USB full-speed mode is the DE10 kernel's dwc2.fs_ddma patch; the DE25 kernel has no such option.
+rm -f "$1/etc/init.d/S09usb-full-speed" "$1/usr/sbin/mister-usb-full-speed"
 # Main starts at sysinit, before rcS: give it the core loader, /run/fpga and its sysctls first.
 inittab="$1/etc/inittab"
 main_line='::sysinit:/media/fat/MiSTer &'

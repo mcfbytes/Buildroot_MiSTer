@@ -960,7 +960,10 @@ Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
    itself.
 3. Read the whole flash twice and compare the two reads, so the backup JTAG recovery depends on is
    not a silent misread. If its start already equals the image, say so and boot on: nothing is
-   written.
+   written. If the SDM refuses to open the flash (error `0x81`: the design in it gives the HPS the
+   QSPI, as Altera's 26.3 `ghrd.hps.jic` and the factory image do), read it twice with `qspiread`
+   instead (§4.3). Equal to the image: boot on, as above. Different: only the SDM could write it, so
+   say that it cannot be updated from here and boot on, with nothing written *(2026-12-08)*.
 4. Save the whole old flash to p1 as `de25-qspi/saved-<crc32>.rpd`, unless that file is already
    there, then read it back and check its crc32.
 5. A test write that changes no bit: write `0xFF` over the last 4 KiB block. On NOR flash,
@@ -1058,10 +1061,11 @@ GSRD tag.
   which `flash.scr` now ends in. Unknown until run: whether the SDM accepts it on a standard
   image, and whether the board then comes up wholly on the new image. If it is refused, the
   steady LED and the power cycle remain;
-- the read of a board whose flash the SDM has handed to the HPS. If `sdmflash` cannot open that
-  flash, step 3 fails before any erase and the script stops with the slow blink; the request is
-  already gone, so the next power-on boots normally. That is safe, but a later generation would
-  then need another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
+- the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card,
+  factory-ownership flash): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
+  and the script stopped with the slow blink, so every fresh card needed one power cycle. Step 3 now
+  reads such a flash with `qspiread` and boots on either way (not yet run on a board). Writing it
+  still needs another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
   (§15), and skips the Menu load if it fails.
 
 ---

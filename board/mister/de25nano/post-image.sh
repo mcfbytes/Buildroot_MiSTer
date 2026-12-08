@@ -292,6 +292,9 @@ cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$paylo
 note "staged $PAYLOAD_DIR/wallpapers: $(cd "$payload/wallpapers" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 # The default background is MiSTer Kun; delete /media/fat/menu.png to rotate through wallpapers/ instead.
 cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/de25-kun.png "$payload/menu.png"
+# Main keeps the Menu background mode in status bits [3:1]; byte 0 = 0x02 is mode 1, the picture (F1 cycles it).
+mkdir -p "$payload/config"
+{ printf '\002'; head -c 15 /dev/zero; } > "$payload/config/MENU.CFG"
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 

@@ -1064,7 +1064,8 @@ GSRD tag.
 - the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card,
   factory-ownership flash): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
   and the script stopped with the slow blink, so every fresh card needed one power cycle. Step 3 now
-  reads such a flash with `qspiread` and boots on either way (not yet run on a board). Writing it
+  reads such a flash with `qspiread` and boots on either way. BOARD (2026-12-08, the same board): both
+  reads matched in seconds, the flash already held the image, nothing was written and the boot went on. Writing it
   still needs another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
   (§15), and skips the Menu load if it fails.
 

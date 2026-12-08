@@ -51,7 +51,7 @@ After the installer has run (§3):
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
 | 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
-| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261207`, `_Console/PSX_20261206` and `_Utility/MemTest_20261206` (`.rbf` + `.json` each), `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
+| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261207`, `_Console/PSX_20261206` and `_Utility/MemTest_20261206` (`.rbf` + `.json` each), `menu.png`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -203,7 +203,7 @@ description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
 | `de25-boot/boot.raw.gz`, `install.raw.gz` | the pictures: the boot picture, and "DO NOT POWER OFF" for the install boot |
 | `de25-boot/install-flag.bin` | the installer flag, as a file U-Boot can read |
 | `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
-| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261207.{rbf,json}`, `_Console/PSX_20261206.{rbf,json}`, `_Utility/MemTest_20261206.{rbf,json}`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`, v0.7.2), the Menu core (`package/de25-menu-core`), the NES core (`package/de25-nes-core`; its OCRAM mailbox needs a Main with OCRAM support), the PSX core (`package/de25-psx-core`) and MemTest at the PSX core's SDRAM setting (`package/de25-memtest-core`), with their manifests; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`; Main picks one at random at boot when there is no `menu.png`); the installer copies them to `/media/fat` |
+| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261207.{rbf,json}`, `_Console/PSX_20261206.{rbf,json}`, `_Utility/MemTest_20261206.{rbf,json}`, `menu.png`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`, v0.7.2), the Menu core (`package/de25-menu-core`), the NES core (`package/de25-nes-core`; its OCRAM mailbox needs a Main with OCRAM support), the PSX core (`package/de25-psx-core`) and MemTest at the PSX core's SDRAM setting (`package/de25-memtest-core`), with their manifests; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; the installer copies them to `/media/fat` |
 
 ### First-boot QSPI update
 

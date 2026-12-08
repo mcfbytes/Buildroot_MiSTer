@@ -290,6 +290,8 @@ fi
 mkdir -p "$payload/wallpapers"
 cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$payload/wallpapers/"
 note "staged $PAYLOAD_DIR/wallpapers: $(cd "$payload/wallpapers" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+# The default background is MiSTer Kun; delete /media/fat/menu.png to rotate through wallpapers/ instead.
+cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/de25-kun.png "$payload/menu.png"
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 

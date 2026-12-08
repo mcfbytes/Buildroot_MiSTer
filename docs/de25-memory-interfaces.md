@@ -53,7 +53,7 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 | CAS latency 2, minimum cycle | 10 ns or better on the usual parts [D, not checked per module] | **10 ns** [D]. The PSX clock is 9.846 ns: 1.5% outside the rating |
 | CAS latency 3, minimum cycle | | 6 ns [D] |
 | Pins | header pins, bidirectional from fabric registers [K] | I/O-cell registers, separate output-enable registers, a clock-forwarding cell [K] |
-| SDRAM clock phase | per core [K] | per core; PSX uses 180 degrees (4923 ps), NES 208 degrees (6747 ps) [M: chosen on the board] |
+| SDRAM clock phase | per core [K] | per core; PSX uses 180 degrees (4921 ps at its cascaded 101.605 MHz; 4923 ps before the cascade), NES 208 degrees (6747 ps) [M: chosen on the board] |
 | ACTIVE to READ/WRITE (tRCD) | NES's 1 clock works, tested at 90 MHz (11.1 ns) [M: about 8 min, no error] | NES's 1 clock corrupts data at every phase; 2 clocks are clean [M] |
 
 **PSX request latency**, in cycles of the core's 33.9 MHz clock from a request to "done":
@@ -147,7 +147,7 @@ A second 1 GiB LPDDR4 that only the fabric is wired to. A core opts in with
 | Scaler's memory port | its own, 128-bit [K] | the shared port, through `ddr_axi4` [K] |
 | Scaler's own buffers | HPS memory [K] | HPS memory [K] |
 | A framebuffer Main draws | HPS memory [K] | HPS memory [K] |
-| A framebuffer the core draws | in `DDRAM`, HPS memory [K] | in `DDRAM`, or in `DDRAM2` with `MISTER_DE25_DDRAM2_FB` [S: simulated, not yet run on a board] |
+| A framebuffer the core draws | in `DDRAM`, HPS memory [K] | in `DDRAM`, or in `DDRAM2` with `MISTER_DE25_DDRAM2_FB` [M: ran under PSX's "DDR3 Framebuffer", 2026-12-06; that picture is garbled] |
 | Burst length | 256 B [K] | 256 B; the Menu core is built with 2048 B [K] |
 
 Rate of a framebuffer read on the DE25 [M: 2026-12-04, the Menu core, port otherwise idle]:

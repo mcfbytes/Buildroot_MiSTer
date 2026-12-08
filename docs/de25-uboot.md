@@ -961,7 +961,7 @@ Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
 3. Read the whole flash twice and compare the two reads, so the backup JTAG recovery depends on is
    not a silent misread. If its start already equals the image, say so and boot on: nothing is
    written. If the SDM refuses to open the flash (error `0x81`: the design in it gives the HPS the
-   QSPI, as Altera's 26.3 `ghrd.hps.jic` and the factory image do), read it twice with `qspiread`
+   QSPI, as Altera's 26.3 `ghrd.hps.jic` does; Terasic's factory image leaves it with the SDM), read it twice with `qspiread`
    instead (§4.3). Equal to the image: boot on, as above. Different: only the SDM could write it, so
    say that it cannot be updated from here and boot on, with nothing written *(2026-12-08)*.
 4. Save the whole old flash to p1 as `de25-qspi/saved-<crc32>.rpd`, unless that file is already
@@ -1061,9 +1061,10 @@ GSRD tag.
   which `flash.scr` now ends in. Unknown until run: whether the SDM accepts it on a standard
   image, and whether the board then comes up wholly on the new image. If it is refused, the
   steady LED and the power cycle remain;
-- the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card,
-  factory-ownership flash): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
-  and the script stopped with the slow blink, so every fresh card needed one power cycle. Step 3 now
+- the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card, a
+  flash already holding generation 1): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
+  and the previous script stopped with the slow blink, asking for a power cycle. (On Terasic's factory
+  flash the SDM owns the QSPI, and the card wrote generation 1 there, BOARD 2026-12-04.) Step 3 now
   reads such a flash with `qspiread` and boots on either way. BOARD (2026-12-08, the same board): both
   reads matched in seconds, the flash already held the image, nothing was written and the boot went on. Writing it
   still needs another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
@@ -1076,9 +1077,9 @@ GSRD tag.
 The goal is parity with the DE10-Nano: U-Boot loads `menu.rbf` on every boot and puts a picture on
 HDMI before Linux starts. `CONFIG_PREBOOT` runs `de25-boot/core.scr` (from
 `board/mister/de25nano/de25-boot-core.cmd`) after the QSPI update's `flash.scr`. A failure at any step
-leaves the board dark and boots on Linux. **Not run on hardware yet.** The other DE25 port reported
-that `fpga load` in U-Boot wedged its SDM (`de25-boot-chain.md` §7, F1), so this is the first thing
-the owner's board run tests.
+leaves the board dark and boots on Linux. BOARD (2026-12-04 to 2026-12-08): it loads the Menu core and shows
+a picture on every boot. The other DE25 port reported that `fpga load` in U-Boot wedged its SDM
+(`de25-boot-chain.md` §7, F1); that has not happened on the owner's board.
 
 The core is `package/de25-menu-core` (release `de25-menu-20261207` from the Menu_MiSTer fork:
 `menu.rbf` + `menu.json` manifest on the card), built against base generation 1. The scan-out block

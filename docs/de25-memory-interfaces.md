@@ -53,7 +53,8 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 | CAS latency 2, minimum cycle | 10 ns or better on the usual parts [D, not checked per module] | **10 ns** [D]. The PSX clock is 9.846 ns: 1.5% outside the rating |
 | CAS latency 3, minimum cycle | | 6 ns [D] |
 | Pins | header pins, bidirectional from fabric registers [K] | I/O-cell registers, separate output-enable registers, a clock-forwarding cell [K] |
-| SDRAM clock phase | per core [K] | per core; PSX uses 180 degrees (4923 ps) [M: chosen on the board] |
+| SDRAM clock phase | per core [K] | per core; PSX uses 180 degrees (4923 ps), NES 208 degrees (6747 ps) [M: chosen on the board] |
+| ACTIVE to READ/WRITE (tRCD) | NES's 1 clock works, tested at 90 MHz (11.1 ns) [M: about 8 min, no error] | NES's 1 clock corrupts data at every phase; 2 clocks are clean [M] |
 
 **PSX request latency**, in cycles of the core's 33.9 MHz clock from a request to "done":
 
@@ -68,6 +69,25 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 at 101.5625 MHz, CL2, clock at 180 degrees, no error. One pass takes about 3 s. So CL2 works on
 that board at the PSX clock, outside the datasheet. Whether a release uses CL2 or CL3 is not
 decided. Details: [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md).
+
+**NES on the DE25** [M: 2026-12-07, one board]. NES_MiSTer's controller runs at 85.909 MHz, CL2, and
+issues READ one clock after ACTIVE. The early DE25 NES builds froze in Castlevania and played
+wrong tones. A tester that drives NES's own controller with NES-shaped traffic (MemTest_MiSTer
+branch `de25-memtest-nesctl`) found the cause:
+
+| Board, tRCD | SDRAM clock phases tried | Result |
+|---|---|---|
+| DE25, 1 clock | 90, 135, 180, 208, 225 degrees | tens of thousands of bad bytes per minute at every phase |
+| DE25, 2 clocks | 180, 208, 225 degrees | no error in 10 minutes |
+| DE10-Nano, 1 clock (90 MHz) | 180 degrees (its usual inverted clock) | no error in about 8 minutes |
+
+- The DE10's 3.3 V modules tolerate the 1-clock tRCD; the DE25's 1.8 V parts do not. The phase
+  alone could not fix it.
+- Release `de25-nes-20261207` uses 2 clocks at 208 degrees. A simulation of NES's real request
+  timing showed that 2 clocks let a save access push a PPU or CPU read past its deadline, so
+  saves now start only clear of those slots.
+- Every DE25 port should check its controller's ACTIVE-to-READ gap before sweeping the phase.
+  The framework's `docs/DE25.md` (Template_MiSTer `de25-framework`) has the rule.
 
 ## 2. Core DDRAM (`DDRAM_*`) on the HPS's memory
 

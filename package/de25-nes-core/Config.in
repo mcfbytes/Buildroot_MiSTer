@@ -3,8 +3,7 @@ config BR2_PACKAGE_DE25_NES_CORE
 	depends on BR2_aarch64
 	depends on BR2_PACKAGE_DE25_MENU_CORE # check-core.py
 	help
-	  The DE25-Nano NES cores (plain, and with the OCRAM mailbox)
-	  and their manifests, checked at build
-	  time against the HPS IO hash of the flash image the card
-	  writes. The installer copies them to /media/fat/_Console
-	  as NES_<date> and NES_OCRAM_<date> (.rbf + .json).
+	  The DE25-Nano NES core (LW pads, OCRAM mailbox) and its
+	  manifest, checked at build time against the HPS IO hash of
+	  the flash image the card writes. The installer copies it to
+	  /media/fat/_Console as NES_<date> (.rbf + .json).

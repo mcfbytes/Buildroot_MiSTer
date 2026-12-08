@@ -5,7 +5,7 @@
 ################################################################################
 
 # The Menu core for base generation 1 (Quartus 26.3; docs/de25-sdcard.md).
-DE25_MENU_CORE_VERSION = de25-menu-20261204
+DE25_MENU_CORE_VERSION = de25-menu-20261207
 DE25_MENU_CORE_SITE = https://github.com/mcfbytes/Menu_MiSTer/releases/download/$(DE25_MENU_CORE_VERSION)
 DE25_MENU_CORE_SOURCE = menu_DE25.core.rbf
 DE25_MENU_CORE_EXTRA_DOWNLOADS = $(DE25_MENU_CORE_SITE)/menu_DE25.core.json

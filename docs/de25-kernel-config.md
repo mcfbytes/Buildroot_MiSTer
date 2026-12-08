@@ -308,7 +308,7 @@ Section numbers match the banners in `board/mister/de25nano/linux.config`. 66 se
 | 8 | SD boot | `MMC` → `MMC_SDHCI` → `MMC_SDHCI_PLTFM` → `MMC_SDHCI_CADENCE`, all `=y` because the stage-1 initramfs **loads no modules**, so a driver that is a module cannot be loaded before the root filesystem it is needed to reach exists. See §4.2. |
 | 9 | IOMMU | `ARM_SMMU_V3=y`, kept even though the board DTS ships `&smmu { status = "disabled"; }`, so the SMMU-on fallback is a DTS change with **no kernel rebuild** ([`de25-dts-rationale.md`](de25-dts-rationale.md) §4). |
 | 10 | Ethernet MAC | `STMMAC_ETH` + `STMMAC_PLATFORM` + `DWMAC_SOCFPGA`, all `=y`. `DWMAC_SOCFPGA` is `default ARCH_INTEL_SOCFPGA` but tristate, so it would follow `STMMAC_ETH` to `=m` without these lines. Plus a **temporary** PHY driver set (§4.3). |
-| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` on with `linux-patches/0104`. See §4.1. |
+| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` off (`linux-patches/0104` kept for its return). See §4.1. |
 | 12 | low-speed IP | `GPIO_DWAPB`, `I2C_DESIGNWARE_CORE`/`_PLATFORM`, `DW_WATCHDOG`, and the SPI group (`SPI`, `SPI_DESIGNWARE`, `SPI_DW_MMIO`, `SPI_SPIDEV`, `SPI_MEM` off). |
 | 13 | USB controller | `USB_DWC2` + `USB_DWC2_HOST`. `usb0@10b00000` is `compatible = "snps,dwc2"` with a `usb-nop-xceiv` phy (`socfpga_agilex5.dtsi:161-163,483-492`): **dwc2, not dwc3, not xhci**. |
 | 14 | `/dev/mem` policy | `STRICT_DEVMEM=y`, a sentinel for the arm64 default (§5.1). |
@@ -331,7 +331,11 @@ only gate: no `intel,stratix10-rsu` DT node exists or is needed, because the ser
 creates the `stratix10-rsu` platform device itself at probe (7.3.4
 `drivers/firmware/stratix10-svc.c:2099`). With the symbol on, the driver would bind on every boot.
 
-**`SENSORS_ALTERA_SOCFPGA_HWMON` is on, with a one-hunk patch.** Mainline has an SDM temperature
+**`SENSORS_ALTERA_SOCFPGA_HWMON` is off (2026-12-08); its one-hunk patch is kept.** On the bench,
+with btop and htop polling the sensors, the readings stopped after about 11 minutes, the kernel logged
+about 450 "Failed to send async message" errors, and core loads, which use the same SDM mailbox, failed
+until a power cycle. Cause not isolated (polling alone was never re-run); nothing in the image needs the
+readings, so the driver is off until it is understood. When it was on: Mainline has an SDM temperature
 and voltage driver, also instantiated by the service driver with no DT node. It chooses its
 channel table from the service node's compatible. v7.4 has an Agilex 5 table (SDM plus corner
 sensors 0, 1, 3, 4), but keys it on `intel,agilex5-svc`, which we do not use with the SMMU off.
@@ -598,7 +602,7 @@ Resolved facts on the DE25, in the same 7.4-rc5 config [V]:
 * The §5.1 exclusions (`EFI`, `PCI`, `VIRTUALIZATION`, `COMPAT`, `DRM`) are `not set`, and there
   is no `CONFIG_ACPI*` line at all. `MEDIA_SUPPORT=m` (from the fragment).
 * `RESET_SIMPLE=y`; `SECCOMP=y`; `STRICT_DEVMEM=y`; `OF_OVERLAY=y`; `FB_MISTER=y`;
-  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON=y` (+ 0104).
+  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` off (0104 kept).
 * `REALTEK_PHY`, `AT803X_PHY`, `DP83867_PHY`, `MICROSEMI_PHY`, `VITESSE_PHY` and
   `QCOM_NET_PHYLIB` are `=y`. At 7.3.4 the five temporary PHY lines were shown to change exactly
   these six symbols and nothing else.

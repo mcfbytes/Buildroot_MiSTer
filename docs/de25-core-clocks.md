@@ -196,7 +196,8 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   second PLL stage. §7.2 has what that costs.
 - **The HDMI output is a fixed 60.000 Hz.** The core's 59.9 fields a second do not divide into
   it, so a frame repeats now and then. The DE10 hides this by tuning its pixel clock to the
-  core.
+  core. The DE25's Si5332 clock chip can be trimmed from the fabric, a counterpart not yet in
+  the framework ([`de25-si5332-overview.md`](de25-si5332-overview.md)).
 - **MemTest's video PLL** sits at the same bank 6F site on `CLK_50M` (27 MHz, counters 297 / 5)
   and failed the same way: the scaler got 22.8 frames a second from it. The memory test does not
   use that clock, so its results stand. With the same fix the scaler gets 59.8 frames a second
@@ -297,7 +298,9 @@ Three things about it:
   reports lock. A warm reboot resets neither.
 - **It ties the core clock to the HDMI pixel clock.** `pll_pix` must stay at 148.5 MHz. A later
   change that retunes `pll_pix` to lock the HDMI frame rate to the core would move the core
-  clock with it, and this cascade would have to go or change.
+  clock with it, and this cascade would have to go or change. The Si5332 route's pin swap
+  moves every PLL but `pll_pix` to another clock pin
+  ([`de25-clocks-inventory.md`](de25-clocks-inventory.md) §2.3).
 
 For the framework it is one more output on `pll_pix`, two `emu` ports under a macro, and a
 per-project file with the numbers. A project without the file and the macro gets the same IP

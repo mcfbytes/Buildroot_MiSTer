@@ -119,6 +119,10 @@ LW `0x1_2000` in every core with video (ADR 0036 §5 item 1;
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6). Tasks, the critical path and the
 bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
 
+**HDMI frame rate.** The board's Si5332 clock chip is reachable from the fabric and was trimmed
+live on 2026-12-09; the framework change that puts it to use awaits the owner's decision (D2.18,
+[`de25-si5332-overview.md`](de25-si5332-overview.md)).
+
 **Known anomalies, recorded, not explained:** after a warm reset, the first core load prints
 `S2F/LWS2F bridge enable: Timeout hdskack`, and still succeeds. A load the SDM refuses through
 Linux hangs the service layer instead of failing (ADR 0035 §5).
@@ -159,6 +163,7 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) | the reconfiguration path through the kernel; §12 is what was measured |
 | [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) | porting a core's SDRAM controller to the board's 1.8 V SDRAM: the PSX core's case, CL limits, the bench method |
 | [`de25-core-clocks.md`](de25-core-clocks.md) | a core's clocks and PLL sites; the PSX video PLL that never locked, why, and the rule for a port |
+| [`de25-si5332-overview.md`](de25-si5332-overview.md), [`de25-si5332.md`](de25-si5332.md), [`de25-clocks-inventory.md`](de25-clocks-inventory.md) | the board's Si5332 clock chip, reachable and trimmable from the fabric: the plain-words story, the register detail and board results, every clock and option |
 | [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | constructs Quartus Prime Pro builds differently from the DE10's Quartus 17, the PSX core's sites, and how to check a core |
 | [`de25-memory-interfaces.md`](de25-memory-interfaces.md) | every memory path a core or Main uses, DE10-Nano beside DE25-Nano: speed, latency, what is shared, and what goes on which port |
 | [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) | the fabric-side LPDDR4 as a core's RAM: the IP, PLL sites, bench figures, the shell design and its quirks |

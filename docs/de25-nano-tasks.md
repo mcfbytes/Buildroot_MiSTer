@@ -222,6 +222,18 @@ The Menu core's scan-out block must meet the contract in
 
 ---
 
+## Core ports in design (2026-12-08)
+
+Each spec lives on its fork's branch; no RTL, builds or board runs yet. Each lists the owner decisions it waits for.
+
+| Core | Branch (fork) | Base | Spec | Main point |
+|---|---|---|---|---|
+| N64 | `mcfbytes/N64_MiSTer` `de25-n64` | `a3139ec` (release N64_20260726) | [`de25/SPEC.md`](https://github.com/mcfbytes/N64_MiSTer/blob/de25-n64/de25/SPEC.md) | RDRAM on `DDRAM2`; a DDRAM2 latency bench gates the first game run; the DE25 Main must copy cart ROM, IPL and 64DD images to the DE25 DDR layout |
+| SNES | `mcfbytes/SNES_MiSTer` `de25-snes` | `c61bfd4` (release SNES_20260823) | [`de25/SPEC.md`](https://github.com/mcfbytes/SNES_MiSTer/blob/de25-snes/de25/SPEC.md) | the SNES SDRAM controller on the 1.8 V parts, swept with a MemTest variant first; all coprocessors in one image (M20K tight) |
+
+Saturn waits for SDRAM add-on boards: each 3.3 V 40-pin GPIO header fits one MiSTer SDRAM board (36 pins), so three buses
+are possible, but the framework refuses `MISTER_DUAL_SDRAM` on the DE25 today and Saturn's fit is the larger risk.
+
 ## Later phases
 
 These shapes stand for the parity work that follows a booting card.

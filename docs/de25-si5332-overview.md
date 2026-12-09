@@ -7,10 +7,13 @@ clock chip, why it matters for MiSTer, what is proven and what is not. Every cla
 detail documents listed at [the end](#11-where-to-read-more); words in **bold** are in the
 [glossary](#10-glossary).
 
-**Status, 2026-12-09.** Proven on one DE25-Nano rev B, at room temperature: the chip is reachable from the FPGA, we
+**Status, 2026-12-09.** Proven on one DE25-Nano, at room temperature: the chip is reachable from the FPGA, we
 know its settings, and we moved one of the board's 50 MHz clocks up and down by up to 1000 **ppm** while the board
-ran, with nothing disturbed. Not built yet: the framework and software changes that turn this into smoother, lower-lag
-HDMI video.
+ran, with nothing disturbed. That board's box label reads "DE25-Nano (0C)"; the owner believes it is revision C
+(INFERRED; Terasic's revision document does not cover a C). One Rev A board from a tester showed nothing at `0x6A`
+on this bus (unwired, or a different address: not yet known), so the framework must check the chip's identity and
+trim only where it answers. Not built yet: the framework and software changes that turn this into smoother,
+lower-lag HDMI video.
 
 ## 1. The short version
 
@@ -94,7 +97,7 @@ bridge board that wires those pads to two pins of a GPIO header. Everyone else t
 
 ## 5. What we found, and how
 
-Each step was done on the owner's DE25-Nano rev B, with a small test core (a "probe") built for the purpose. Each
+Each step was done on the owner's DE25-Nano (box label "(0C)"), with a small test core (a "probe") built for the purpose. Each
 step was as cautious as we could make it, and each needed a go-ahead before it ran.
 
 **Step 1: the scan (2026-12-08).** The FPGA has two I2C buses of its own. The manual says one goes to the HDMI
@@ -242,7 +245,9 @@ What the result means:
   board is worth a lot.
 - **"identity latch" not OK, or a different dump:** your board has a different chip revision or different factory
   settings. That is just as useful to know. Do not run the trim probe (it would refuse anyway).
-- **Nothing answers:** check that no camera module is plugged in, and send us the `status` output.
+- **Nothing answers:** check that no camera module is plugged in, and send us the `status` output. One Rev A board
+  already did this (identity latch failed, every read NACKed, zero bytes written); please also send the model line
+  from your box label (for example "DE25-Nano (0C)" or "(EN30A)").
 
 If your board carries MiSTer-DE25-Nano's bridge board, the chip's control bus is also wired to two GPIO header pins.
 Read [de25-clocks-inventory.md](de25-clocks-inventory.md) section 3.4 first: nothing else may drive those two pins

@@ -2,9 +2,10 @@
 
 **What this is.** Everything a MiSTer-style host program (a Main, a test tool) needs to load
 cores into the DE25-Nano's fabric and talk to them. It links to the detailed records instead of
-repeating them. **Status as of 2026-12-02.** Nothing of the boot-time path (flash write, U-Boot
-core load, picture, Main on the DE25, TF-A v2.16) has run on a board yet; the first board run is planned
-for 2026-12-04.
+repeating them. **Status as of 2026-12-09.** The boot-time path (flash write, U-Boot core load,
+picture, Main on the DE25, TF-A v2.16) has run on the owner's board since 2026-12-04, and Main
+loads cores at runtime there. Why cores load this way, with the log:
+[`de25-core-loading.md`](de25-core-loading.md).
 
 **Evidence tags:** **[V]** verified on DE25 hardware (#318's bench unless noted); **[S]**
 verified in simulation or by building; **[P]** planned, not built; **[U]** unknown; **[I]**
@@ -19,12 +20,12 @@ writes Altera's stock 26.3 `ghrd.hps.jic` there ([ADR 0035](decisions/0035-de25-
 the SDM accepts one only if it carries the **same HPS IO hash** as the phase-1. That hash
 depends on the base design **and the Quartus version**. At power-on the fabric is empty. On
 every boot U-Boot loads the Menu core (`/media/fat/menu.rbf`) and releases it
-([`de25-uboot.md`](de25-uboot.md) §15) **[S: built, not yet run on a board]**; Linux can replace it with any other core at runtime, as
+([`de25-uboot.md`](de25-uboot.md) §15) **[V: owner's board, every boot since 2026-12-04]**; Linux can replace it with any other core at runtime, as
 often as needed. A warm reboot keeps whatever core is loaded; a power cycle clears it. Records:
 ADR 0035 §5, [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12.
 
-The prebuilt Main (`package/de25-main`, v0.7.1) adopts the Menu core U-Boot loaded: it takes
-over `RUN` and the scan-out, and moves `BASE` to `/dev/fb0` (§6) **[S: not yet run on a DE25]**. It reaches the fabric only
+The prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded: it takes
+over `RUN` and the scan-out, and moves `BASE` to `/dev/fb0` (§6) **[V: owner's board, since 2026-12-04]**. It reaches the fabric only
 through `/dev/fb0` and the `/dev/mister` UIO nodes (§5), never `/dev/mem`.
 
 ## 2. Which cores load
@@ -32,7 +33,7 @@ through `/dev/fb0` and the `/dev/mister` UIO nodes (§5), never `/dev/mem`.
 | Phase-1 in the flash | What loads at runtime |
 |---|---|
 | Terasic's factory image (FPGA-first, every board as shipped, until the card's first boot rewrites it) | **nothing**: a full image is refused (`0xf0040000`), and no HPS-first core matches its hash **[V]** |
-| An HPS-first image (ours: Altera's stock 26.3 `ghrd.hps.jic`; or another HPS-first build, such as the tester's 25.1.1 pair) | a core `.rbf` with the **same HPS IO hash** **[V, for cores split from the same compile as the phase-1]**. A separately compiled core on the same base design and Quartus build: hash test 1 passed 2026-11-28; test 2 passed in part (a framework core keeps the hash, 2026-11-30); a load over one phase-1 on a board is owed ([`de25-quartus.md`](de25-quartus.md) §5) |
+| An HPS-first image (ours: Altera's stock 26.3 `ghrd.hps.jic`; or another HPS-first build, such as the tester's 25.1.1 pair) | a core `.rbf` with the **same HPS IO hash** **[V, for cores split from the same compile as the phase-1]**. A separately compiled core on the same base design and Quartus build: hash test 1 passed 2026-11-28; test 2 passed in part (a framework core keeps the hash, 2026-11-30); the Menu, NES, PSX and MemTest cores, each compiled on its own, load over Altera's stock phase-1 on the owner's board **[V, since 2026-12-04]** ([`de25-quartus.md`](de25-quartus.md) §5) |
 
 So every core a host program offers must be built against one pinned base, a **base generation**
 ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D3). Candidate generation 1:
@@ -222,7 +223,7 @@ Every bitstream with video presents this block at this offset with these rules:
   writes that must agree: `/sys/module/MiSTer_fb/parameters/mode` (`format rb width height
   stride`) and these registers.
 
-**Who sets what** **[S: not yet run on a board]**. U-Boot shows its boot or install picture
+**Who sets what** **[V: owner's board, since 2026-12-04]**. U-Boot shows its boot or install picture
 through the block at `0x2001_2000` with the framebuffer at `0xA100_0000`, at 1920×1080. The
 prebuilt Main then moves `BASE` to `/dev/fb0` at `0xA000_1000`.
 
@@ -282,8 +283,8 @@ answering too, so a host can probe after any load.
 U-Boot identifies the shell before it touches the block: magic `0x41355348`, generation
 `0x10002`, capabilities `0x1F`, and a tick counter within 2 % of 50 MHz over 100 ms. It then
 releases the shell with `FABRIC_CTRL` (`0x2001_0014`) and starts the DDR master with `RUN` 1
-([`de25-uboot.md`](de25-uboot.md) §15; `board/mister/de25nano/de25-boot-core.cmd`) **[S: not yet
-run on a board]**. A host on any core whose shell must be released
+([`de25-uboot.md`](de25-uboot.md) §15; `board/mister/de25nano/de25-boot-core.cmd`) **[V: owner's
+board, every boot since 2026-12-04]**. A host on any core whose shell must be released
 explicitly does the same: identify the shell, release it, then use the block.
 
 The HDMI transmitter is reachable only through the fabric, so nothing shows a picture before a
@@ -304,7 +305,9 @@ A host program never writes the flash. The one writer is U-Boot on the card's fi
 (`de25-qspi/flash.scr`, `sdmflash`), which runs on a factory board, so it writes under the first
 row. It saves the old flash to the card first ([`de25-uboot.md`](de25-uboot.md) §14,
 [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D4). There is no Linux-side
-QSPI handover.
+QSPI handover. Once generation 1 is in, the SDM refuses `QSPI_OPEN` (`0x81`), so that writer cannot
+write the flash again; U-Boot only reads it, with `qspiread` **[V, owner's board, 2026-12-04]**
+([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) §1).
 
 ## 8. Open items a host program depends on
 
@@ -316,4 +319,4 @@ QSPI handover.
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
 | The loader's interface for cores outside `/lib/firmware` | D2.11 |
 | One video contract (§6) | ADR 0036 §5, D2.14 |
-| Whether a separately compiled core on a board keeps the hash (hash test 2, remaining legs) | [`de25-quartus.md`](de25-quartus.md) §5 |
+| Hash test 2's formal close: separately compiled cores already load on the owner's board; whether generation 1 stops being a *candidate* is the owner's call | [`de25-quartus.md`](de25-quartus.md) §5, [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §4 |

@@ -1,10 +1,13 @@
 # DE25-Nano U-Boot and TF-A — mainline `u-boot.itb`, and the config that confines QSPI writes to one audited path
 
-**Status as of 2026-12-02.** This `u-boot.itb` boots a DE25-Nano under the factory SPL (#318: 10 of
+**Status as of 2026-12-09.** This `u-boot.itb` boots a DE25-Nano under the factory SPL (#318: 10 of
 10 cold boots on 2026-11-24, and from the hidden p1 on 2026-11-26), and `fpga load` works at its
-prompt over an HPS-first flash image. **Nothing of the new path has run on a board yet:** the
-first-boot QSPI update (§14), the boot-core load and picture (§15), TF-A v2.16.0, and the asynchronous
-SDM calls. The owner's first board run is planned for 2026-12-04.
+prompt over an HPS-first flash image. **On the owner's board since 2026-12-04:** TF-A v2.16.0 and
+the asynchronous SDM calls wrote generation 1 over the factory flash (§14), Altera's 26.3 SPL loads
+this `u-boot.itb`, and the boot-core load and picture (§15) run on every boot. Open: the SDM refuses
+the reload that was to end the update, so the first write ends with a power cycle, and the card
+cannot write the flash again (§14; [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)).
+How cores load, as a guide: [`de25-core-loading.md`](de25-core-loading.md).
 
 Every claim is tagged **[V]** (read from source, observed in this build, or measured on hardware),
 **[S]** (simulation or sandbox run), **[P]** (planned) or **[U]** (unverified; the missing input is named).
@@ -897,17 +900,17 @@ in the log.
 | `# CONFIG_SPL is not set` does not work; SPL is compiled and nothing of it is shipped | **[V]** §4.5 |
 | `boot_targets` contains only `mmc0`, and `bootcmd_qspi`'s embedded `saveenv` is gone | **[V]** built default env |
 | U-Boot 2026.07 + TF-A v2.15.0 boot this board under the factory SPL | **[V, #318, 2026-11-24]** 10 of 10 cold boots on one board; from the hidden p1 on 2026-11-26 |
-| U-Boot 2026.07 + TF-A v2.16.0 boot this board | **[U]** needs hardware |
+| U-Boot 2026.07 + TF-A v2.16.0 boot this board | **[V, owner's board, 2026-12-04]** under the factory SPL and under Altera's 26.3 SPL; a plain reboot comes back (commit `a2f6161`) |
 | The factory SPL accepts our unsigned crc32 FIT | **[V]** by the boot results above, and by reference: the `u-boot.itb` on Terasic's factory SD image (`de25_nano_revA_sdcard_console_v1.1.img`, partition 1) has the same shape (crc32 only, no signature value; U-Boot `2025.01-gd0f8813fd6bf`, whose defconfig sets `SPL_FIT_SIGNATURE=y` with no keys in the SPL DTB, i.e. hash-only) |
-| Altera's 26.3 SPL accepts the same FIT and loads it from the hidden `0x1c` p1 | **[U]** owed (§14) |
+| Altera's 26.3 SPL accepts the same FIT and loads it from the hidden `0x1c` p1 | **[V, owner's board, 2026-12-04]** every boot on generation 1 |
 | The SD controller works with our `&mmc` block (SD high speed, 3.3 V) | **[V, owner's board, 2026-12-04]** SanDisk and ASTC cards; UHS SDR50 had 10/10 on #318 but wedges some cards (§5.1) |
 | DRAM is 1 GiB at `0x8000_0000` | **[U, vendor declaration]** the `DDR:` lines settle it |
 | The TF-A v2.16.0 tag signature is authentic | **[V]** against the tagger's self-published key (`arm-trusted-firmware.hash`) |
 | BL31 carries TF-A patch `0002` (FPGA service path) | **[V]** the tester confirmed it in their loads, 2026-12-01 |
 | Cores load over an HPS-first flash: once from U-Boot, 20 in a row from Linux, and 1 after each of 10 warm reboots (30 loads), with the tester's own 25.1.1 pair | **[V, #318]** |
 | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset | **[V, #318]** |
-| The QSPI update (§14) works on a board | **[U]** owed (§14, "Owed"); build-time audit only so far (§7) |
-| The boot-core load and picture (§15) | **[S]** every branch of `core.scr` ran in a sandbox U-Boot with mocked registers and flash (2026-12-01); **[U]** on a board |
+| The QSPI update (§14) works on a board | **[V, owner's board, 2026-12-04]** wrote generation 1 over the factory flash; the reload at its end is refused (`0xc`), so it ends with a power cycle. On a generation-1 flash it reads with `qspiread` and writes nothing (2026-12-08). Write time, the exposed window and the LED pattern are not recorded |
+| The boot-core load and picture (§15) | **[S]** every branch of `core.scr` ran in a sandbox U-Boot with mocked registers and flash (2026-12-01); **[V, owner's board]** loads and shows the picture on every boot since 2026-12-04 |
 | Nothing else in the release writes QSPI (Linux side, `fw_setenv`, updater) | **[policy, partially enforced]** `de25-boot-chain.md` §5; `external.mk` hook + `ci-tests.sh` check |
 
 ---
@@ -973,7 +976,8 @@ Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
    once more.
 7. Success: `sdmflash reconfig 0` *(2026-12-03, owner decision)*, which asks the SDM to load the
    whole chip again from the flash, so the board restarts on the new image by itself (§8; ADR 0035
-   gate B8; not yet run on a board). The command returns only if the SDM did not act. Then
+   gate B8). On the owner's board the SDM refuses it with `0xc` (not ready), on the factory image
+   and on generation 1 alike (2026-12-04, ADR 0037 §1), so this step always falls through. The command returns only if the SDM did not act. Then
    `sdmflash halt ok` repeats the power-cycle instruction on serial and holds the LED steady, as
    before.
 8. Failure: record the step in `de25-qspi/write-on-boot-failed.txt` (if p1 has room for it).
@@ -1046,21 +1050,27 @@ only, which this image is, plus export-control terms. The image also carries Alt
 which is GPL-2.0, so a release that ships it names its source: Altera's `u-boot-socfpga` at the 26.3
 GSRD tag.
 
-**Owed** (the package is on by owner decision; these gate telling users it is safe):
-- Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1: JTAG-load `ghrd.hps.jic` on the
-  owner's board and boot our card, with no flash write;
+**Owed** (the package is on by owner decision; these gate telling users it is safe). *2026-12-09:*
+the first four items ran on the owner's board from 2026-12-04, marked in each:
+- Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1. *Done:* it does, on every boot
+  of generation 1;
 - one run on the owner's board with JTAG at hand (gates B4, B8). That run also measures the window,
-  the read time and the slowest sector erase, and checks the LED;
-- the asynchronous calls and TF-A v2.16.0 on hardware: both are new since the #318 tester's runs;
-- **`reset` in U-Boot and `reboot` in Linux under v2.16.0**, before a tester gets it. v2.16 turns the
+  the read time and the slowest sector erase, and checks the LED. *Ran 2026-12-04:* the write over
+  the factory flash succeeded and B8 was answered (below); the window, the times and the LED
+  pattern are not recorded in this repo;
+- the asynchronous calls and TF-A v2.16.0 on hardware: both are new since the #318 tester's runs.
+  *Done:* both carried that write;
+- **`reset` in U-Boot and `reboot` in Linux under v2.16.0**, before a tester gets it. *A plain
+  reboot came back on the owner's board (commit `a2f6161`); which of the two it was, and how often,
+  is not recorded.* v2.16 turns the
   MMU off before sending the SDM its reset command (`socfpga_psci.c`, Altera commit `1b4506bc`),
   which takes a spinlock with exclusive accesses to non-cacheable memory. If the interconnect has no
   global monitor for that, reboots hang (power-cycle recovers; not a brick). The fix would be a small
   patch moving `disable_mmu_icache_el3()` after the send;
 - **the reload through the SDM** (ADR 0035 gate B8, steps B8.1 to B8.6): `sdmflash reconfig 0`,
-  which `flash.scr` now ends in. Unknown until run: whether the SDM accepts it on a standard
-  image, and whether the board then comes up wholly on the new image. If it is refused, the
-  steady LED and the power cycle remain;
+  which `flash.scr` now ends in. *Answered 2026-12-04:* the SDM refuses it with `0xc` on a standard
+  image, the factory one and generation 1 alike (B8.2, B8.3; ADR 0037 §1), so the steady LED and
+  the power cycle remain;
 - the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card, a
   flash already holding generation 1): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
   and the previous script stopped with the slow blink, asking for a power cycle. (On Terasic's factory
@@ -1122,7 +1132,7 @@ Steps, in order:
    carries `${de25_boot}`, which U-Boot expands.
 
 **Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`, and only marks
-`core-ok`. The card ships a prebuilt Main (`package/de25-main`, v0.7.1, static aarch64) as
+`core-ok`. The card ships a prebuilt Main (`package/de25-main`, static aarch64) as
 `/media/fat/MiSTer`. It adopts the running Menu core: it takes over RUN and the scan-out and moves
 BASE to its own framebuffer (`fb0` at `0xA000_1000`), so the picture stays up until Main draws. Main
 uses `/dev/fb0` and the `/dev/mister` UIO nodes (`ddr-aperture` for its three 8 MiB slots), never
@@ -1132,7 +1142,8 @@ does it at every shutdown, because a warm reset that cuts a burst off mid-flight
 (`de25-fabric-interface.md`).
 
 **Runtime loader.** `package/de25-fpga-load` (Linux) loads cores after boot; it passed #318's bench on
-2026-12-01 (cold, after a warm reboot, missing file). The pairing check is not done there yet (task
+2026-12-01 (cold, after a warm reboot, missing file), and Main loads cores through it on the owner's
+board. The pairing check is not done there yet (task
 D2.11). A load the SDM refuses through Linux hangs the stratix10 service layer permanently instead of
 returning an error, which is why U-Boot's pairing check (step 3) matters.
 
@@ -1143,7 +1154,8 @@ redirections, so an `itest a > b` line is skipped without a word (use `-gt`, `-l
 `&` in a script. Every branch of `core.scr`, including the off switch, the pairing check, a bad clock
 and a refused load, was run that way on 2026-12-01 **[S]**.
 
-**Owed on the owner's board:** `fpga load` from U-Boot (F1); SHELL reads after it (the bridges must be
-up); the TICKS window; the picture; boot time added (the flash read and the 1 s settle); a warm
-`reboot` reloading cleanly (`Timeout hdskack` from BL31 is expected on the first load after a warm
-reset, `de25-fabric-interface.md`); Main on the DE25; and a runtime-loader pairing check (D2.11).
+**On the owner's board (2026-12-04 to 2026-12-08):** `fpga load` from U-Boot (F1), the SHELL reads
+and the TICKS window after it, the picture, a plain reboot that loads the Menu again, and Main on the
+DE25 all ran (commits `a2f6161`, `2d05348`, `ed51419`, `0392ec9`). **Still owed:** the boot time
+the flash read and the 1 s settle add, measured; whether `Timeout hdskack` appears on the reload
+after a warm reboot here, as on #318; and a runtime-loader pairing check (D2.11).

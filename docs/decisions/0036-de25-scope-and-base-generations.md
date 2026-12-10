@@ -141,7 +141,7 @@ release-candidate card and the user docs. Order: [`de25-nano-tasks.md`](../de25-
 | Test | Result |
 |---|---|
 | **Hash test 1.** The unmodified baseline, compiled in `de25/quartus-pro:26.3.0.114-agilex5`, reproduces Altera's published hashes | **Pass [V 2026-11-28].** HPS IO hash `DF9589F2…`, IO hash `9E82C9A1…`, both identical to Altera's `ghrd.core.rbf`; timing met. Steps: [`de25-quartus.md`](../de25-quartus.md) §5 |
-| **Hash test 2.** The baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **Not run.** Needs the owner's board for the load |
+| **Hash test 2.** The baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **Not run as a named test.** *2026-12-09:* partly in effect: a framework core keeps the hash (2026-11-30), and separately compiled cores (the Menu core with the scan-out block, NES, PSX, MemTest) load over Altera's stock phase-1 on the owner's board since 2026-12-04 ([`de25-core-loading.md`](../de25-core-loading.md) §4.8). Whether that closes the test is the owner's call |
 
 If test 2 fails and the template rules of rule 3 cannot fix it, D3's model changes: cores could
 not be built independently, and the fallback is a base whose HPS bank is locked by a reused

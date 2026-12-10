@@ -1,8 +1,9 @@
 # DE25-Nano: the first boot
 
-> **Draft. Status as of 2026-12-02.** The flash update, the boot picture and the menu have not
-> yet run on a board; the first board run is planned for 2026-12-04. Light patterns and pictures
-> are what the card is built to show; times are **TBD** until measured.
+> **Draft. Status as of 2026-12-09.** The flash update, the boot picture and the menu have run on
+> one board (the developer's, since 2026-12-04). The board did not restart by itself after the
+> flash update; it needed one unplug (step 7). Light patterns are what the card is built to show;
+> times are **TBD** until measured.
 >
 > **The first boot of a card writes the board's flash**
 > (Altera's 26.3 image, [ADR 0035](../decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
@@ -67,8 +68,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
    | Stage | The board's HPS LED | HDMI | Lasts |
    |---|---|---|---|
    | **Checking, saving the old flash, writing: do not unplug** | blinking | dark | a few minutes, TBD (gate B4) |
-   | Flash written and checked; the board restarts by itself | off for a moment | dark, then the next row | seconds |
-   | Flash written and checked, but the board could not restart itself | **steady on**, nothing else happening | dark | until you unplug |
+   | Flash written and checked; the board restarts by itself (not seen so far: see step 7) | off for a moment | dark, then the next row | seconds |
+   | Flash written and checked, but the board could not restart itself (what happens today) | **steady on**, nothing else happening | dark | until you unplug |
    | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
    | Failed after the flash was erased | fast blink, forever | dark | — |
    | Installing Linux onto the card | TBD | the "DO NOT POWER OFF" picture, as on a DE10-Nano | TBD |
@@ -76,11 +77,10 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
    Once Linux runs, the LED blinks for its own reasons; that is not the update.
 
-7. **The board should then restart by itself.** If instead the LED stays steadily on, unplug the
-   board, wait five seconds and plug it back in: the flash is written and checked by then, and
-   the board reads its new start-up image at power-on. A reset button is not enough. The
-   automatic restart has not run on a board yet (gate B8); if it proves reliable, the steady-LED
-   case goes away.
+7. **When the LED stays steadily on, unplug the board, wait five seconds and plug it back in.**
+   The flash is written and checked by then, and the board reads its new start-up image at
+   power-on. A reset button is not enough. The card does ask the board to restart itself, but
+   on the one board tried so far it refuses (gate B8), so expect this unplug once.
 8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
    after that, not before.
 

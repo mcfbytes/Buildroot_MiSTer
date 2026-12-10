@@ -2,7 +2,7 @@
 
 **Who this is for:** someone technical who has not followed the DE25 work and wants its shape in
 ten minutes. Every section links to the document that holds the evidence.
-**Status as of 2026-12-02.** This page is the one place that carries the current state; the
+**Status as of 2026-12-09.** This page is the one place that carries the current state; the
 other DE25 documents describe one subject each, and several are history (§7).
 
 Tags: **[V]** verified (the column or the text says where); **[U]** unverified, with what would
@@ -19,11 +19,14 @@ loading cores from userspace. The decision record is
 
 **Today** the tree builds a card that sets the board up and boots to MiSTer's menu: boot firmware,
 kernel, the DE10's userspace, a prebuilt Main, the Menu core, and a card that installs itself.
-**None of that path has run on a board yet;** the owner's first run is planned for 2026-12-04.
-On its first boot the card writes Altera's stock 26.3 image to the board's flash, once, after
-saving the old contents ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
-From then on U-Boot loads the Menu core and shows a picture on every boot, and Main takes over
-the running core ([`de25-uboot.md`](de25-uboot.md) §15). Test cards are published as
+**That path runs on the owner's board since 2026-12-04 [V].** On its first boot the card writes
+Altera's stock 26.3 image to the board's flash, once, after saving the old contents
+([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)); that write ends with a power
+cycle, because the SDM refuses the reload request ([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) §1).
+From then on U-Boot loads the Menu core and shows a picture on every boot, Main takes over
+the running core, and Linux loads other cores; NES has been played
+([`de25-uboot.md`](de25-uboot.md) §15). How cores load, and why this way:
+[`de25-core-loading.md`](de25-core-loading.md). Test cards are published as
 `de25-test-*` pre-releases for #318; no user release exists.
 
 ## 2. The model in six facts
@@ -58,12 +61,12 @@ What a host program needs to load and talk to a core is one page:
 
 | # | Link | Lives in | In the tree | Run on a board |
 |---|---|---|---|---|
-| 1 | SDM firmware | flash | Altera's 26.3, written by the first boot (before that: Terasic's factory firmware) | factory only |
-| 2 | Phase-1 and SPL | flash | Altera's stock 26.3 `ghrd.hps.jic`: HPS-first, Altera's SPL (owner 2026-12-01; our own SPL is deferred, gate B6) | the tester's own 25.1.1 HPS-first pair **[V]**; Altera's not yet |
-| 3 | `u-boot.itb` (TF-A BL31 + U-Boot + DTB) | card, hidden FAT p1 | ours; TF-A v2.16.0 | ours under the factory SPL **[V, #318]**, with TF-A v2.15.0 |
-| 4 | Boot core | card: `/media/fat/menu.rbf` | the Menu core, loaded by U-Boot after a hash check against the flash; a failed or refused load still boots Linux | not yet |
+| 1 | SDM firmware | flash | Altera's 26.3, written by the first boot (before that: Terasic's factory firmware) | Altera's 26.3 **[V, owner's board]** |
+| 2 | Phase-1 and SPL | flash | Altera's stock 26.3 `ghrd.hps.jic`: HPS-first, Altera's SPL (owner 2026-12-01; our own SPL is deferred, gate B6) | the tester's own 25.1.1 HPS-first pair **[V]**; Altera's **[V, owner's board]** |
+| 3 | `u-boot.itb` (TF-A BL31 + U-Boot + DTB) | card, hidden FAT p1 | ours; TF-A v2.16.0 | ours under the factory SPL **[V, #318]**, with TF-A v2.15.0; with v2.16.0 under both SPLs **[V, owner's board]** |
+| 4 | Boot core | card: `/media/fat/menu.rbf` | the Menu core, loaded by U-Boot after a hash check against the flash; a failed or refused load still boots Linux | **[V, owner's board]**, every boot |
 | 5 | Linux | card | `Image` + DTB on p1; the root is `linux/linux.img` on the exFAT p2, as on the DE10 | **[V, #318]** |
-| 6 | Main and cores at runtime | card, exFAT | a prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded; `de25-fpga-load` loads other cores | the loader **[V, #318 2026-12-01]**; Main not yet |
+| 6 | Main and cores at runtime | card, exFAT | a prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded; `de25-fpga-load` loads other cores | the loader **[V, #318 2026-12-01]**; Main and the loader **[V, owner's board]** |
 
 The chain explained step by step, with what can be changed at each step:
 [`de25-boot-guide.md`](de25-boot-guide.md). Detail: [`de25-boot-chain.md`](de25-boot-chain.md) §0,
@@ -71,29 +74,30 @@ The chain explained step by step, with what can be changed at each step:
 
 ## 4. Where things stand
 
-**Tester's board** = one remote DE25-Nano, issue #318. **Owner's board** = first run planned
+**Tester's board** = one remote DE25-Nano, issue #318. **Owner's board** = on the bench since
 2026-12-04.
 
 | Piece | Desk / QEMU | Tester's board | Owner's board |
 |---|---|---|---|
 | TF-A and U-Boot under the factory SPL | built, FIT checked | **boots, 10/10 cold boots** (TF-A v2.15.0) | — |
-| TF-A v2.16.0 | built | not run | first run |
+| TF-A v2.16.0 | built | not run | **boots; carried the flash write** |
 | Kernel, DTS, SD at high speed, OCRAM node | built | **boots to a login; full-card read clean** | — |
 | Two-stage card and first-boot installer | QEMU, with a power cut | **installs and reboots once (ADR 0035 B0 a–c)** | Windows view (d) owed |
 | Core load over an HPS-first flash | — | **once from U-Boot; from Linux 20 in a row, and one after each of 10 warm reboots** — with the tester's own Quartus 25.1.1 pair and a bench module | — |
 | TF-A patch `0002` (the FPGA service path, [ADR 0034](decisions/0034-de25-fpga-service-path.md)) | host harness | **confirmed 2026-12-01** (the BL31 in those runs was ours, with `0002`) | — |
 | `de25-fpga-load` (our loader) | builds | **passed 2026-12-01**: cold, after a warm reboot, a missing file | — |
-| Base generation 1 (candidate): Altera's stock 26.3 image | **hash test 1 passes [V 2026-11-28]**; test 2 partly (a framework core keeps the hash, 2026-11-30) | — | the first load over it |
-| First-boot flash write (U-Boot through the SDM) | built and reviewed | not run | first run |
-| U-Boot loads the Menu core, with the pairing check and the picture | every branch run in a sandbox U-Boot | not run | first run |
-| Main (prebuilt, v0.7.1), adopting the Menu core | packaged | not run | first run |
-| Menu core with the scan-out block | built against generation 1, in its own repository | not run | first run |
+| Base generation 1 (candidate): Altera's stock 26.3 image | **hash test 1 passes [V 2026-11-28]**; test 2 partly (a framework core keeps the hash, 2026-11-30) | — | **separately built cores load over it** (Menu, NES, PSX, MemTest) |
+| First-boot flash write (U-Boot through the SDM) | built and reviewed | not run | **wrote generation 1 over the factory flash (2026-12-04)**; the reload at its end is refused, so it ends with a power cycle |
+| U-Boot loads the Menu core, with the pairing check and the picture | every branch run in a sandbox U-Boot | not run | **every boot**; the hash is read with `qspiread` on generation 1 |
+| Main (prebuilt), adopting the Menu core | packaged | not run | **reaches the menu from a plain power-on; loads other cores** |
+| Menu core with the scan-out block | built against generation 1, in its own repository | not run | **1080p picture** |
 | User documentation | drafted, times unmeasured | — | — |
 
-**What the hardware results do not yet show.** Every core loaded so far was split from the
-*same compile* as its phase-1, on the tester's 25.1.1 pair. Nothing has run over Altera's 26.3
-image yet: the flash write, the Menu core's load over it, and the picture are all first-run
-items ([`de25-uboot.md`](de25-uboot.md) §15 lists what is owed).
+**What the hardware results do not yet show.** A first boot that ends without the user touching
+the power: the SDM refuses the reload on a standard layout, and generation 1 hands the flash to the
+HPS, so the card cannot write it again. Generation 2 would fix both and is on hold
+([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)). Also unmeasured: the write's
+exposed window (B4), and a timed core switch on the owner's board.
 
 ## 5. Gates and open work
 
@@ -105,12 +109,13 @@ The bench gates for the flash image, in [ADR 0035](decisions/0035-de25-own-qspi-
 | B1 | fuse status | not read |
 | B2 | cores load over an HPS-first image; warm reboots | **pass** |
 | B2b | the hash holds across separate compiles | test 1 **pass**; test 2 partly; the load over one phase-1 is owed |
-| B3 | the first-boot write while the SDM owns the flash | **superseded 2026-12-01:** U-Boot writes through the SDM's own flash commands, so no handover; built, not run |
-| B4 | write time, write order, the exposed window | not run |
+| B3 | the first-boot write while the SDM owns the flash | **superseded 2026-12-01:** U-Boot writes through the SDM's own flash commands, so no handover; ran on the owner's board 2026-12-04 |
+| B4 | write time, write order, the exposed window | not measured |
 | B5 | an RSU layout fits and builds | fits by size; not built |
 | B6 | our own SPL in the image | deferred: Altera's SPL ships (owner 2026-12-01) |
 | B7 | redistribution terms | Altera's stock image ships under its baseline licence (MIT-style, Altera devices only) |
-| B8 | what a reboot does after the flash is rewritten; whether the SDM reloads the chip on request | not run; the card asks the SDM for a reload, and for a power cycle if that does nothing |
+| B8 | what a reboot does after the flash is rewritten; whether the SDM reloads the chip on request | **answered 2026-12-04:** the SDM refuses the reload (`0xc`) on the factory image and on generation 1, so the card asks for a power cycle |
+| B9 | a second write on a board already updated | **no:** generation 1 hands the flash to the HPS, and the SDM refuses `QSPI_OPEN` (`0x81`) |
 
 Not on that list, and on the path to the goal: a basic UI and core loading from userspace
 (D2.15, which the prebuilt Main now covers in part), the loader's pairing check and the quiesce
@@ -144,11 +149,12 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | 2 | [`de25-boot-guide.md`](de25-boot-guide.md) | how the board boots, step by step: what runs, where it is stored, what can be changed, what we do |
 | 3 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
 | 4 | [`de25-fabric-interface.md`](de25-fabric-interface.md) | what a host program needs: loading, rules around a load, the address map |
-| 5 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md), [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) | the flash image and its gates; the scope and the base generations; generation 2 (SDM-owned flash, RSU layout) |
-| 6 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
-| 7 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain as an evidence ledger, and what would brick or strand a board |
-| 8 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |
-| 9 | [`de25-nano-tasks.md`](de25-nano-tasks.md) | live tasks, the critical path, the bench order |
+| 5 | [`de25-core-loading.md`](de25-core-loading.md) | how cores reach the fabric, why other ports used the flash or a reboot, and the log of how our path was proven |
+| 6 | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR 0036](decisions/0036-de25-scope-and-base-generations.md), [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) | the flash image and its gates; the scope and the base generations; generation 2 (SDM-owned flash, RSU layout) |
+| 7 | [`de25-base-image.md`](de25-base-image.md) | why the base design and its HDL were retired, and where the pieces went |
+| 8 | [`de25-boot-chain.md`](de25-boot-chain.md) | the chain as an evidence ledger, and what would brick or strand a board |
+| 9 | [`de25-sdcard.md`](de25-sdcard.md), [`de25-uboot.md`](de25-uboot.md) | the card and its installer; the bootloader build |
+| 10 | [`de25-nano-tasks.md`](de25-nano-tasks.md) | live tasks, the critical path, the bench order |
 
 **For users:** [`user/de25-first-boot.md`](user/de25-first-boot.md),
 [`user/de25-recovery.md`](user/de25-recovery.md).

@@ -1,7 +1,8 @@
 # DE25-Nano kernel configuration — the diet, and the shared MiSTer driver set
 
-**Status as of 2026-12-02.** Kernel pin 7.4-rc6 (since 2026-12-07), local-only. Nothing of the new boot path has
-run on a board yet; the first board run is planned for 2026-12-04. History of how this
+**Status as of 2026-12-09.** Kernel pin 7.4-rc6 (since 2026-12-07), local-only. The new boot path
+has run on the owner's board since 2026-12-04, first on the rc5 pin; which runs since then used rc6
+is not recorded here. History of how this
 configuration came about is in [`de25-history.md`](de25-history.md).
 
 **Files this document describes**

@@ -4,9 +4,9 @@ The file this document justifies is
 [`board/mister/de25nano/socfpga_agilex5_de25nano.dts`](../board/mister/de25nano/socfpga_agilex5_de25nano.dts),
 a **mainline** board device tree for the Terasic DE25-Nano (Agilex 5) on Linux 7.4-rc5.
 
-Status as of 2026-12-02. A 7.4-rc4 build of this DTS boots to a login on the tester's board
-(#318, master `c197eff`); the rc5 build has not run on a board **[U]**. Nothing of the new boot path (flash write, U-Boot Menu load, Main on the DE25) has run on a
-board yet. The history of this document is in [`de25-history.md`](de25-history.md).
+Status as of 2026-12-09. A 7.4-rc4 build of this DTS boots to a login on the tester's board
+(#318, master `c197eff`). Later builds of it have run on the owner's board since 2026-12-04, with
+the new boot path (flash write, U-Boot Menu load, Main on the DE25) **[V]**. The history of this document is in [`de25-history.md`](de25-history.md).
 
 A wrong device-tree value does not fail the build, it fails the *board*, and several of the
 mistakes available on this SoC are silent. This document records why each node is the way it
@@ -601,8 +601,9 @@ Every difference a node-by-node diff against TERASIC/ALTERA/PORT turns up. D1–
 
 ## 6. What this document does **not** prove
 
-- **That the new boot path works.** The flash write, the U-Boot Menu load, Main on the DE25 and
-  TF-A v2.16 have not run on a board. The owner's first run is planned for 2026-12-04.
+- **That the new boot path works.** It does on the owner's board since 2026-12-04
+  ([`de25-uboot.md`](de25-uboot.md) §14, §15), which is board evidence, not something this
+  document proves.
 - **That `mmc0` DMAs correctly under every shape.** §4.5 takes the safe side on coherency; [U2]
   records what is given up. §4.4's failure mode is out of reach with the SMMU off, which is a
   change of exposure, not a proof.

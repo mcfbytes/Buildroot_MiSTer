@@ -2,9 +2,9 @@
 
 **Status as of 2026-12-02.** The two-stage card (hidden FAT p1, exFAT p2) booted on a tester's
 board on the untouched factory flash ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)
-§5, gate B0 a–c, #318 [V]). Everything newer has not run on a board yet: the first-boot QSPI
-write, U-Boot loading the Menu core, the boot picture, Main on the DE25 and TF-A v2.16. The
-owner's first board run is planned for 2026-12-04. Owed: how an installed card looks on a Windows
+§5, gate B0 a–c, #318 [V]). Since 2026-12-04 the rest has run on the owner's board: the first-boot QSPI write, U-Boot loading
+the Menu core, the boot picture, Main on the DE25 and TF-A v2.16. The write ends with a power cycle,
+because the SDM refuses the reload (step 7 below). Owed: how an installed card looks on a Windows
 PC (B0 d). The goal ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)): write the card, power
 on, reach the MiSTer menu, with no PC step. JTAG is the recovery
 ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
@@ -221,8 +221,9 @@ when `de25-qspi/write-on-boot.rpd` is on p1. Each step runs only if all before i
    mailbox commands, asynchronous), read it back and compare. On a failure, erase and write once
    more. The write replaces the SDM firmware too.
 7. Ask the SDM to reload the chip from the new flash (`sdmflash reconfig 0`), so the board
-   restarts by itself. If the SDM does not act, halt and ask for a power cycle. Not yet run on a
-   board (ADR 0035 gate B8).
+   restarts by itself. If the SDM does not act, halt and ask for a power cycle. On the owner's
+   board the SDM refuses it (`0xc`), so the power cycle is what happens (ADR 0035 gate B8,
+   2026-12-04).
 
 The update is on by default (`BR2_PACKAGE_DE25_QSPI_IMAGE=y`). Deleting
 `de25-qspi/write-on-boot.rpd` from p1 before the first boot skips it. Altera's SPL ships; our own
@@ -611,5 +612,5 @@ so:
 | Windows shows only `MiSTer_Data` | §1 | owed: insert an installed card in a Windows PC |
 | The card is **`mmc 0`** in U-Boot and **`mmcblk0`** in Linux | U-Boot track / DTS | The factory SPL's boot order names `/soc/mmc0@10808000` (boot-chain §2 step 4) and our DTS enables exactly one SD controller, but neither is a measurement. |
 | `u-boot.itb` is the **only** file the SPL wants | boot-chain §8.3 | `[V]` at the Kconfig level; `[U]` against the factory flash |
-| Altera's 26.3 SPL (in the flash after the update) loads our `u-boot.itb` from the hidden p1 | §2, [`de25-uboot.md`](de25-uboot.md) §14 | owed |
-| The first-boot flash write, the Menu-core load, the picture, Main and TF-A v2.16 | §2 | owed: first board run planned 2026-12-04 |
+| Altera's 26.3 SPL (in the flash after the update) loads our `u-boot.itb` from the hidden p1 | §2, [`de25-uboot.md`](de25-uboot.md) §14 | `[V]` owner's board, 2026-12-04 |
+| The first-boot flash write, the Menu-core load, the picture, Main and TF-A v2.16 | §2 | `[V]` owner's board, 2026-12-04; the write ends with a power cycle |

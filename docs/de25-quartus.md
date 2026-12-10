@@ -251,7 +251,7 @@ Plan on a new Quartus version meaning a new generation: new phase-1, every core 
 
 | Item | Settles it |
 |---|---|
-| Hash test 2 | the owner's bench ([`de25-nano-tasks.md`](de25-nano-tasks.md)); the first board run is planned for 2026-12-04 |
+| Hash test 2, formally | separately compiled cores (Menu, NES, PSX, MemTest) load over Altera's stock phase-1 on the owner's board since 2026-12-04; the Menu core carries the scan-out block (the `de25_hdmi` register map) and NES and PSX are clearly different fabric, so both legs have a board result **[I]**. Whether that closes the test and generation 1 stops being a candidate is the owner's call |
 | Pairing check in the runtime loader (`package/de25-fpga-load`) | task D2.11. A load the SDM refuses through Linux hangs the stratix10 service layer instead of returning an error |
 | Whether 26.3 lists `A5EB013BB23` under *final* device support | the 26.3 release notes (683706), read in a browser |
 | Whether the user LEDs sit in the HPS bank (the baseline's `.qsf` puts them on a 1.1 V bank) | the device pin-out |

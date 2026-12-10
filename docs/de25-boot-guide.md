@@ -15,10 +15,14 @@ This page explains; it does not carry the evidence. Each step links to the docum
 **Unfamiliar word?** Every abbreviation is spelled out where it first appears, and **§3 is a
 glossary** of all of them. Keep it open beside the rest.
 
-**Status as of 2026-12-03.** The chain up to a Linux login has booted on one tester's board (issue
-#318). The newer half has not run on any board yet: the flash update, U-Boot loading the Menu core,
-the picture, Main, and TF-A v2.16. The owner's first board run is planned for 2026-12-04. Every step
-below says which of three levels it has reached:
+**Status as of 2026-12-03, with board results to 2026-12-09.** The chain up to a Linux login has
+booted on one tester's board (issue #318). The newer half (the flash update, U-Boot loading the Menu
+core, the picture, Main, and TF-A v2.16) has run on the owner's board since 2026-12-04; the steps
+below are marked where that changed a level. Two things came out differently from the plan: the SDM
+refuses the restart request at the end of the flash update, so it ends with a power cycle, and an
+updated board's flash is read through the HPS (`qspiread`), not the SDM. How cores load, and why:
+[`de25-core-loading.md`](de25-core-loading.md). Every step below says which of three levels it has
+reached:
 
 | Word | Meaning |
 |---|---|
@@ -450,7 +454,7 @@ SW5, or the flash. If the SPL banner appears and nothing follows, suspect the ca
 
 **Proven.** Terasic's SPL loads our `u-boot.itb`: **Measured**, 10 of 10 cold boots from an ordinary
 FAT partition, and again from the hidden `0x1c` partition two days later. Altera's 26.3 SPL doing
-the same: not yet run, and it is the first check after the flash update. Detail:
+the same: **Measured** on the owner's board, every boot since 2026-12-04. Detail:
 [`de25-boot-chain.md`](de25-boot-chain.md) §2, §5 and §8.3.
 
 ### Step 5. TF-A BL31
@@ -593,24 +597,26 @@ layout is not used, [`de25-boot-chain.md`](de25-boot-chain.md) §8.4).
 **After it.** The SDM reads its firmware and the phase-1 when the chip is configured, which
 normally means at power-on. A plain reboot restarts only the processor, and what it would start
 after a rewrite is not measured (§8). So the script ends by asking the SDM for a full
-reconfiguration from the flash, which Altera describes as similar to a power-on. Whether the SDM
-accepts that request on this kind of flash image is the open question (**Built**; ADR 0035 gate
-B8). If it does not, the steady LED and the power cycle are the fallback. One more case is
+reconfiguration from the flash, which Altera describes as similar to a power-on. On the owner's
+board the SDM refuses that request (`0xc`, not ready) on this kind of flash image (**Measured**,
+2026-12-04; ADR 0035 gate B8), so the steady LED and the power cycle are what happens. One more case is
 possible: the SDM accepts, and the board then fails to come back. On the serial console that
 shows as the "written and verified" line followed by silence. The flash was written and checked
 before the restart was asked for, so a power cycle is safe then. Without a console, do not
 infer this from a dark LED alone: whether the LED works at all during this boot is not yet
 checked (above).
 
-**Not yet checked: a board that is already updated.** Altera's image hands the flash to the HPS
-(step 3), and `sdmflash` asks the SDM. Whether the SDM still reads the flash then is unknown. It
-matters twice. A second fresh card on an updated board would, if the read fails, stop with the slow
-blink and need one power cycle. And step 8 makes the same kind of read on every boot. A flash
+**A board that is already updated.** Altera's image hands the flash to the HPS (step 3), and the
+SDM then refuses `sdmflash` (`0x81`) (**Measured**, 2026-12-04). So the script, and step 8's check
+on every boot, read such a flash with `qspiread` through the HPS's own controller, read-only. On the
+owner's board both reads matched, nothing was written and the boot went on (**Measured**,
+2026-12-08). The card cannot write such a flash. A flash
 written over JTAG may also differ from the card's copy in its firmware bytes, in which case the card
 would rewrite it.
 
-**Proven.** **Built** only: reviewed and audited at build time, never run on a board. It is the
-first thing the owner's board run does, with a JTAG recovery at hand. Detail:
+**Proven.** **Measured** on the owner's board, 2026-12-04: the card wrote Altera's image over the
+factory flash and the board came up on it after a power cycle. The write time, the exposed window
+and the LED pattern are not recorded. Detail:
 [`de25-uboot.md`](de25-uboot.md) §14, [ADR
 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D4.
 
@@ -655,11 +661,10 @@ against the flash image's hash when the card is built), the script and the two p
 **How to tell.** A picture on HDMI a few seconds after power-on, and on serial `DE25: Menu loaded
 and released; picture on`, or a `*** DE25: … ***` line naming the reason it was skipped.
 
-**Proven.** **Built**: every branch of the script ran in a sandbox U-Boot with mocked hardware. On a
-board, one core load from the U-Boot prompt is **Measured**; the script, the shell checks and the
-picture are not. One dependency deserves its own line: sub-step 2 reads the flash through the SDM,
-on a board whose flash Altera's image has handed to the HPS. That read is untested. If the SDM
-refuses it, the load is skipped on every boot and the board starts dark. Detail:
+**Proven.** **Built**: every branch of the script ran in a sandbox U-Boot with mocked hardware.
+**Measured** on the owner's board since 2026-12-04: the script, the shell checks and the picture,
+on every boot. Sub-step 2's flash read is refused by the SDM on Altera's image (`0x81`), so it
+falls back to `qspiread` (commit `a2f6161`). Detail:
 [`de25-uboot.md`](de25-uboot.md) §15, [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
 
 ### Step 9. U-Boot starts Linux
@@ -806,15 +811,15 @@ A board as sold, a freshly written card, and nothing skipped.
 | Linux | not reached | stage 1 runs the installer, then reboots | boots to Main and the menu |
 | HDMI | dark | the install picture | boot screen, then the menu |
 | HPS LED | blinking, then steady (if the factory image drives the pin; not yet checked) | — | — |
-| Ends with | an automatic restart; **if the LED goes steady instead, you power-cycle the board** | an automatic reboot | — |
+| Ends with | **the LED goes steady and you power-cycle the board** (the automatic restart is refused, gate B8) | an automatic reboot | — |
 | If power is cut | before the erase: nothing changed. During the write: PC recovery | the install starts again | nothing lost |
 
 Variations:
 
 - **A board whose flash already holds the image** (a second card on an updated board): if U-Boot can
   read the flash, power-on 1 finds it up to date, writes nothing, and carries straight on as
-  power-on 2. That read is not yet checked on an updated board (step 7). If it fails, the card stops
-  with a slow blink and the next power-on is power-on 2.
+  power-on 2. U-Boot reads it with `qspiread` (step 7); this ran on the owner's board on
+  2026-12-08.
 - **The update skipped** (request file deleted): the board installs and boots Linux on the factory
   flash. The Menu core does not match that flash, so step 8 skips its load. No picture, no cores, a
   serial login only.
@@ -841,11 +846,11 @@ Variations:
   0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) gate B8).
 - **A fourth kind of restart: a reload requested through the SDM.** The SDM can be asked to
   reconfigure the whole chip from the flash, which Altera describes as similar to a power-on.
-  `sdmflash reconfig 0` sends that request, and the flash update ends with it (**Built**; not yet
-  run). Gate B8 tests whether the SDM accepts it on this board's kind of flash image. If it does
-  not, the card asks for a power cycle.
+  `sdmflash reconfig 0` sends that request, and the flash update ends with it. The SDM refuses it
+  on this board's kind of flash image (**Measured**, 2026-12-04, gate B8), so the card asks for a
+  power cycle.
 - **A core survives a reboot** (**Measured**). U-Boot loads the Menu core again anyway (step 8),
-  this time over a live fabric (**Built**; not yet run). Loads from Linux in that situation print
+  this time over a live fabric (**Measured** on the owner's board). Loads from Linux in that situation print
   `bridge enable: Timeout hdskack` from BL31 once and still succeed (**Measured**), so expect the
   same message here.
 - **The fabric must be quiet before a reboot.** A reset that cuts off the fabric's memory traffic
@@ -854,8 +859,9 @@ Variations:
 - **The board's KEY3 button** is an HPS cold reset (Terasic's manual, Table 3-5), and both flash
   images' Quartus projects define the pin for one (`USE_HPS_COLD_RESET SDM_IO11`). It skips Linux's
   shutdown and the quiesce above; we have not tried it.
-- **Not yet checked:** `reboot` and `reset` under TF-A v2.16.0 on a board. If they hang, a power
-  cycle recovers ([`de25-uboot.md`](de25-uboot.md) §14).
+- **Partly checked:** a plain reboot under TF-A v2.16.0 came back on the owner's board (commit
+  `a2f6161`); `reboot` and `reset` are not recorded separately. If one hangs, a power cycle
+  recovers ([`de25-uboot.md`](de25-uboot.md) §14).
 
 ## 9. What can be changed, and what it costs to get wrong
 
@@ -914,20 +920,20 @@ The line-by-line serial checklists are [`de25-uboot.md`](de25-uboot.md) §11 and
 | Step | Measured on a board | Built, not yet run on a board |
 |---|---|---|
 | 1 MSEL | boots at `001`; JTAG flashing at `001` | — |
-| 2 SDM firmware | a firmware and core version mismatch is refused | the 26.3 firmware |
-| 3 Phase-1 | the factory image is FPGA-first and takes no cores; an HPS-first image takes cores repeatedly | Altera's 26.3 image |
-| 4 SPL | Terasic's SPL loads our `u-boot.itb`, 10 of 10; also from the hidden partition | Altera's 26.3 SPL doing the same |
-| 5 TF-A | v2.15.0 with our patch | v2.16.0 |
-| 6 U-Boot | an earlier build boots to Linux; the SD card is reliable over 10 cold boots | the current build: `sdmflash`, `preboot`, on TF-A v2.16.0 |
-| 7 Flash update | — | all of it, including the LED under the factory image |
-| 8 Menu core and picture | one core load from the U-Boot prompt | the script, the checks, the picture; the flash read on an updated board |
+| 2 SDM firmware | a firmware and core version mismatch is refused; the 26.3 firmware (owner's board) | — |
+| 3 Phase-1 | the factory image is FPGA-first and takes no cores; an HPS-first image takes cores repeatedly; Altera's 26.3 image (owner's board) | — |
+| 4 SPL | Terasic's SPL loads our `u-boot.itb`, 10 of 10; also from the hidden partition; Altera's 26.3 SPL does too (owner's board) | — |
+| 5 TF-A | v2.15.0 with our patch; v2.16.0 (owner's board) | — |
+| 6 U-Boot | the current build, with `sdmflash`, `qspiread` and `preboot`, on TF-A v2.16.0 (owner's board) | — |
+| 7 Flash update | the write over the factory flash; the read of an updated flash with `qspiread` (owner's board) | the LED pattern, the write time and the exposed window, recorded |
+| 8 Menu core and picture | the script, the checks and the picture on every boot (owner's board) | — |
 | 9 Kernel start | yes | — |
 | 10 Stage 1, installer | yes, one card | — |
-| 11 System, Main | Linux to a login | Main adopting the Menu core |
-| 12 Runtime loads | 30 loads with a tester-built pair; our loader | a core over Altera's 26.3 image; the loader's hash check (not written yet) |
-| Resets | a core survives a reboot | reboot under TF-A v2.16.0; reboot after a flash rewrite; a reload requested through the SDM; U-Boot reloading the Menu core over a live fabric |
+| 11 System, Main | Main adopting the Menu core and reaching the menu from a plain power-on (owner's board) | — |
+| 12 Runtime loads | 30 loads with a tester-built pair; our loader; cores over Altera's 26.3 image from Main (owner's board) | the loader's hash check (not written yet) |
+| Resets | a core survives a reboot; a plain reboot under TF-A v2.16.0 and U-Boot reloading the Menu core after it (owner's board); the SDM refuses a reload request on a standard image | a first boot that restarts itself after the flash write ([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)) |
 
-Every measured row is from one board. The live state table is
+Every measured row is from one board: #318's, or the owner's where named. The live state table is
 [`de25-nano-overview.md`](de25-nano-overview.md) §4, and the order of the owner's first bench
 sessions is in [`de25-nano-tasks.md`](de25-nano-tasks.md).
 

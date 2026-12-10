@@ -1,11 +1,16 @@
 # DE25-Nano FPGA reconfiguration and the HPS↔FPGA memory contract
 
-**Status as of 2026-12-02.** Sections 1 to 11 are desk research on the kernel path (Linux
+**Status as of 2026-12-09.** Sections 1 to 11 are desk research on the kernel path (Linux
 6.18.44 source, read 2026-08-21) plus what a board has measured since. **§12 is the bench
-evidence** (#318, 2026-11-26 to 2026-12-01) and wins wherever the two differ. Nothing of the new
-boot path has run on a board yet: the U-Boot load of the Menu core, the first-boot flash write and
-Main on the DE25 (see [`de25-uboot.md`](de25-uboot.md) §14 and §15). History of this document is
-in [`de25-history.md`](de25-history.md).
+evidence** (#318, 2026-11-26 to 2026-12-01; the owner's board from 2026-12-04) and wins wherever
+the two differ. The new boot path has run on the owner's board since 2026-12-04: the first-boot
+flash write, U-Boot's load of the Menu core with a picture, Main on the DE25, and runtime loads
+from Linux ([`de25-uboot.md`](de25-uboot.md) §14 and §15). History of this document is in
+[`de25-history.md`](de25-history.md).
+
+**New to this?** [`de25-core-loading.md`](de25-core-loading.md) explains, as a guide and a log,
+how cores reach the fabric on this board, why other ports used the QSPI flash or a reboot, and
+why we load from Linux.
 
 Claims carry tags: **[V]** verified (source line or bench), **[S]** simulated or built only,
 **[P]** planned, **[U]** unverified (the missing thing is named), **[I]** inference.
@@ -356,8 +361,8 @@ The per-core timeout belongs on the overlay, not on the base region.
   `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR` commit `8d88fc5`, hash
   `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374`
   ([`de25-quartus.md`](de25-quartus.md) §6). Hash test 1 passed on 2026-11-28. Hash test 2 passed
-  in part on 2026-11-30: a framework core keeps the hash. A load over one phase-1 on a board is
-  owed.
+  in part on 2026-11-30: a framework core keeps the hash. Separately compiled cores (Menu, NES,
+  PSX, MemTest) load over Altera's stock phase-1 on the owner's board since 2026-12-04 **[V]**.
 - The SDM also refuses a core built for a different SDM firmware version, even with a matching
   hash (`0xf0010056`, **[V]** #318, 2026-12-01). The Quartus Programmer version used for JTAG
   flashing matters because it writes its own SDM firmware (§12).
@@ -644,9 +649,9 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 
 | Path | When | What it does | State |
 |---|---|---|---|
-| U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: p1's `mister-payload/menu.rbf`), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | not yet run on a board **[S]**; the underlying `fpga load` worked once from U-Boot on the bench **[V]** |
-| `package/de25-fpga-load` | runtime, from Linux | writes a file name to `/sys/class/misc/de25-fpga-load/load`; loads `/lib/firmware/<name>` (or the staging directory) as a full image | **[V]** on #318's bench, 2026-12-01 |
-| Main (`package/de25-main`, v0.7.1) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) | not yet run on a board |
+| U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: p1's `mister-payload/menu.rbf`), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | **[V]** on the owner's board, every boot since 2026-12-04, with the picture; the hash is read with `qspiread` on generation 1 |
+| `package/de25-fpga-load` | runtime, from Linux | writes a file name to `/sys/class/misc/de25-fpga-load/load`; loads `/lib/firmware/<name>` (or the staging directory) as a full image | **[V]** on #318's bench, 2026-12-01; on the owner's board under Main since 2026-12-04 |
+| Main (`package/de25-main`) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) and loads other cores through the loader | **[V]** on the owner's board since 2026-12-04 (commits `ed51419`, `0392ec9`); NES played 2026-12-07 |
 
 ### 12.2 #318, 2026-11-26/27
 
@@ -697,7 +702,7 @@ logged `timeout waiting for svc layer buffers`, then `stratix10_svc_done()` bloc
 on a board **[I]**: the service thread is inside `svc_thread_cmd_data_claim()`. That loop
 (`drivers/firmware/stratix10-svc.c:437-466`) keeps polling while BL31 answers OK or BUSY, with no
 overall timeout, and never checks `kthread_should_stop()`. A refused load holds the FPGA manager's
-lock until a reboot, and `completed` never catches up with `generation`. The pre-load check (§12.6
+lock until a reboot, and `completed` never catches up with `generation`. The pre-load check (§12.7
 item 3) is the only clean refusal. The kernel bug is worth reporting upstream once traced.
 
 ### 12.5 Reading the SDM firmware version [source-read, not run]
@@ -713,7 +718,18 @@ a `firmware_version` attribute, and the pre-load check could compare it with the
 - how the 24-bit value encodes a release (`25.1.1`, `26.3.0`): read on one board at each version;
 - that the call stays safe while the SDM is refusing or hung.
 
-### 12.6 What is left for core switching
+### 12.6 The owner's board, 2026-12-04 to 2026-12-08
+
+Generation 1 (Altera's stock 26.3 image) was written over the factory flash by the card's first
+boot. Since then, on every boot, U-Boot loads the Menu core and shows a picture, a plain power-on
+reaches the MiSTer menu, and Main loads other cores through `de25-fpga-load`; NES played on
+2026-12-07 **[V]**. Two findings bear on loading: a second process using a fabric window during a
+load wedges a CPU (§7.5), and polling the SDM hwmon driver wedged the SDM mailbox that loads use,
+so that driver is off (commit `094130d`). The record, with commits, is
+[`de25-core-loading.md`](de25-core-loading.md) §4.8 and §6. Load times on this board are not
+recorded.
+
+### 12.7 What is left for core switching
 
 1. **Bridge quiesce.** The DE10 Main stops HPS→fabric traffic around a switch. The DE25 contract
    is in [`de25-fabric-interface.md`](de25-fabric-interface.md) §4: stop the fabric DDR master

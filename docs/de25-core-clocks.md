@@ -316,6 +316,64 @@ line. The probe variant of the trial, which would read it, missed `HDMI_TX_CLK` 
 0.1 ns in two fits, through 0.25 ns less skew on the pixel clock's network, and has not run.
 A PAL disc, the memory card and a long session are also still to run on `r4`.
 
+**Route A, 2026-12-10: the upstream moves off `pll_pix`.** On route A the framework retunes
+`pll_pix` per video mode and trims V16, so option A's cascade is refused there. The first
+table's last row replaces it: a first-stage PLL of the framework's own, `pll_up`, on BF23, which
+nothing moves. The file is `de25/core_up` (fork `mcfbytes/Template_MiSTer`, local branch
+`de25-framework-routea-up`, not pushed; its `docs/DE25_PLL.md` §2.4 is the reference).
+
+- The PSX line is `297 5 57 39 1 60 30 20 20@4921ps`: 50 MHz x 297 / 5 / 57 = 52.105263 MHz from
+  `pll_up`, then `r4`'s core PLL unchanged. The fit report gives the same 33,868,420, 67,736,841
+  and 101,605,262 Hz and the same 4921 ps as `r4`'s.
+- Sites, with the fabric memory: `pll_up` at `IOPLL_X63_Y0_N0` (where `pll_pix` was), the core
+  PLL at `N91`, the memory's at `N84`. `pll_pix` goes to V16's own HVIO site, `pll_ddr` to
+  `IOPLL_X1_Y3_N346`. Nine of eleven PLLs. One cascade per project is the limit.
+- The video, audio and `pll_ddr` PLLs keep their counters and take BF23 in place of V16. Both
+  pins are outputs of one chip on one crystal, so no clock changes against `r4`.
+- Fit, PSX local branch `de25-psx-routea` (0f40329, not pushed), with the Si5332 block:
+
+| | `r4` | route A |
+|---|---|---|
+| ALMs needed, of 46,800 | 44,293 | 46,004 |
+| `HDMI_TX_CLK` setup / hold | +0.137 / +0.904 ns | +0.366 / +0.488 ns |
+| Core 3x clock, worst setup | +2.767 ns | +2.851 ns |
+| `SDRAM_CLK`, PLL output to pin | 6.820 ns | 6.776 ns |
+| HPS IO hash | | the same |
+
+- **A second image for comparison**, PSX local branch `de25-psx-routea-close` (ce03a4e, not
+  pushed). The upstream's VCO is free now, so closer counter sets exist. The one built is
+  `249 4 110 79 1 66 33 22 22@4921ps`: 28.295455 MHz from `pll_up`, then 33.868802, 67.737603
+  and 101.606405 MHz, +0.049 ppm against the DE10. Nothing else differs from the route A image.
+
+| | `r4` and route A | the comparison image |
+|---|---|---|
+| Core clocks against the DE10 | -11.189 ppm | +0.049 ppm |
+| Upstream PLL: PFD, VCO | 10 MHz, 2970 MHz | 12.5 MHz, 3112.5 MHz |
+| Core PLL: PFD, M, VCO | 52.105 MHz, 39, 2032.1 MHz | 28.295 MHz, 79, 2235.3 MHz |
+| `SDRAM_CLK` phase | 4921.00 ps | 4920.95 ps |
+| Clock uncertainty the timing analyser applies | 0.100 ns | 0.090 ns |
+| ALMs needed (route A: 46,004) | | 46,136 |
+| `HDMI_TX_CLK` setup / hold | | +0.366 / +0.488 ns |
+| Core 3x clock, worst setup | | +2.976 ns |
+
+- A set at +0.019 ppm exists (`281 5 241 122 1 42 21 14 14@4921ps`). It was not built: its core
+  PLL compares at 11.66 MHz with M 122, against 28.3 MHz and 79 here. Every closer set has an
+  odd counter on the 2x clock (33 here); the timing analyser gives that clock a 50 % duty cycle
+  and the same minimum pulse width slack as before.
+- The uncertainty row is the tool's model, not a measurement. The owner decides which image
+  ships.
+- **MemTest** takes the same step, local branch `de25-memtest-routea` (64847bd, not pushed):
+  `de25/core_up` `297 5 57 39 1 20 20@4921ps`. Its SDRAM clock stays 101.605263 MHz at 4921 ps
+  with CAS latency 2, the released build's counters (that build took the 52.105263 MHz from
+  `pll_pix`). It has no fabric memory, so `pll_up` sits at `IOPLL_X63_Y0_N84` and `pll_ddr`
+  keeps the site the Template ran on a board. 12,488 ALMs, 7 of 11 PLLs, timing met (SDRAM
+  clock domain +3.764 ns setup), `SDRAM_CLK` 6.795 ns from PLL output to pin.
+
+The route A PSX image has run on the owner's board, 2026-12-10, at a fixed 1080p output: every
+PLL locked, none lost, and the core's NTSC frame counted against BF23 at 59.8173 Hz, the rate
+its `clk_vid` gives (within about 2 ppm). The other two images have not run. Still to show:
+`pll_up` and the core PLL lock from every start, play, and each clock counted against BF23.
+
 ### 7.3 A PAL video clock, target 53.203425 MHz
 
 | Reference | Counters M / N / C | Error |

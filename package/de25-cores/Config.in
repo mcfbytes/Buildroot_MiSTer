@@ -1,0 +1,11 @@
+config BR2_PACKAGE_DE25_CORES
+	bool "de25-cores"
+	depends on BR2_aarch64
+	depends on BR2_PACKAGE_DE25_MENU_CORE # check-core.py
+	help
+	  The DE25-Nano cores on the card (the list is in
+	  de25-cores.mk) and their manifests, each checked at build
+	  time against the HPS IO hash of the flash image the card
+	  writes. The installer copies them to /media/fat under the
+	  folder each line names, as <name>_<date> (.rbf + .json).
+	  ROMs and BIOS files are the user's own and are not included.

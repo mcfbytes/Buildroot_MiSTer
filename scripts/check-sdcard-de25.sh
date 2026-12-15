@@ -489,9 +489,9 @@ else
 				-e 'de25-boot/install.raw.gz' -e 'de25-boot/install-flag.bin' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
-			# Cores for /media/fat/_Console and _Utility (package/de25-*-core): a core and its manifest only.
+			# Cores for /media/fat/_Console, _Computer and _Utility (package/de25-cores): a core and its manifest only.
 			extras=$(printf '%s\n' "$extras" |
-				grep -v -E '^mister-payload/_(Console|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
+				grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
 				grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
 		else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \

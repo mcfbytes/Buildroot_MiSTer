@@ -4,16 +4,17 @@
 #
 ################################################################################
 
-# One line per core: repo, release tag, release file name, card folder, card name (docs/de25-sdcard.md).
-# Main lists <folder>/<name>_<date>.rbf as <name> and reads the .json beside it.
+# One line per core: repo, release tag, release file name, card folder, card name, and optionally the zip
+# asset holding the two files when a release ships one (docs/de25-sdcard.md). Main lists <folder>/<name>_<date>.rbf as <name> and reads the .json beside it.
 DE25_CORES_LIST = \
 	mcfbytes/MemTest_MiSTer:de25-memtest-20261215:memtest_DE25:_Utility:MemTest_20261215 \
 	mcfbytes/NES_MiSTer:de25-nes-20261208:NES_DE25:_Console:NES_20261208 \
-	mcfbytes/PSX_MiSTer:de25-psx-20261215:PSX_DE25:_Console:PSX_20261215
+	mcfbytes/PSX_MiSTer:de25-psx-20261215:PSX_DE25:_Console:PSX_20261215 \
+	MikhailZhukov/ZX-Spectrum_MISTer:de25-v0.1.0:ZX-Spectrum_DE25:_Computer:ZX-Spectrum_20261215:ZX-Spectrum_DE25-20261215.zip
 
 DE25_CORES_VERSION = 20261215
 DE25_CORES_SOURCE =
-DE25_CORES_LICENSE = GPL-2.0 (PSX), GPL-2.0+ (MemTest), GPL-3.0 (NES), GPL-3.0+ (the DE25 framework)
+DE25_CORES_LICENSE = GPL-2.0 (PSX), GPL-2.0+ (MemTest), GPL-3.0 (NES), GPL-3.0+ (ZX-Spectrum), GPL-3.0+ (the DE25 framework)
 DE25_CORES_REDISTRIBUTE = YES
 DE25_CORES_INSTALL_TARGET = NO
 DE25_CORES_INSTALL_IMAGES = YES
@@ -22,12 +23,20 @@ DE25_CORES_DEPENDENCIES = host-python3
 de25-core-field = $(word $(2),$(subst :, ,$(1)))
 de25-core-url = https://github.com/$(call de25-core-field,$(1),1)/releases/download/$(call de25-core-field,$(1),2)/$(call de25-core-field,$(1),3)
 
-DE25_CORES_EXTRA_DOWNLOADS = $(foreach c,$(DE25_CORES_LIST),$(call de25-core-url,$(c)).core.rbf $(call de25-core-url,$(c)).core.json)
+de25-core-zip = $(call de25-core-field,$(1),6)
+de25-core-rel = https://github.com/$(call de25-core-field,$(1),1)/releases/download/$(call de25-core-field,$(1),2)
+DE25_CORES_EXTRA_DOWNLOADS = $(foreach c,$(DE25_CORES_LIST),$(if $(call de25-core-zip,$(c)),\
+	$(call de25-core-rel,$(c))/$(call de25-core-zip,$(c)),\
+	$(call de25-core-url,$(c)).core.rbf $(call de25-core-url,$(c)).core.json))
 
 define DE25_CORES_EXTRACT_CMDS
 	$(foreach c,$(DE25_CORES_LIST),
+		$(if $(call de25-core-zip,$(c)),
+		$(HOST_DIR)/bin/python3 -I -m zipfile -e $(DE25_CORES_DL_DIR)/$(call de25-core-zip,$(c)) $(@D)/zip-$(call de25-core-field,$(c),3)
+		cp $(@D)/zip-$(call de25-core-field,$(c),3)/$(call de25-core-field,$(c),3).core.rbf \
+			$(@D)/zip-$(call de25-core-field,$(c),3)/$(call de25-core-field,$(c),3).core.json $(@D)/,
 		cp $(DE25_CORES_DL_DIR)/$(call de25-core-field,$(c),3).core.rbf \
-			$(DE25_CORES_DL_DIR)/$(call de25-core-field,$(c),3).core.json $(@D)/)
+			$(DE25_CORES_DL_DIR)/$(call de25-core-field,$(c),3).core.json $(@D)/))
 endef
 
 # The same fail-closed check as the Menu core's.

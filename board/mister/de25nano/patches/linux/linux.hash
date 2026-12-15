@@ -1,3 +1,3 @@
 # DE25 local-only 7.4 -rc pin: hand-computed TOFU hash (cgit snapshots have no signed manifest).
 # Re-hash dl/linux/linux-<pin>.tar.gz whenever the pin moves; docs/de25-kernel-config.md.
-sha256  82992140f2ad30987797e29b35a68e84dcbd6a51d4e66815ebb26952429eb825  linux-7.4-rc6.tar.gz
+sha256  cd2dcf0b09e287d82d400897db820882f87e7a3b4824d8ea58513e0d41a0f0e4  linux-7.4-rc7.tar.gz

@@ -37,6 +37,7 @@ Eleven workflows, two composite actions, one Buildroot recipe. A build is
 | `cut-release.yml` | manual | derive `v<YYYY.MM.DD>-<suffix>` from master's commit date, check it, create the tag and dispatch `release.yml` on it ([cut-release](#cut-release)) |
 | `reproducibility.yml` | manual | two independent builds of one commit, hashes compared |
 | `de25-build.yml` | manual | `make de25` cold, then `check-sdcard-de25.sh`, `scripts/mk-release-de25.sh` and the aarch64 QEMU leg; uploads `dist-de25/`, and with `publish` on master creates a `de25-YYYYMMDD` pre-release ([lane](#de25-manual-lane)) |
+| `azcopy-release.yml` | manual, or an azcopy change reaching master | builds the optional static azcopy download on master's cached toolchain and, if its inputs changed, publishes an `azcopy-v<version>-<n>` pre-release ([lane](#azcopy-release-lane)) |
 | `renovate-hash-sync.yml` | Renovate PRs | refresh the companion hash of whatever pin the PR bumped (each case is one `scripts/hash-sync-*.sh`) |
 | `renovate-validate.yml` | push, PRs | `renovate.json` validates |
 | `publish-db.yml` | published `v*` release | regenerate + publish `db.json` to Pages |
@@ -1188,7 +1189,7 @@ Renovate rebases its open PRs whenever master moves, so a parked bump such as
   (`workflow_dispatch` is not a `pull_request` event, so the draft check does
   not apply).
 
-Renovate-side, the parked PR also has `rebaseWhen: never`
+Renovate-side, the parked PR also had `rebaseWhen: never` until 2026-12-15
 ([docs/renovate.md#azcopy-rebase-hold](renovate.md#azcopy-rebase-hold)).
 Converting a Renovate PR to draft does not stop Renovate pushing to it, so
 skipping drafts here is what stops the builds.
@@ -1630,12 +1631,14 @@ push, not just this comment. Flagged as an open decision, not a settled one.
 <a id="tag-convention"></a>
 ### Tag convention
 
-Ratified 2026-11-24. Two tag namespaces, one per board (ADR 0027 D4):
+Ratified 2026-11-24. Two tag namespaces, one per board (ADR 0027 D4), and since 2026-12-15 a
+third for the azcopy download (ADR 0038):
 
 | Board | Tag | Date in the tag | Published by |
 |---|---|---|---|
 | DE10-Nano | `v<YYYY.MM.DD>-<suffix>` (suffix e.g. `beta`, `rc1`) | the tagged commit's **UTC committer date** | `release.yml` (tag push or [`cut-release.yml`](#cut-release)) → draft → human publishes → `publish-db.yml` |
 | DE25-Nano | `de25-YYYYMMDD`, then `-2`, `-3`, … | the built commit's **UTC committer date** | `de25-build.yml` with `publish` ([lane](#de25-manual-lane)); no `db.json` |
+| azcopy (DE10 download) | `azcopy-v<version>-<n>`, `n` from 1 | none: AzCopy's version | `azcopy-release.yml` on master ([lane](#azcopy-release-lane)); no `db.json` |
 
 The date in the tag is the date baked into `/MiSTer.version` and, for the
 DE10, into `release_YYYYMMDD.7z` ([coupling](#mister-version-coupling)).
@@ -1708,8 +1711,7 @@ Pushing a `v*` tag from a terminal is unchanged and still the reference path.
 
 A `release.yml` run on a tag ref saves no caches. Every save in
 `buildroot-build` (ccache's `save:`, `dl/`, the tarball, the toolchain, and the
-superseded-generation prune) is gated on `github.ref == 'refs/heads/master'`,
-and `build-azcopy` is restore-only.
+superseded-generation prune) is gated on `github.ref == 'refs/heads/master'`.
 
 <a id="published-release-guard"></a>
 ### Published releases are never re-uploaded
@@ -2817,15 +2819,16 @@ idiom** and should get the same treatment when next touched.
    `make legal-info` does) and which the manual recipe therefore carried as a
    separate by-hand step.
 
-   `GOPROXY`: the script tries `direct` (`pkg-golang.mk`'s stock setting)
-   first and falls back to whatever `GOPROXY=` value `azcopy.mk`'s
-   `AZCOPY_DL_ENV` line declares, if any — and emits a `::notice::` when
-   `direct` succeeds while an override is still present, so a temporary
-   override cannot be forgotten. That is safe to act on: a `go.sum`-verified
-   module has byte-identical content whichever source served it, so both
-   paths yield the same tarball. Added 2026-08-28; see
-   `scripts/hash-sync-azcopy.sh`'s header for the moved-tag incident that
-   made the override necessary.
+   `GOPROXY`: the script tries `direct` first, then falls back to a
+   `GOPROXY=` value on an `AZCOPY_DL_ENV` line in `azcopy.mk` if there is one,
+   else to the pinned tree's `BR2_GOPROXY` default (`https://proxy.golang.org,direct`
+   since Buildroot 2026.11, which is what `pkg-golang.mk` itself now vendors with).
+   It emits a `::notice::` when `direct` succeeds while an `azcopy.mk` override is
+   still present, so a temporary override cannot be forgotten. Either path is
+   safe: a `go.sum`-verified module has byte-identical content whichever source
+   served it, so both yield the same tarball. The `azcopy.mk` override (added
+   2026-08-28 for a moved upstream tag, `docs/azcopy.md` §5) was deleted on
+   2026-12-15: `direct` vendored 10.34.2, and Buildroot's own default made it redundant.
 
 <a id="renovate-hash-sync-itsalive"></a>
 9. **The cargo-vendored tarball hashes** (`package/itsalive/itsalive.hash`
@@ -3163,63 +3166,89 @@ An `-rc` is still never refreshed, for either pin — the script refuses it
 outright; see
 [`#renovate-hash-sync-not-automated`](#renovate-hash-sync-not-automated).
 
+<a id="azcopy-release-lane"></a>
 <a id="azcopy-release-asset"></a>
-### azcopy ships as a release asset, from its own job
+### azcopy has its own release lane (ADR 0038)
 
 `azcopy` is packaged but **not in the image** (`BR2_PACKAGE_AZCOPY` unset — 39 MiB,
-`docs/azcopy.md` §1). Every tagged release still carries it as a standalone
-`azcopy-<version>-armv7.xz` download, built by the **`build-azcopy`** job in
-`release.yml`.
+`docs/azcopy.md` §1). It ships as a standalone static download from its own workflow,
+**`azcopy-release.yml`**, and its own releases, tagged **`azcopy-v<version>-<n>`**
+([ADR 0038](decisions/0038-azcopy-own-release-lane.md)). Until 2026-12-15 a `build-azcopy`
+job inside `release.yml` rebuilt it, toolchain and all, for every DE10 tag and attached it
+to that release; older DE10 releases still carry those assets.
 
-**Why a separate job and not a step in `build`.** Two independent reasons, either
-sufficient:
+**Triggers.** `workflow_dispatch` (input `force`), and pushes to master that touch
+`package/azcopy/**` or the workflow itself. No schedule, no PR trigger: a PR gets only
+`lint.yml`'s pin-consistency gate. A dispatch from a branch builds and uploads the
+`azcopy-dist-<sha>` artifact but never publishes; that is how to test a lane change.
 
-1. **It cannot be allowed to reach `linux.img`, and a step inside `build` could.**
-   `make azcopy` installs into `$(TARGET_DIR)`. `scripts/mk-sdcard.sh` then
-   *regenerated* `linux.img` from that same `output/` (its old header said it
-   "snapshots that image BEFORE its own step-2 relink regenerates it"; ADR 0033
-   removed the relink, and `mk-sdcard.sh` now only reads `output/images/`, so that
-   particular route is closed; the principle stands). Anything
-   sitting in `output/target` when an image is regenerated ships, silently, in an image whose
-   whole point is not to contain it. A different runner with a different checkout
-   cannot make that mistake regardless of what gets added to `build` later.
-2. **`build` has no wall-clock to spare.** It is budgeted `timeout-minutes: 355`
-   against GitHub's hard 360-minute cap and has already overrun it once (see that
-   job's own timeout comment — a release silently failed to publish). azcopy costs
-   ~4–5 min for host-go plus ~12 s for itself; spending that from ~36 minutes of
-   slack is a bad trade when it can run concurrently for the price of one extra
-   runner.
+**Three jobs.**
 
-**The asset is static** (`CGO_ENABLED=0`, passed as `AZCOPY_GO_ENV` on the make
-command line, not baked into `azcopy.mk` — an in-image azcopy should keep cgo and
-glibc's NSS resolver). Same reasoning as `package/7zip`'s static
-`/media/fat/linux/7za`: a downloaded binary **outlives the rootfs that installed
-it** and must survive a rollback to an older `linux.img`, or to a stock image whose
-glibc is years behind. A dynamic build dies at `exec` with `GLIBC_2.xx not found`.
+1. **`plan`** (~10 s) fingerprints the inputs: `AZCOPY_LANE_GEN`, the `BUILDROOT_VERSION` and
+   `BUILDROOT_SHA256` lines of `Makefile` (the Buildroot pin decides Go), `azcopy.mk` and
+   `azcopy.hash` with comment and blank lines dropped, and `sha256sum package/azcopy/*.patch`.
+   It reads the fingerprint recorded in the newest published `azcopy-v<version>-*` release (an
+   HTML comment, `<!-- azcopy-lane fingerprint=… -->`, at the end of its notes). A match stops
+   the run: a comment edit, `azcopy-profile.sh` (it is not in the download) or `Config.in` never
+   costs a build. Bump `AZCOPY_LANE_GEN` when the workflow's build recipe changes the binary.
+2. **`build`** frees runner disk as the action does (the `br-host-*` entry is 2.8 GB packed; a
+   local image build's `output/build/host-*` is ~12 GB), restores master's caches read-only, runs
+   `make mister_de10nano_defconfig`, appends `BR2_PACKAGE_AZCOPY=y`, `make olddefconfig`, then
+   `make azcopy AZCOPY_GO_ENV=CGO_ENABLED=0` with the same `BR2_CCACHE*` arguments the image
+   build passes (the restored toolchain wrapper was built with them). It asserts `file` says
+   `statically linked` and `qemu-arm azcopy --version` prints the pinned version, strips with
+   Buildroot's own `STRIPCMD` (`make printvars VARS=STRIPCMD`, the command `target-finalize`
+   runs), and stages `azcopy-<version>-armv7.xz` (xz -9), its `.sha256`, and AzCopy's
+   `LICENSE` and `NOTICE.txt` from the build tree. Its job summary lists the packages it built,
+   which is the check that the caches did their job.
+3. **`publish`** (master only; `contents`, `id-token`, `attestations` write) re-checks the
+   `.sha256`, attests provenance for the `.xz`, picks `n` = 1 + the highest `n` among existing
+   tags and releases (drafts included) for that version, and creates the release as a draft,
+   uploads, then flips it to a published **pre-release with `--latest=false`**, like the
+   [DE25 lane](#de25-manual-lane). A release created with `GITHUB_TOKEN` fires no `release`
+   event, and `publish-db.yml` ignores non-`v*` tags anyway.
 
-**It fails closed in three places**, because a release that quietly dropped the
-download would look identical to one that never carried it:
+**What the caches give, and what they don't.** The lane restores the same three entries
+`buildroot-build` saves on master: `buildroot-tarball-<ver>`, `br-dl-<ver>-*` (primary key
+computed the same way, prefix fallback), and `br-host-*`. `BR_HOST_KEY` comes from
+`scripts/ci-br-host-key.sh`, which the action calls too, so the two cannot drift; the
+workspace path is the same because it is the same repository. What that buys and what it
+does not:
 
-- `build-azcopy` asserts `file` reports `statically linked` and that
-  `qemu-arm azcopy --version` prints the version `azcopy.mk` pins;
-- its `upload-artifact` uses `if-no-files-found: error`;
-- `publish` has `needs: [build, build-azcopy]` and refuses to create the release
-  if the two expected files are not in `dist/`.
+| | Reused from master's cache | Built by the lane |
+|---|---|---|
+| Cross toolchain (binutils, gcc initial/final, `toolchain-wrapper`), host-ccache and every other `host-*` the image builds | yes (`output/host`, `output/build/host-*`) | only on a `br-host-*` miss, with a warning (~45 min) |
+| glibc, linux-headers, skeleton | the sources (`br-dl-*`) | yes: target packages, outside the `host-*` glob, so their stamps are not cached; they reinstall into the restored staging tree |
+| host-go and its bootstrap chain | no: the image selects no Go package | yes, every run |
+| azcopy (vendored `-go2` tarball, Go module cache) | no: not in the image's `dl/` | yes, every run |
+| ccache objects | no (an empty `.ccache`) | n/a |
 
-**The dl/ cache key is deliberately distinct** (`br-dl-azcopy-*`, not the image
-build's `br-dl-*`). This job's `dl/` holds only the Buildroot tarball, the Go
-bootstrap and azcopy; sharing the key would let whichever job wrote first publish
-its `dl/` under it, and a cache is immutable once written — so if this job won the
-race the image build would silently lose almost its whole download cache and
-re-fetch everything.
+Measured locally on 2026-12-15 (32 threads; a toolchain built in a scratch `O=`, then only
+`host/` and `build/host-*` kept, as the cache holds them): `make azcopy` took **356 s** and
+rebuilt no `host-*` toolchain package. The time went to host-go (bootstrap stages 1–5,
+171 s; `host-go-src`, 83 s), glibc (45 s), linux-headers and `gcc-final` (8 s each) and
+azcopy (19 s: vendoring 6.5 s, compile 12 s). The toolchain that the cache saves took 9 min
+on the same host; a 4-vCPU runner takes several times both.
 
-**This job only restores it.** A release runs on a tag ref, and a cache saved from a
-tag is scoped to that tag: no later release (or build) can read it, yet it still
-counts against the repository's cache budget and pushes master's entries toward LRU
-eviction. The job used to use `actions/cache` (restore + save), so every release wrote
-one dead entry; it is now `actions/cache/restore`, the same rule `buildroot-build`
-applies to everything that is not master. The cost is a cold azcopy/Go-bootstrap
-download per release.
+**It never saves a cache.** A `br-host-*` entry saved from here would hold an azcopy-shaped
+`output/host` (host-go, no host-mono or the image's other host packages) under the image's
+own key, and every later image build would restore it as a hit. Saving its own entries would
+only cost budget: master's live set is ~7.7 GiB of the 10 GB ceiling, and the lane runs a few
+times a year.
+
+**Why static, and why on the command line.** `CGO_ENABLED=0` is passed as `AZCOPY_GO_ENV` on
+the make command line, not set in `azcopy.mk`: a downloaded binary **outlives the rootfs that
+installed it** and must survive a rollback to an older `linux.img` or to stock, whose glibc
+is years behind, while an in-image azcopy should keep cgo and glibc's NSS resolver. Same
+reasoning as `package/7zip`'s static `/media/fat/linux/7za`.
+
+**Why not a step in the image build.** `make azcopy` installs into `$(TARGET_DIR)`; anything
+there when an image is generated ships in it. A different runner with a different checkout
+cannot make that mistake.
+
+**Fails closed**, because a release that quietly lost the binary would look like one that
+never had it: the `file`/`--version` checks, `if-no-files-found: error` on the upload, and
+`publish`'s per-file check and `sha256sum -c`.
 
 <a id="renovate-hash-sync-outcomes-gate"></a>
 ### The per-pin outcomes ledger and the job-summary gate
@@ -3374,7 +3403,7 @@ one package, on purpose: `paths:` yes, `HASH_SYNC_PACKAGES` never.
 - `BR2_DOWNLOAD_FORCE_CHECK_HASHES` catches that last case at download time.
   Worth remembering that the image build cannot: azcopy is not enabled in the
   defconfig, so `build.yml` never compiles it and never exercises the pin.
-  `release.yml`'s `build-azcopy` job does, on every tag.
+  `azcopy-release.yml` does, when the bump reaches master.
 
 See `docs/azcopy.md` §5 for the manual regeneration recipe, which case 7
 automates but does not retire — it is still the local procedure, and the

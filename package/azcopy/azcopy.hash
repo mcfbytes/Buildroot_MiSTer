@@ -93,7 +93,7 @@
 # AZCOPY_VERSION), case 7 refreshes these three lines on the bump branch, and
 # if it cannot, the PR fails closed on the stale hash at lint.yml's
 # consistency step -- the same deliberate posture the RT kernel pin takes.
-sha256  6943e227c79c824432b44a351fb13ec80f4d8da39337a51956f5ca3c9beeab79  azcopy-10.34.0-go2.tar.gz
+sha256  848cc6c12633b16c9a3d8d71032b3957641d84eb5c851b39429a5a0659430ff9  azcopy-10.34.2-go2.tar.gz
 # LICENSE and NOTICE.txt, both at the tree root, both hashed from the pristine
 # v10.32.8 tag -- byte-identical to v10.32.7's, which is the expected outcome
 # and not a copy-paste. Case 7 re-derives these two from the tarball it just

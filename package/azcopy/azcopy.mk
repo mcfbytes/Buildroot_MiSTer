@@ -22,13 +22,8 @@
 # owners will never run. The package is complete and tested; it is one
 # uncommented line away.
 #
-# IT IS STILL SHIPPED, just not in the image: release.yml's `build-azcopy` job
-# builds it on every tag and attaches azcopy-<version>-armv7.xz to the release.
-# That build passes CGO_ENABLED=0 via AZCOPY_GO_ENV on the make command line --
-# deliberately NOT set in this file, because static is a property of the
-# DOWNLOAD (which outlives the rootfs that installed it and must survive a
-# rollback to an older or stock image), not of an in-image azcopy, which should
-# keep cgo and glibc's NSS resolver. See docs/ci.md#azcopy-release-asset.
+# Shipped instead as a static download by azcopy-release.yml (CGO_ENABLED=0 on its
+# make command line, not here). docs/ci.md#azcopy-release-lane, ADR 0038.
 #
 # READ docs/azcopy.md BEFORE TOUCHING THIS PACKAGE. It carries the size
 # accounting (including why a file-transfer CLI is 39 MiB -- Google Cloud
@@ -86,7 +81,7 @@
 # the constraint does not apply and the plain upstream version number -- which
 # is what `azcopy --version` prints, and what AzcopyVersion in common/version.go
 # hardcodes -- is the more useful thing to have in the variable.
-AZCOPY_VERSION = 10.34.0
+AZCOPY_VERSION = 10.34.2
 AZCOPY_SITE = $(call github,Azure,azure-storage-azcopy,v$(AZCOPY_VERSION))
 
 # MIT, per the LICENSE file at the repo root -- read, not inferred; its first
@@ -172,63 +167,3 @@ define AZCOPY_INSTALL_TARGET_CMDS
 endef
 
 $(eval $(golang-package))
-
-# --- TEMPORARY: vendor through the module proxy (upstream moved a tag) --------
-#
-# ADDED 2026-08-28, for the 10.32.7 -> 10.32.8 bump. DELETE THIS BLOCK the
-# moment it stops being needed -- scripts/hash-sync-azcopy.sh tells you when,
-# loudly and on every bump PR (see "HOW THIS BLOCK GETS REMOVED" below). It is
-# a deviation from stock Buildroot behaviour and must not outlive its cause.
-#
-# WHAT BROKE. pkg-golang.mk vendors with GOPROXY=direct, i.e. `go mod vendor`
-# fetches every module straight from its origin VCS. AzCopy 10.32.8's go.sum
-# names github.com/googleapis/enterprise-certificate-proxy v0.3.21, and that
-# project MOVED the v0.3.21 git tag after publishing it:
-#
-#   proxy.golang.org / go.sum record it at 82da9ba (2026-08-11, "chore: Bump
-#   version from v0.3.20 to v0.3.21"); the tag in the repository now points at
-#   3afb37a (2026-08-14), two bugfix commits later.
-#
-# A tag is mutable; a published module version is not. So a direct fetch gets
-# bytes that can never satisfy go.sum, and the vendoring dies:
-#
-#   verifying github.com/googleapis/enterprise-certificate-proxy@v0.3.21:
-#   checksum mismatch
-#       downloaded: h1:EwROawv3cMS8uI2hnx2pwAosDYo3UJQ9RygfjgZeYcE=
-#       go.sum:     h1:OFdQ3tnCX/zaQ0Cedur3D3z7kI6HiLX9g3TiAN4/DFU=
-#
-# That is `make azcopy` failing at DOWNLOAD, on any cold dl/ cache -- including
-# release.yml's build-azcopy job, which builds this package on every tag.
-#
-# WHY THIS IS NOT A WEAKENING, and why a patch cannot fix it instead. Every
-# module is still verified against AzCopy's own go.sum, which is itself
-# checkable against the sum.golang.org transparency log; nothing here disables
-# a check. All this changes is WHERE the bytes are fetched from, and the proxy
-# is the immutable, log-attested copy of exactly the bytes go.sum names -- the
-# git tag is the mutable one. (A package/azcopy/*.patch correcting the go.sum
-# line could not work at all: `go mod vendor` runs inside the DOWNLOAD step,
-# in support/download/go-post-process, and the tarball is hashed before
-# Buildroot ever extracts it to output/build and applies patches. There is no
-# hook in between. It would also mean trusting the moved tag over the attested
-# bytes, which is the wrong direction.)
-#
-# WHY AZCOPY_DL_ENV AND NOT AZCOPY_GO_ENV. Both would override pkg-golang.mk's
-# GOPROXY=direct, but AZCOPY_GO_ENV is a MAKE VARIABLE that release.yml sets on
-# the command line (`make azcopy AZCOPY_GO_ENV=CGO_ENABLED=0`, see
-# docs/ci.md#azcopy-release-asset) -- and a command-line assignment REPLACES
-# the makefile's value outright, which would silently drop this override in the
-# one job that most needs it. AZCOPY_DL_ENV is download-only and nothing
-# overrides it. It must be appended AFTER $(eval $(golang-package)) above:
-# pkg-golang.mk does its own `AZCOPY_DL_ENV += ... GOPROXY=direct ...` inside
-# that eval, and DL_ENV is emitted as a shell command prefix, where the LAST
-# assignment of a variable wins.
-#
-# HOW THIS BLOCK GETS REMOVED. scripts/hash-sync-azcopy.sh (renovate-hash-sync
-# case 7) always attempts GOPROXY=direct FIRST and only falls back to the value
-# on the line below. When direct succeeds it emits a ::notice:: saying this
-# block is obsolete. That is safe to act on: a module that verifies against
-# go.sum has byte-identical content whichever source served it, so the two
-# paths produce the same vendor tree and the same -go2 tarball hash. In
-# practice this will clear itself when AzCopy ships a release whose go.sum no
-# longer names enterprise-certificate-proxy v0.3.21.
-AZCOPY_DL_ENV += GOPROXY=https://proxy.golang.org,direct

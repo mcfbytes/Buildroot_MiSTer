@@ -1,7 +1,8 @@
 # azcopy — Azure Storage CLI on the MiSTer
 
 `package/azcopy` builds Microsoft's [AzCopy](https://github.com/Azure/azure-storage-azcopy)
-v10.32.7 for this image. It is the client for Azure Blob Storage, Azure Files and
+for this image (the version is `AZCOPY_VERSION` in `azcopy.mk`; the tests in §4 ran on
+v10.32.7). It is the client for Azure Blob Storage, Azure Files and
 Data Lake Storage Gen2, and it is here for one job: **off-device backup of the exFAT
 data partition** — pushed straight from the board over the network it already has, with
 no PC in the middle. Concretely, the directories worth backing up are the ones
@@ -36,11 +37,14 @@ left, for a tool most users will never run. It works — §4 is a transcript of 
 on real hardware — it just does not earn a permanent seat in a fixed 512 MiB
 filesystem by default.
 
-**Instead, every tagged release carries it as a standalone download**:
-`azcopy-<version>-armv7.xz`, ~8.3 MiB, built by the `build-azcopy` job in
-`release.yml` and **statically linked** so it keeps working across an image rollback
-(see `docs/ci.md#azcopy-release-asset` for why that job is separate from the image
-build, and why static). People who want azcopy pay the download; nobody else pays
+**Instead, it ships as a standalone download** on its own GitHub releases, tagged
+`azcopy-v<version>-<n>` ([all of them](https://github.com/mcfbytes/Buildroot_MiSTer/releases?q=azcopy-v)):
+`azcopy-<version>-armv7.xz` (10.34.2: 10,364,732 bytes) with its `.sha256`, AzCopy's
+`LICENSE` and `NOTICE.txt`. `azcopy-release.yml` builds it, **statically linked** so it
+keeps working across an image rollback, and publishes only when azcopy's inputs change
+([ADR 0038](decisions/0038-azcopy-own-release-lane.md),
+`docs/ci.md#azcopy-release-lane`). DE10 image releases before 2026-12-15 carried it as
+an attached asset instead. People who want azcopy pay the download; nobody else pays
 anything.
 
 Turning it on *in the image* is still one line in the defconfig. The numbers below are
@@ -415,8 +419,8 @@ Go's ARM runtime does its own 64-bit-alignment check in software, so an unaligne
 
 ### The published (static) artifact was tested separately
 
-The download `release.yml` attaches is **not** the binary the tables above were
-produced with — it is built `CGO_ENABLED=0` (see `docs/ci.md#azcopy-release-asset`
+The download `azcopy-release.yml` publishes is **not** the binary the tables above were
+produced with — it is built `CGO_ENABLED=0` (see `docs/ci.md#azcopy-release-lane`
 for why), which swaps glibc's NSS resolver for Go's own. That difference is precisely
 what a network transfer exercises, so it was retested on the same DE10-Nano rather
 than assumed:
@@ -429,6 +433,12 @@ than assumed:
 
 DNS, TLS and transfer therefore all work without glibc NSS on real hardware — which
 is the claim the static artifact rests on.
+
+**10.34.2 (2026-12-15) is build- and qemu-verified only.** Built through Buildroot 2026.11
+(Go 1.27.4) with both patches applied cleanly; static, 48,253,532 bytes stripped. Under
+`qemu-arm`: `--version` → `azcopy version 10.34.2`, `login status` answers `not logged in`
+with exit 1 (no SIGILL, so 0002 still takes), `jobs list` and `env` work. No hardware run
+and no transfer yet.
 
 ### What is still NOT tested
 
@@ -445,7 +455,7 @@ is the claim the static artifact rests on.
 
 ## 5. Version pinning, and why the hash is unusual
 
-`package/azcopy/azcopy.hash` pins `azcopy-10.32.7-go2.tar.gz`, which **is not the
+`package/azcopy/azcopy.hash` pins `azcopy-<version>-go2.tar.gz`, which **is not the
 tarball GitHub serves.** Buildroot's Go infrastructure sets
 `AZCOPY_DOWNLOAD_POST_PROCESS = go`, so `support/download/go-post-process` unpacks the
 GitHub archive, runs `go mod vendor` inside it, and repacks the result
@@ -502,21 +512,25 @@ It also means two things you have to remember:
    the tag three days later to two commits further on. A published module version is
    immutable and a git tag is not, so a direct fetch can no longer satisfy AzCopy's
    `go.sum` and the vendoring dies with a `checksum mismatch` — `make azcopy` failing at
-   **download**, on any cold `dl/` cache, `release.yml`'s `build-azcopy` job included.
+   **download**, on any cold `dl/` cache, the release build included.
 
-   The fix is the temporary `AZCOPY_DL_ENV += GOPROXY=…` block at the end of
-   `azcopy.mk`, which vendors through the module proxy instead. That is not a weakening:
-   every module is still verified against `go.sum` (itself checkable against the
+   The fix was a temporary `AZCOPY_DL_ENV += GOPROXY=https://proxy.golang.org,direct`
+   block at the end of `azcopy.mk`, which vendored through the module proxy instead. It
+   was **deleted on 2026-12-15**: case 7 vendored 10.34.2 with `GOPROXY=direct`, and
+   Buildroot 2026.11's `pkg-golang.mk` now vendors with `BR2_GOPROXY`, whose default is
+   that same `https://proxy.golang.org,direct`, so the block had become a no-op.
+   Vendoring through the proxy is not a weakening: every module is still verified against `go.sum` (itself checkable against the
    `sum.golang.org` transparency log), and the proxy holds the immutable, log-attested
    copy of exactly the bytes `go.sum` names — the mutable git tag is the other one. A
    `package/azcopy/*.patch` correcting `go.sum` **cannot** substitute for it: `go mod
    vendor` runs inside the *download* step and the tarball is hashed before Buildroot
    ever extracts it and applies patches.
 
-   Case 7 always tries `direct` first and only falls back to that declared override, and
-   it emits a `::notice::` when `direct` starts working again — at which point the block
-   should be deleted. Acting on that notice is safe: a `go.sum`-verified module is
-   byte-identical whichever source served it.
+   Case 7 tries `direct` first, then an `azcopy.mk` override if one is ever added again,
+   else the pinned tree's `BR2_GOPROXY` default; it emits a `::notice::` when `direct`
+   works while an `azcopy.mk` override is present, so a temporary one cannot be
+   forgotten. Either path is safe: a `go.sum`-verified module is byte-identical
+   whichever source served it.
 
 The regeneration recipe lives in `azcopy.hash`'s own header, next to the value it
 produces, so it cannot drift away from it. Two things about it are worth repeating

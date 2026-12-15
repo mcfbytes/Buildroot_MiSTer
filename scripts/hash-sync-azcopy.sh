@@ -57,21 +57,9 @@
 # locally compute a hash for a pin whose upstream publishes a signed manifest;
 # that prohibition (scripts/lib/hash-sync-common.sh) is untouched.
 #
-# GOPROXY: DIRECT FIRST, DECLARED FALLBACK SECOND.
-# pkg-golang.mk vendors with GOPROXY=direct. A package may override that (as
-# package/azcopy/azcopy.mk temporarily does -- read the block at the end of
-# that file for the moved-tag incident behind it), so this script:
-#
-#   1. always tries GOPROXY=direct first -- the stock behaviour;
-#   2. on failure, retries with the GOPROXY= value on the azcopy.mk
-#      AZCOPY_DL_ENV line, if there is one. azcopy.mk is the single source of
-#      truth; nothing is hard-coded here;
-#   3. emits a ::notice:: when direct SUCCEEDS while an override is present,
-#      because that means the override has served its purpose and the block in
-#      azcopy.mk should be deleted. Acting on that notice is safe: see
-#      property 3 above -- both paths yield the same bytes when both work.
-#
-# If direct fails and there is no override to fall back to, the outcome is
+# GOPROXY: direct first, then an AZCOPY_DL_ENV GOPROXY= line in azcopy.mk if any, else the
+# pinned tree's BR2_GOPROXY default (what Buildroot >= 2026.11 vendors with). docs/azcopy.md §5.
+# If direct and the fallback both fail, the outcome is
 # `skipped`, not `failed`: the bump is then genuinely un-vendorable as
 # configured, and the right answer is the fail-closed one (a human reads the
 # log and decides), not a hash for a tarball Buildroot cannot reproduce.
@@ -325,21 +313,23 @@ main() {
 		return 0
 	fi
 
-	# The package's own GOPROXY override, if it has one. Read from azcopy.mk
-	# so that file stays the single source of truth -- see this script's
-	# header, and the block at the end of azcopy.mk.
-	local override
+	# The package's own GOPROXY override if it has one, else Buildroot's BR2_GOPROXY default.
+	local override override_src="azcopy.mk's override"
 	override=$(grep -E '^AZCOPY_DL_ENV[[:space:]]*\+=[[:space:]]*GOPROXY=' "$mk" | head -1 \
 	            | sed -E 's/^AZCOPY_DL_ENV[[:space:]]*\+=[[:space:]]*GOPROXY=//' | tr -d '[:space:]' || true)
+	if [ -z "$override" ]; then
+		override_src="Buildroot's BR2_GOPROXY default"
+		override=$(sed -n '/^config BR2_GOPROXY$/,/^config /s/^[[:space:]]*default "\(.*\)"$/\1/p' "$br/Config.in" | head -1)
+	fi
 
 	local used_proxy=direct
 	echo "==> vendoring with GOPROXY=direct (pkg-golang.mk's stock setting)"
 	if vendor_with direct "$out" "$goroot" "$br" "$base_name"; then
-		if [ -n "$override" ]; then
+		if [ -n "$override" ] && [ "$override_src" = "azcopy.mk's override" ]; then
 			echo "::notice::GOPROXY=direct vendored azcopy $version successfully, but package/azcopy/azcopy.mk still carries an AZCOPY_DL_ENV GOPROXY override ($override). That override is now obsolete -- delete its block from azcopy.mk. (Safe: a go.sum-verified module is byte-identical whichever source served it, so this hash is what either path produces.)"
 		fi
 	elif [ -n "$override" ]; then
-		echo "==> GOPROXY=direct failed; retrying with azcopy.mk's declared override GOPROXY=$override"
+		echo "==> GOPROXY=direct failed; retrying with $override_src GOPROXY=$override"
 		# Re-fetch: a failed post-process leaves $out unpacked-and-abandoned
 		# rather than untouched, and the retry needs the pristine archive.
 		if ! curl -fsSL --retry 3 "$url" -o "$out"; then
@@ -349,17 +339,17 @@ main() {
 			return 0
 		fi
 		if ! vendor_with "$override" "$out" "$goroot" "$br" "$base_name"; then
-			echo "::warning::vendoring azcopy $version failed with GOPROXY=direct AND with azcopy.mk's override ($override) -- leaving $hashfile untouched, build will fail closed on a stale hash instead"
+			echo "::warning::vendoring azcopy $version failed with GOPROXY=direct AND with $override_src ($override) -- leaving $hashfile untouched, build will fail closed on a stale hash instead"
 			hash_sync_record "$outcomes_file" "$PIN" skipped \
-				"go mod vendor failed under both GOPROXY=direct and the azcopy.mk override ($override) -- read the step log; this bump may not be vendorable as configured"
+				"go mod vendor failed under both GOPROXY=direct and $override_src ($override) -- read the step log; this bump may not be vendorable as configured"
 			hash_sync_set_env "$ENV_VAR" 0
 			return 0
 		fi
 		used_proxy="$override"
 	else
-		echo "::warning::vendoring azcopy $version failed with GOPROXY=direct and azcopy.mk declares no override -- leaving $hashfile untouched, build will fail closed on a stale hash instead"
+		echo "::warning::vendoring azcopy $version failed with GOPROXY=direct and there is no GOPROXY fallback (none in azcopy.mk, none in Buildroot's Config.in) -- leaving $hashfile untouched, build will fail closed on a stale hash instead"
 		hash_sync_record "$outcomes_file" "$PIN" skipped \
-			"go mod vendor failed under GOPROXY=direct and azcopy.mk declares no AZCOPY_DL_ENV GOPROXY override -- read the step log"
+			"go mod vendor failed under GOPROXY=direct and no GOPROXY fallback was found -- read the step log"
 		hash_sync_set_env "$ENV_VAR" 0
 		return 0
 	fi

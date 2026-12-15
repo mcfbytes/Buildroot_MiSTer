@@ -1,0 +1,314 @@
+################################################################################
+# azcopy-release.yml — the optional ARMv7 azcopy download as its own azcopy-v<version>-<n>
+# pre-release, rebuilt only when its inputs change. docs/ci.md#azcopy-release-lane, ADR 0038
+################################################################################
+
+name: azcopy release
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'package/azcopy/**'
+      - '.github/workflows/azcopy-release.yml'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build and publish even if the newest azcopy release already has these inputs.'
+        type: boolean
+        default: false
+
+# Queued, never cancelled: a cancelled publish would leave a draft holding a tag name.
+concurrency:
+  group: azcopy-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # Bump when this file's build recipe changes the binary (it is part of the fingerprint).
+  AZCOPY_LANE_GEN: "1"
+
+jobs:
+  plan:
+    name: Decide whether azcopy needs a new release
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Comment-only edits to azcopy.mk/.hash do not move the fingerprint.
+      - name: Fingerprint the inputs and compare with the newest release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^AZCOPY_VERSION[[:space:]]*=[[:space:]]*//p' package/azcopy/azcopy.mk | tr -d '[:space:]')
+          case "$ver" in [0-9]*.[0-9]*.[0-9]*) ;; *) echo "::error::could not read AZCOPY_VERSION from azcopy.mk" >&2; exit 1 ;; esac
+          fp=$({
+            echo "gen=$AZCOPY_LANE_GEN"
+            grep -E '^BUILDROOT_(VERSION|SHA256)[[:space:]]*\??=' Makefile
+            grep -hvE '^[[:space:]]*(#|$)' package/azcopy/azcopy.mk package/azcopy/azcopy.hash
+            sha256sum package/azcopy/*.patch
+          } | sha256sum | cut -d' ' -f1)
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+          re="^azcopy-v${ver//./\\.}-[0-9]+$"
+          prev=$(gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' \
+            | { grep -E "$re" || true; } | sort -t- -k3,3n | tail -1)
+          prev_fp=""
+          if [ -n "$prev" ]; then
+            prev_fp=$(gh release view "$prev" --json body --jq .body \
+              | sed -n 's/.*<!-- azcopy-lane fingerprint=\([0-9a-f]\{64\}\) -->.*/\1/p' | head -1)
+          fi
+          echo "azcopy $ver, inputs $fp; newest release ${prev:-<none>} (${prev_fp:-no fingerprint})"
+          if [ "$fp" = "$prev_fp" ] && [ "$FORCE" != true ]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "## azcopy: nothing to do" >> "$GITHUB_STEP_SUMMARY"
+            echo "\`$prev\` already carries these inputs (\`${fp:0:12}\`). Dispatch with **force** to rebuild anyway." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build azcopy (static, ARMv7)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-26.04
+    # ~20 min on a warm toolchain cache; a cold toolchain adds ~45.
+    timeout-minutes: 120
+    outputs:
+      go_version: ${{ steps.stage.outputs.go_version }}
+      buildroot_version: ${{ steps.stage.outputs.buildroot_version }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      BR_CCACHE_ARGS: BR2_CCACHE=y BR2_CCACHE_DIR=${{ github.workspace }}/.ccache BR2_CCACHE_USE_BASEDIR=y
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The restored host cache is a whole image build's output/build/host-* (2.8 GB packed, far more unpacked).
+      - name: Free disk space on the runner
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/local/share/boost \
+            /usr/local/graalvm || true
+          df -h /
+
+      - name: Resolve Buildroot version and the toolchain cache key
+        run: scripts/ci-br-host-key.sh >> "$GITHUB_ENV"
+
+      # Restore-only, the same keys buildroot-build saves on master; this lane never saves.
+      - name: Restore Buildroot release tarball
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dl/buildroot-${{ env.BUILDROOT_VERSION }}.tar.gz
+          key: buildroot-tarball-${{ env.BUILDROOT_VERSION }}
+
+      - name: Restore dl/ download cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dl/
+          key: br-dl-${{ env.BUILDROOT_VERSION }}-${{ hashFiles('configs/mister_de10nano_defconfig', 'package/mister-userspace/Config.in', 'package/*/*.hash') }}
+          restore-keys: |
+            br-dl-${{ env.BUILDROOT_VERSION }}-
+
+      - name: Restore host toolchain
+        id: host-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            output/host
+            output/build/host-*
+          key: ${{ env.BR_HOST_KEY }}
+
+      - name: Warn on a cold toolchain
+        if: steps.host-cache.outputs.cache-hit != 'true'
+        run: echo "::warning title=cold toolchain::no $BR_HOST_KEY cache on master; building the cross toolchain from scratch (~45 min)"
+
+      - name: Install build dependencies
+        run: |
+          set -eu
+          sudo -E apt-get update -qq
+          sudo -E apt-get install -y --no-install-recommends \
+            build-essential bash bc bison flex gawk \
+            git patch gzip bzip2 xz-utils cpio unzip rsync \
+            file wget curl ca-certificates perl \
+            python3 python3-dev \
+            libssl-dev libncurses-dev pkg-config texinfo \
+            qemu-user
+
+      - name: Configure (the DE10 defconfig + azcopy)
+        run: |
+          set -eu
+          make mister_de10nano_defconfig
+          echo 'BR2_PACKAGE_AZCOPY=y' >> output/.config
+          make olddefconfig
+          grep -qx 'BR2_PACKAGE_AZCOPY=y' output/.config
+
+      # CGO_ENABLED=0 on the command line: static is a property of the download. docs/ci.md#azcopy-release-lane
+      - name: Build azcopy (static)
+        run: |
+          set -eu
+          touch "$RUNNER_TEMP/build-start"
+          # shellcheck disable=SC2086  # BR_CCACHE_ARGS is a deliberate word list
+          make azcopy AZCOPY_GO_ENV=CGO_ENABLED=0 $BR_CCACHE_ARGS
+
+      - name: Verify the artifact
+        run: |
+          set -eu
+          bin=output/target/usr/bin/azcopy
+          file "$bin"
+          file "$bin" | grep -q 'statically linked' || {
+            echo "::error::azcopy is not statically linked -- CGO_ENABLED=0 did not take effect" >&2
+            exit 1
+          }
+          got=$(qemu-arm "$bin" --version)
+          echo "$got"
+          [ "$got" = "azcopy version $VERSION" ] || {
+            echo "::error::built azcopy reports '$got', expected 'azcopy version $VERSION'" >&2
+            exit 1
+          }
+
+      # Buildroot's own STRIPCMD, as target-finalize would run it; `make azcopy` stops short of that.
+      - name: Stage the release assets
+        id: stage
+        run: |
+          set -euo pipefail
+          read -r -a strip < <(make -s --no-print-directory printvars VARS=STRIPCMD | sed -n 's/^STRIPCMD=//p')
+          [ -x "${strip[0]:-}" ] || { echo "::error::could not resolve Buildroot's STRIPCMD (got '${strip[*]-}')" >&2; exit 1; }
+          src=output/build/azcopy-$VERSION
+          mkdir -p azcopy-dist
+          cp output/target/usr/bin/azcopy azcopy-dist/azcopy
+          "${strip[@]}" azcopy-dist/azcopy
+          ( cd azcopy-dist && xz -9 -T0 -c azcopy > "azcopy-${VERSION}-armv7.xz" && rm -f azcopy )
+          ( cd azcopy-dist && sha256sum "azcopy-${VERSION}-armv7.xz" > "azcopy-${VERSION}-armv7.xz.sha256" )
+          cp "$src/LICENSE" "$src/NOTICE.txt" azcopy-dist/
+          go_version=$(sed -n 's/^GO_VERSION[[:space:]]*=[[:space:]]*//p' work/buildroot/package/go/go.mk | tr -d '[:space:]')
+          echo "go_version=$go_version" >> "$GITHUB_OUTPUT"
+          echo "buildroot_version=$BUILDROOT_VERSION" >> "$GITHUB_OUTPUT"
+          ls -l azcopy-dist/
+
+      - name: Build summary (what the caches saved)
+        if: always()
+        env:
+          HOST_HIT: ${{ steps.host-cache.outputs.cache-hit }}
+        run: |
+          set -u
+          {
+            echo "## azcopy $VERSION build"
+            echo ""
+            echo "Toolchain cache \`${BR_HOST_KEY}\`: ${HOST_HIT:-false}. Packages built in this run:"
+            echo ""
+            echo '```'
+            find output/build -mindepth 2 -maxdepth 2 -name .stamp_built -newer "$RUNNER_TEMP/build-start" -printf '%h\n' 2>/dev/null \
+              | sed 's|^output/build/||' | sort
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload azcopy assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: azcopy-dist-${{ github.sha }}
+          path: azcopy-dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Elevated scopes live only here, as in release.yml and de25-build.yml.
+  publish:
+    name: Attest provenance + create the azcopy pre-release
+    needs: [plan, build]
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: write        # create the release, its tag and its assets
+      id-token: write        # attest-build-provenance's OIDC token exchange
+      attestations: write    # publish the attestation to this repo
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      FINGERPRINT: ${{ needs.plan.outputs.fingerprint }}
+    steps:
+      - name: Download azcopy assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: azcopy-dist-${{ github.sha }}
+          path: dist
+
+      - name: Check every asset survived the artifact round trip
+        run: |
+          set -eu
+          ls -la dist/
+          for f in "azcopy-${VERSION}-armv7.xz" "azcopy-${VERSION}-armv7.xz.sha256" LICENSE NOTICE.txt; do
+            [ -f "dist/$f" ] || { echo "::error::dist/$f is missing from the build job's bundle" >&2; exit 1; }
+          done
+          ( cd dist && sha256sum -c "azcopy-${VERSION}-armv7.xz.sha256" )
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/azcopy-${{ needs.plan.outputs.version }}-armv7.xz
+
+      # Never reuses a tag: a rebuild of the same version takes the next -<n>.
+      - name: Pick the next free azcopy-v<version>-<n> tag
+        id: tag
+        run: |
+          set -euo pipefail
+          base="azcopy-v${VERSION}"
+          taken="$RUNNER_TEMP/taken-tags.txt"
+          gh api --paginate "repos/${GH_REPO}/git/matching-refs/tags/${base}-" --jq '.[].ref | sub("^refs/tags/"; "")' > "$taken"
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' >> "$taken"
+          n=$({ grep -E "^${base//./\\.}-[0-9]+$" "$taken" || true; } | sed "s/^${base}-//" | sort -n | tail -1)
+          tag="${base}-$(( ${n:-0} + 1 ))"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag"
+
+      - name: Write the release notes
+        env:
+          GO_VERSION: ${{ needs.build.outputs.go_version }}
+          BUILDROOT_VERSION: ${{ needs.build.outputs.buildroot_version }}
+        run: |
+          set -eu
+          sha=$(cut -d' ' -f1 "dist/azcopy-${VERSION}-armv7.xz.sha256")
+          docs="https://github.com/${GH_REPO}/blob/${GITHUB_SHA}/docs/azcopy.md"
+          {
+            echo "AzCopy ${VERSION} for the MiSTer (DE10-Nano, ARMv7), built with Buildroot ${BUILDROOT_VERSION} and Go ${GO_VERSION} from \`${GITHUB_SHA}\`. Not part of \`linux.img\` and not offered by any db.json."
+            echo ""
+            echo "**\`azcopy-${VERSION}-armv7.xz\`** (sha256 \`${sha}\`) is Microsoft's Azure Storage CLI, for backing the card's \`saves\`/\`savestates\`/\`screenshots\`/\`config\` up to Azure Storage from the board itself. Statically linked, so it keeps working after a rollback to an older or stock image. To use it: \`xz -d\` it onto \`/media/fat\`, \`chmod +x\`, and set \`AZCOPY_JOB_PLAN_LOCATION\`/\`AZCOPY_LOG_LOCATION\` under \`/media/fat\` plus \`AZCOPY_BUFFER_GB=0.125\` (AzCopy otherwise sizes its buffer cache at 1 GiB on a board with 511 MiB of RAM)."
+            echo ""
+            echo "Microsoft does not build or test AzCopy for 32-bit ARM; this build carries two local patches (\`package/azcopy/*.patch\`) to make it compile and to stop every \`azcopy login\` dying on SIGILL. Write-up and on-hardware test record: [docs/azcopy.md](${docs})."
+            echo ""
+            echo "\`LICENSE\` is AzCopy's (MIT); \`NOTICE.txt\` lists the licences of the Go modules linked in. Verify provenance with \`gh attestation verify azcopy-${VERSION}-armv7.xz --owner ${GITHUB_REPOSITORY_OWNER}\`."
+            echo ""
+            echo "<!-- azcopy-lane fingerprint=${FINGERPRINT} -->"
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
+      # Created as a draft, then flipped: an interrupted upload leaves only a draft.
+      - name: Create the azcopy pre-release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -eu
+          gh release create "$TAG" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/azcopy-${VERSION}-armv7.xz" "dist/azcopy-${VERSION}-armv7.xz.sha256" dist/LICENSE dist/NOTICE.txt
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,url
+          {
+            echo "## azcopy release published"
+            echo ""
+            echo "**${TAG}** at \`${GITHUB_SHA:0:12}\`: a non-draft pre-release, never marked latest; \`publish-db.yml\` ignores non-\`v*\` tags."
+          } >> "$GITHUB_STEP_SUMMARY"

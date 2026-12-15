@@ -297,7 +297,7 @@ the password `1`.
 | USB controller polling | A 1 kHz full-speed device is polled every 2 ms | Fixed in the dwc2 host driver: 500 → 984 reports/s measured ([doc](docs/dwc2-usb-irq.md)) |
 | USB interrupt load | About 9,000 interrupts/s on CPU0 with a pad plugged in | Same by default; **Scripts > usb_full_speed_mode.sh** caps USB at 12 Mbit/s and drops it to about 100/s ([doc](docs/dwc2-usb-irq.md#switching-it-from-the-scripts-menu)) |
 | CPU1 for the main program | Linux work can land on the main program's CPU | **Scripts > cpu_isolation.sh** keeps it on CPU0, live or via `isolcpus=` ([doc](docs/cpu-isolation.md)) |
-| Off-device backup | None | `azcopy` packaged, not enabled by default ([doc](docs/azcopy.md)) |
+| Off-device backup | None | `azcopy`, not in the image: a static download on its own [`azcopy-v*` releases](https://github.com/mcfbytes/Buildroot_MiSTer/releases?q=azcopy-v) ([doc](docs/azcopy.md)) |
 
 <a id="wi-fi-and-bluetooth"></a>
 ### Wi-Fi and Bluetooth

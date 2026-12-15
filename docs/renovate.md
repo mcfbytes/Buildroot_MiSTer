@@ -565,20 +565,14 @@ overriding it here would be a scope-creep decision this task shouldn't make
 unilaterally.
 
 <a id="azcopy-rebase-hold"></a>
-## Parked: the azcopy bump (PR #273) has `rebaseWhen: never`
+## Lifted: the azcopy bump hold (PR #273)
 
-azcopy 10.34.1 and later require go >= 1.27.3, but the pinned Buildroot ships
-Go 1.27.2. So hash-sync case 7 cannot vendor the bump, and lint stays red on
-the stale hash until Buildroot bumps Go. Renovate rebased the PR on every master
-merge anyway, and each rebase restarted CI. A second azcopy `packageRules` entry
-in `renovate.json` sets `rebaseWhen: never`, so Renovate leaves that branch
-alone, even when a newer azcopy is released. The PR is also a draft, which
-`build.yml` now skips ([ci.md#draft-skip](ci.md#draft-skip)).
-
-**To release it:** once `BUILDROOT_VERSION` pins a Buildroot whose
-`package/go/go.mk` has `GO_VERSION` >= 1.27.3, delete that rule and mark #273
-ready for review. To refresh it once without removing the hold, tick the rebase
-checkbox in the PR body.
+From 2026-11-16 to 2026-12-15 a second azcopy `packageRules` entry set `rebaseWhen: never`:
+azcopy 10.34.1 and later require go >= 1.27.3, the Buildroot pin then shipped Go 1.27.2, so
+hash-sync case 7 could not vendor the bump and every Renovate rebase restarted CI for nothing.
+Buildroot 2026.11 ships Go 1.27.4; the rule is deleted and 10.34.2 landed with the
+`azcopy-release.yml` lane (ADR 0038), which supersedes #273. A future bump that needs a newer
+Go than the pin can use the same rule again.
 
 ## Unverified / what to check on first run
 

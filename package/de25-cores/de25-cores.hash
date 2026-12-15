@@ -1,7 +1,7 @@
 # Each core release's SHA256SUMS; the tags are in DE25_CORES_LIST.
 sha256  34eeaf7ce0d13e6fbe160342af19254330ea408db10687fcb2618a9cc3f8a6be  NES_DE25.core.rbf
 sha256  528c3f0ade7404ca328f884d4149daa4dfe2ae5dae9f201c2c73eebff7b7bee8  NES_DE25.core.json
-sha256  64a9dc523b43bc4aa7f95b11f0a1fe0b2703e5a7057493c67bde984e54c28c31  memtest_DE25.core.rbf
-sha256  5b011582f483ac288feeccac16403e0c722d05d2b17fd65290c1b70162bbdb00  memtest_DE25.core.json
-sha256  a2f36071fc42f2fd1c974808fe5b8c19e71e26d025148d106e569af27f0a2ee8  PSX_DE25.core.rbf
-sha256  749f2b8500ed107dfaaa7fd4ae115a668a169fa7259c2a9bb3f44024104d474b  PSX_DE25.core.json
+sha256  3fbd6b01ec7d431a2de5f9f1a40847e827e7b398cc178aeaed13871a951992fe  memtest_DE25.core.rbf
+sha256  bce3fcae00561602ee33a74ce71157660a7db87b7584620d688c91f71b2515b0  memtest_DE25.core.json
+sha256  ce4f0a195d481acc72e040085957b4bbd2683e13ac82147ef96ee8f2e0a19440  PSX_DE25.core.rbf
+sha256  7cc158946a560495f10ba54d292e937501f6bcbd5e25f7e654fba61393ca23f2  PSX_DE25.core.json

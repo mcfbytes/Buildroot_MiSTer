@@ -1,6 +1,6 @@
 # Reconciliation — one row per fork commit
 
-Generated 2026-11-25 21:52 UTC by `reduce.py` from 152 records (110 MiSTer-v5.15 + 26 MiSTer-v6.18 + 1 refs/pull/92/head + 15 old-branch residue). Tier-2 verified: 126/152.
+Generated 2026-12-16 18:34 UTC by `reduce.py` from 154 records (110 MiSTer-v5.15 + 28 MiSTer-v6.18 + 1 refs/pull/92/head + 15 old-branch residue). Tier-2 verified: 126/154.
 
 ## How to read this table
 
@@ -66,7 +66,7 @@ sent to the fork and what became of each, is `upstream-prs.md`.
   independently re-derived result (`N` rows are the errors this exercise found; all are
   corrected in that doc's §11).
 - **T2** — `✓` means the record survived a second, independent verification pass
-  (a stronger reviewer re-derived every claim from the actual source trees; 126/152
+  (a stronger reviewer re-derived every claim from the actual source trees; 126/154
   rows have this).
 - **Why / replacement** — the short answer to "where did it go?": the mainline commit that
   provides it (`dropped-upstream`), or what replaces it (`→ package/...`, a mainline driver,
@@ -123,7 +123,7 @@ directory is not capped at one.
 
 ### Present-day limitations — the complete list
 
-Of 152 rows, **3** describe a real difference a user could notice on this build today; everything else is fully covered. They are:
+Of 154 rows, **3** describe a real difference a user could notice on this build today; everything else is fully covered. They are:
 
 - `43c52e9ef` Update lg4ff to latest version. Fix broken 32bit rumble/ff (#54) — see its record for the decision and affected hardware.
 - `aec7dc3aa` config: enable CONFIG_TUN for tap device support (#76) — see its record for the decision and affected hardware.
@@ -162,6 +162,7 @@ Of 152 rows, **3** describe a real difference a user could notice on this build 
 | `71c583074` | v5.15 | **carried** | 0030-i2c-designware-quiet-timeout.patch | — | none (carried) | cosmetic/silent | — | Y | ✓ | Disable RTC error messages. |
 | `77862a67f` | v5.15 | **carried** | 0014-hid-gamecube-adapter.patch | — | none (carried) | feature-loss/silent | — | Y | ✓ | Add support for official gamecube-adapter (#48) |
 | `7a65ca02c` | v6.18 | **carried** | 0052-mmc-dw-mmc-socfpga-max-data-timeout.patch | — | none (carried) | performance/silent | — | ? |  | mmc: dw_mmc-pltfm: socfpga: restore maximum data timeout (#… |
+| `7b4cc76d6` | v6.18 | **carried** | 0073-hid-quirks-usb-supersnac-multi-input.patch | — | none (carried) | feature-loss/silent | Y | ? |  | hid: add quirk for USB SuperSNAC (#125) |
 | `7c75b1b46` | v6.18 | **carried** | 0017-xpad-mister-deltas.patch | — | none (carried) | none/silent | — | ? |  | Input: xpad - add opt-in 8BitDo initialization bypass |
 | `7d2df2d2d` | v5.15 | **carried** | 0004-dts-de10nano-MiSTer.patch | — | none (carried) | feature-loss/silent | — | Y | ✓ | Disable DMA on UART0/1. DMA is broken on Designware UARTs. |
 | `8179ac736` | v5.15 | **carried** | 0011-hid-guncon3.patch | — | none (carried) | feature-loss/silent | Y | Y | ✓ | Add driver for Namco Guncon 3 (#20) |
@@ -239,6 +240,7 @@ Of 152 rows, **3** describe a real difference a user could notice on this build 
 | `409f81077` | v5.15 | **dropped-deliberate** | — | → e23c69e3324892f7420686b3aaa0403df6cf152c — Input…; package/xone (BR2_PACKAGE_XONE=y) — the driver t… | none (replaced) | none/silent | Y | Y | ✓ | xpad: add Elite 2 ID. |
 | `43c52e9ef` | v5.15 | **dropped-deliberate** | — | → hid-logitech-hidpp (for G923 Xbox, 046d:c26e) — … | **limitation — see record** | feature-loss/silent | — | Y | ✓ | Update lg4ff to latest version. Fix broken 32bit rumble/ff … |
 | `43fbb63ae` | v5.15 | **dropped-deliberate** | — | → package/rtl8812au (BR2_PACKAGE_RTL8812AU=y); package/rtl8821au-morrownr (BR2_PACKAGE_RTL8821A…; … | none (replaced) | none/silent | — | Y | ✓ | wireless: realtek: fix makefiles. |
+| `4b7c297c2` | v6.18 | **dropped-deliberate** | — | see record | none (decided; see record) | feature-loss/silent | — | ? |  | config: enable Betop, BigBen, Mega World and SteelSeries HI… |
 | `4ddd8ec3d` | v5.15 | **dropped-deliberate** | — | see record | none (decided; see record) | feature-loss/silent | — | Y | ✓ | Add xone (XBox wireless adapter) driver. |
 | `5391b8171` | v5.15 | **dropped-deliberate** | — | → board/mister/de10nano/linux.config (NFS_FS=y exp… | none (replaced) | none/silent | — | Y | ✓ | Update defconfig. |
 | `59bcae8eb` | v6.18 | **dropped-deliberate** | — | → board/mister/de10nano/linux-patches/0003-cpufreq…; 3d72b9db7650bc27b0c4a9931adfb144e3b2850b (record…; … | none (replaced) | feature-loss/silent | Y | N |  | Port MiSTer CPUFreq to Linux 6.18 with opt-in turbo (#85) |

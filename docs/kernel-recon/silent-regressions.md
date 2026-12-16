@@ -1,6 +1,6 @@
 # Silent-regression triage — the headline list
 
-Generated 2026-11-25 21:52 UTC. Rows where the functionality is NOT covered in our 6.18 build (misclassified / needs-verification / not-evaluated) and failure is silent. Sorted worst-first. All tier-2 verified.
+Generated 2026-12-16 18:34 UTC. Rows where the functionality is NOT covered in our 6.18 build (misclassified / needs-verification / not-evaluated) and failure is silent. Sorted worst-first. All tier-2 verified.
 
 **Total: 0 candidates** (of which 0 feature-loss).
 
@@ -28,6 +28,7 @@ These WOULD regress silently if their patch (or, for `carried-as-package` rows, 
 - `6827e7644` Support for RTC PCF8563 → 0004-dts-de10nano-MiSTer.patch
 - `70e391b81` HID: map key Europe 1(0x32) to F24 code (for Keyrah). → 0024-hid-input-keyrah-europe1.patch
 - `77862a67f` Add support for official gamecube-adapter (#48) → 0014-hid-gamecube-adapter.patch
+- `7b4cc76d6` hid: add quirk for USB SuperSNAC (#125) → 0073-hid-quirks-usb-supersnac-multi-input.patch
 - `7d2df2d2d` Disable DMA on UART0/1. DMA is broken on Designware UARTs. → 0004-dts-de10nano-MiSTer.patch
 - `8179ac736` Add driver for Namco Guncon 3 (#20) → 0011-hid-guncon3.patch
 - `817ace70b` Remove XBox One Wireless Adapter USB IDs from mt76 driver t… → 0027-mt76x2u-release-xbox-adapter-ids.patch

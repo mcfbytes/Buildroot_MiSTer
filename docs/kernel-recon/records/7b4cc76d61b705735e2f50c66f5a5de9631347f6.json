@@ -1,0 +1,61 @@
+{
+  "sha": "7b4cc76d61b705735e2f50c66f5a5de9631347f6",
+  "subject": "hid: add quirk for USB SuperSNAC (#125)",
+  "author": "Arrghus8",
+  "author_is_pr_contributor": true,
+  "date": "2026-12-16",
+  "source_branch": "MiSTer-v6.18",
+  "subsystem": "hid",
+  "change_type": "quirk",
+  "files": [
+    "drivers/hid/hid-ids.h",
+    "drivers/hid/hid-quirks.c"
+  ],
+  "added": 4,
+  "removed": 0,
+  "is_backport_of_vanilla": false,
+  "disposition": "carried",
+  "carried_patch": "0073-hid-quirks-usb-supersnac-multi-input.patch",
+  "carried_mode": "re-implemented",
+  "upstream": {
+    "vanilla_shas": [],
+    "vanilla_file_line": null,
+    "vanilla_quote": null,
+    "equivalence": "absent"
+  },
+  "verification": {
+    "method": "diff",
+    "confidence": "high",
+    "contradiction": false
+  },
+  "agrees_with_provenance_doc": null,
+  "provenance_doc_ref": "Not a provenance-doc row: new fork work (PR #125), parent 4b7c297c2.",
+  "impact": {
+    "effect_if_absent": "A USB SuperSNAC adapter binds as one generic HID input device instead of one per report, so the adapter's controller inputs do not work correctly. Nothing in dmesg.",
+    "affected_hardware": [
+      "USB SuperSNAC USB/SNAC combination controller adapters (NES, SNES, N64 and others)"
+    ],
+    "device_ids": [
+      "303a:83f7"
+    ],
+    "severity": "feature-loss",
+    "failure_mode": "silent"
+  },
+  "userspace_coupling": {
+    "coupled": true,
+    "interface": "evdev, one input device per report (HID_QUIRK_MULTI_INPUT)",
+    "main_mister_ref": "Main_MiSTer#1464"
+  },
+  "forward_port": {
+    "applies_to_6_18": true,
+    "conflicts": "None in content. The fork appends both entries at the end of hid-ids.h and of the hid_quirks[] table; 0073 places them in vendor order (ESPRESSIF before ESSENTIAL_REALITY, the quirk after EMS), where the context is the same on 6.18, 7.3 and 7.4.",
+    "effort": "trivial -- two defines and one table entry. Each full series applied with Buildroot's apply-patches.sh to pristine tarballs: de10nano linux-patches on 6.18.68, linux-patches-beta series on 7.3.9 (linux-rt), de25nano linux-patches on 7.4-rc7; zero fuzz, zero offsets. drivers/hid/hid-quirks.o builds W=1 with no warnings on all three (arm, arm, arm64). lint-kernel-patches.sh: 71 patches in 4 series git-am-able."
+  },
+  "dependencies": {
+    "depends_on": [],
+    "superseded_by": [],
+    "duplicate_of": []
+  },
+  "license_provenance": "GPL-2.0 (the files' SPDX tags). Author Arrghus8, who opened PR #125; merged by the maintainer 2026-12-16. The fork commit carries no Signed-off-by; 0073 credits the author in its Provenance block and does not add a sign-off on the author's behalf.",
+  "notes": "NOT IN MAINLINE: no 0x303a/0x83f7 entry in hid-ids.h or hid-quirks.c of linux 6.18.68, 7.3.9 or 7.4-rc7. The VID:PID is Espressif's, reserved for this product (espressif/usb-pids#471), so it cannot collide with another device.\n\nAll three boards take it: 0073 is a symlink in board/mister/de10nano/linux-patches-beta/ (listed in its series) and in board/mister/de25nano/linux-patches/.\n\nNOT TESTED on hardware: no SuperSNAC adapter here."
+}

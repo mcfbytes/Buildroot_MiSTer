@@ -7,7 +7,7 @@ kernel.org tarball plus `board/mister/de10nano/linux-patches/`, never from the f
 patch stays in our series and a merged config line stays in `linux.config`. The fork commit
 it became gets a `records/` row in the next fork-sync increment.
 
-Last checked 2026-11-25. Fork `MiSTer-v6.18` head was `2917c67b8`, the same as `fork-sync.conf`.
+Last checked 2026-12-16. Fork `MiSTer-v6.18` head was `7b4cc76d6`, the same as `fork-sync.conf`.
 
 ## Sent
 
@@ -22,8 +22,8 @@ Last checked 2026-11-25. Fork `MiSTer-v6.18` head was `2917c67b8`, the same as `
 | #109 | rtw88: 8821c RFE type 7 | merged 2026-10-01 | `8ad2b5ad6` | `0067` |
 | #110 | config: Broadcom, Redpine, AR9271 USB Wi-Fi | merged 2026-10-02 | `e24da5873` | `linux.config` |
 | #111 | config: kernel-mode NEON, NEON AES/GHASH | merged 2026-10-05 | `aadd74ae4` | `linux.config` |
-| #122 | UIO write-combine memtype + HPS<->FPGA UIO nodes, `UIO`/`UIO_PDRV_GENIRQ`, `CMDLINE_EXTEND` with `uio_pdrv_genirq.of_id=generic-uio` | open (2026-11-25) | — | `0045`, `0072`, `linux.config` |
-| #123 | config: `HID_BETOP_FF`, `HID_BIGBEN_FF`, `HID_MEGAWORLD_FF`, `HID_STEELSERIES` | open (2026-11-25) | — | `linux.config` |
+| #122 | UIO write-combine memtype + HPS<->FPGA UIO nodes, `UIO`/`UIO_PDRV_GENIRQ`, `CMDLINE_EXTEND` with `uio_pdrv_genirq.of_id=generic-uio` | closed 2026-11-26: the maintainer keeps the bridges off (they hang on core switch) | — | `0045`, `0072`, `linux.config` |
+| #123 | config: `HID_BETOP_FF`, `HID_BIGBEN_FF`, `HID_MEGAWORLD_FF`, `HID_STEELSERIES` | merged 2026-11-26 | `4b7c297c2` | `linux.config` |
 
 The maintainer's pattern from #96/#97: when a patch only restores a stock 5.15 name or string,
 he takes a Main_MiSTer change that accepts mainline's name instead. Offer that side first.

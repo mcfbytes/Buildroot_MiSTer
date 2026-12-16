@@ -1,16 +1,16 @@
 # MiSTer's add-on SDRAM module on the DE25-Nano
 
 **Status as of 2026-12-16.** Bench notes from one DE25-Nano rev B and one XS-DS v2.9 module, measured
-with a diagnostic MemTest image (MemTest_MiSTer fork, local branch `de25-addon-diag`). Run 4, which
-checks the second chip with the repaired initialisation and a 6 mA build, is running; the sections
-that depend on it say so. The framework side is in the Template fork's
+with a diagnostic MemTest image (MemTest_MiSTer fork, local branch `de25-addon-diag`). Runs 4 (the
+repaired initialisation, at 12 mA and 6 mA) and 5 (a power-cycle recovery test of the second chip)
+are in. The framework side is in the Template fork's
 `docs/DE25-ADDON-SDRAM.md` (branch `de25-addon-sdram`).
 
 ## Short version
 
 - The module works on the DE25-Nano's GPIO 1 header (JP2). Chip 1 has a clean phase window at every
-  clock from 167 MHz down to 45 MHz, as on the DE10-Nano; chip 2 matches it down to 130 MHz, and its
-  lower clocks are re-measured in run 4.
+  clock from 167 MHz down to 45 MHz, as on the DE10-Nano, at 12 mA and at 6 mA. Chip 2 matches it
+  until it fails (see the last point).
 - The DE10-Nano's fixed phase, 180 degrees (an inverted clock), is inside the working range from
   about 70 to 167 MHz. Measured: 80 to 167 MHz clean at 180 degrees, 70 MHz at the edge, 60 MHz and below
   outside. Every DE10 core that runs the module at 85 to 167 MHz has that phase.
@@ -19,12 +19,15 @@ that depend on it say so. The framework side is in the Template fork's
   7.93 ns. The DE25 samples read data 0.6 to 1.7 ns later relative to the SDRAM clock; the DE10's
   timing at 180 degrees is about 180 degrees plus 0.27 ns here.
 - **The earlier finding was wrong.** An earlier run (2026-12-14) concluded that every phase fails at 120 MHz and below,
-  because of a one-clock read offset. That was not timing. During the phase sweep, the module's second chip
-  received a corrupted command at the late edge of the window and loaded a wrong mode register:
-  one CAS latency less, and a burst of one. The bench controller never repaired it, because every
-  re-initialisation after the first one sent LOAD MODE with bank address 3, which the chip
-  does not take as a mode-register write. That controller is the DE10 MemTest's, unchanged. The
-  first chip, swept the same way, follows the pad-timing window at every clock.
+  because of a one-clock read offset. That was not timing. In runs 2, 3 and 4 the module's second chip
+  worked until the phase sweep reached a setting where the command timing fails. After that it stayed faulty at
+  every setting. The first chip, swept the same way, follows the pad-timing window at every clock.
+- **The second chip's fault is a state it holds until power-off.** In run 4 it survived a correct
+  re-initialisation and a reload of the FPGA, with only its lower data byte (DQ0-7) wrong. In run 5, after
+  the board's power was removed, the chip was fully healthy again: reads, writes and its phase windows
+  all normal. It is set off by commands the chip misreads at a phase outside the window, which a core
+  at a fixed phase inside the window never sends. What exactly it is (a latch-up-like state in that
+  byte's I/O is the likely kind) is not known; it was not provoked again, to avoid stressing the chip.
 - What a core needs: the SDRAM pins on JP2, I/O-cell registers (already the default), and the
   SDRAM clock at the DE10's 180 degrees. No change to the controller's read latency, and no
   per-clock tables.
@@ -149,19 +152,59 @@ earlier. Chip 1, tested in between, stayed clean. Run 2 (both chips) shows the s
 130 MHz, phase 0x1E. Taking each read one clock earlier made exactly one word in four right for chip 2.
 The other three words were a constant bus value. That is what a chip with one CAS latency less and a
 burst length of one returns. Such a mode is what a WRITE command produces if it is misread as LOAD MODE:
-its column address becomes the mode word.
+its column address becomes the mode word. Run 4's fault looked different, and whether run 3 saw the same fault in another form is not
+known.
 
-The corrupted mode stayed because of the bench controller, not the chip. MemTest resets its
-controller only at the end of a pass, when the last ACTIVE has left bank address 3 on BA. Its
-initialisation never sets BA. So after the first initialisation (BA 0 from power-up), every LOAD
-MODE went out with BA = 3, and the chip did not take it as a mode-register write. The DE10
-MemTest has the same code. It never sweeps the phase, so it never sits at a window edge.
-Cores' controllers (SNES, MegaDrive, PSX) set BA to 0 for LOAD MODE.
+After run 3 this document said the corrupted mode stayed because of the bench controller. MemTest resets its
+controller at the end of a pass, when the last ACTIVE has left bank address 3 on BA, and its
+initialisation never sets BA, so every LOAD MODE after the first went out with BA = 3. **Run 4
+withdrew that explanation.** The BA defect is real (cores' controllers, SNES, MegaDrive and PSX, set BA to 0;
+the DE10 MemTest has the same code), but fixing it did not repair the chip.
 
-*Pending (run 4):* the image with BA 0 in the initialisation (`diag3a`) maps both chips again. A
-switch restores the old behaviour, to show the corruption and the repair on the same board. A second
-build drives the SDRAM outputs at 6 mA instead of 12 mA (`diag3b`). The analyser puts 6 mA command pads 0.55 ns
-later (slow corner) and 0.34 ns later (fast corner) than 12 mA, with the clock pad unchanged.
+### Run 4 (2026-12-16)
+
+Two images: `diag3a` (initialisation with BA 0, a switch for the old behaviour) at 12 mA, and `diag3b`,
+the same at 6 mA. The analyser puts 6 mA command pads 0.55 ns later (slow corner) and 0.34 ns later
+(fast) than 12 mA, with the clock pad unchanged.
+
+- Chip 2 was clean at the start: 167 MHz phase 0x0F, and 120 MHz phases 0x1C-0x1F.
+- At 120 MHz, phases 0x00-0x03 failed. Those are past the window, where the SDRAM clock is too early for
+  the commands' set-up. From then on chip 2 failed at every check, including 120 MHz phase 0x14 and 167 MHz phase 0x0F.
+- Three re-initialisations with BA 0 did not repair it. Neither did loading the 6 mA image (a full FPGA
+  reconfiguration and a fresh initialisation). The module's power was never removed.
+- Afterwards, where chip 1 is clean, chip 2's errors are confined to the lower byte. Of 164 failing
+  settings, the first bad word differs from the expected one only in DQ0-7 at 159, with all eight bits
+  equally often. Chip 2 has no clean phase from 167 to 120 MHz. Below that it has windows whose late side moves out as the clock
+  falls: 100 MHz about 0x09-0x0F, 90 MHz 0x0C-0x13, 80 MHz 0x0E-0x17, 70 MHz 0x10-0x1B. At 60-45 MHz it matches chip 1.
+  That is the shape of read data that arrives late, about 7 to 8 ns later than chip 1's on the model below. The two drive
+  strengths give nearly the same chip 2 map.
+- Chip 1 is clean and follows the model at both drives. At 6 mA its windows start a little later (167 MHz:
+  about 0x09-0x14 at 12 mA, 0x0D-0x14 at 6 mA), as the slower command pads predict. 0x10 (180 degrees)
+  stays clean from 167 down to 70 MHz at both.
+
+A mode-register change acts on both bytes, and a correct LOAD MODE would have reset it. So the second
+chip's lower byte lane, its DQ0-7 outputs or the supply pins that serve them, was driving slowly: either a
+latched state that only a power-off clears, or damage or a marginal joint on that lane.
+
+### Run 5 (2026-12-16)
+
+After the board's power was removed (the module is powered from the board's 5 V), with the `diag3a` image:
+
+- Chip 2, before anything else: clean at 167 MHz phase 0x0F and 100 MHz phase 0x14. Chip 1 the same.
+- Write at 45 MHz and read only at 167 MHz, then the reverse: both clean. Neither side of the chip is faulty.
+- A short map of chip 2 (every second phase): 167 MHz clean from 0x09 to 0x13, 100 MHz from 0x0A round to
+  0x1E, 45 MHz from 0x16 round to 0x1E. These match chip 1 and the model. The map passed through failing
+  phases at all three clocks, including the early side at 100 and 45 MHz, and chip 2 stayed healthy afterwards.
+- The run 4 trigger (120 MHz, phases 0x00-0x03) was not repeated.
+
+So the fault is not damage: it is a state the chip holds until power-off. It does not follow from every failing
+phase. Runs 2, 3 and 4 each set it at one setting near a window edge (130 MHz 0x1E, 120 MHz 0x1E,
+120 MHz 0x00-0x03), and run 5's map crossed other failing settings without setting it. A bench
+tool that sweeps the phase should treat chip 2's results after its first failure as suspect until a power cycle.
+
+What is not open: chip 1 follows the timing model on both drives, and so did chip 2 before its fault.
+A core running at a fixed phase inside the window never sends the misread commands that preceded the
+fault.
 
 ## Why: the timing
 
@@ -210,7 +253,7 @@ Ranked, with what each does to a core's accuracy (none of them changes a core's 
 2. **A DDIO clock output.** HVIO has DDR output registers (GPIO user guide 813934, section 3.1.2), so an
    `altddio_out`-style inverted clock is possible. Its pad would then share the data pins' path and
    track them over temperature. This is optional: option 1 already matches the DE10.
-3. **6 mA drive** (pending run 4). The device's errata (825514, section 2.7.4, Table 5) allows
+3. **6 mA drive.** Chip 1 is clean at 6 mA, with windows about 0.5 ns later. Run 4 neither shows a need for it nor rules one out. The device's errata (825514, section 2.7.4, Table 5) allows
    9 outputs per bank at 200 Mbps and 12 at 150 Mbps when 3.3 V outputs switch at 12 mA with a series resistor. JP2 has 18
    per bank. 6 mA allows 15 to 20. That is a pin setting, with no effect on timing in cycles.
 4. **Input delay chain.** Up to 4.48 ns on HVIO inputs (data sheet 813918, Table 118), not

@@ -1905,6 +1905,7 @@ require_present "usr/bin/loadkeys" "loadkeys (kbd -- what makes the guarded init
 require_present "usr/bin/setfont" "setfont (kbd)"
 require_present "usr/bin/htop" "htop"
 require_present "usr/bin/btop" "btop"
+require_present "usr/bin/ncdu" "ncdu"
 require_present "usr/bin/tmux" "tmux"
 
 # -- Regression guards: the BusyBox-applet collisions T5 found and fixed ------

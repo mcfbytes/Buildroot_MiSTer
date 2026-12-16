@@ -1,0 +1,53 @@
+From 7b4cc76d61b705735e2f50c66f5a5de9631347f6 Mon Sep 17 00:00:00 2001
+From: Arrghus8 <83313810+Arrghus8@users.noreply.github.com>
+Date: Wed, 16 Dec 2026 10:27:05 -0600
+Subject: [PATCH 1/1] hid: add quirk for USB SuperSNAC (303a:83f7)
+
+The USB SuperSNAC adapters (USB/SNAC combination adapters for NES,
+SNES, N64 and other pads) need HID_QUIRK_MULTI_INPUT to work: with it,
+hid-input creates one input device per report instead of merging them.
+The VID:PID is Espressif's, reserved for this product
+(espressif/usb-pids#471). Main_MiSTer#1464 is the userspace side.
+
+Provenance
+----------
+Origin:       7b4cc76d61b705735e2f50c66f5a5de9631347f6
+              "hid: add quirk for USB SuperSNAC (#125)"
+              MiSTer-devel/Linux-Kernel_MiSTer, 2026-12-16, against 6.18.
+              https://github.com/MiSTer-devel/Linux-Kernel_MiSTer/commit/7b4cc76d61b705735e2f50c66f5a5de9631347f6
+Author:       Arrghus8 (fork PR #125)
+Upstream:     No (verified: no 0x303a/0x83f7 entry in hid-ids.h or
+              hid-quirks.c of linux 6.18.68, 7.3.9 or 7.4-rc7).
+Forward-port: Michael C. Ferguson, 2026-12-16. Same two entries; the
+              fork appends them at the end of each table, this places
+              them in vendor order (after EMS) so the hunks apply on
+              6.18, 7.3 and 7.4 alike.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
+--- a/drivers/hid/hid-ids.h
++++ b/drivers/hid/hid-ids.h
+@@ -512,6 +512,9 @@
+ #define USB_DEVICE_ID_RETRODE2		0x97c1
+ #define USB_DEVICE_ID_FT260             0x6030
+ 
++#define USB_VENDOR_ID_ESPRESSIF		0x303a
++#define USB_DEVICE_ID_USB_SUPERSNAC	0x83f7
++
+ #define USB_VENDOR_ID_ESSENTIAL_REALITY	0x0d7f
+ #define USB_DEVICE_ID_ESSENTIAL_REALITY_P5 0x0100
+ 
+diff --git a/drivers/hid/hid-quirks.c b/drivers/hid/hid-quirks.c
+--- a/drivers/hid/hid-quirks.c
++++ b/drivers/hid/hid-quirks.c
+@@ -87,6 +87,7 @@
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_ELAN, HID_ANY_ID), HID_QUIRK_ALWAYS_POLL },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_ELO, USB_DEVICE_ID_ELO_TS2700), HID_QUIRK_NOGET },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_EMS, USB_DEVICE_ID_EMS_TRIO_LINKER_PLUS_II), HID_QUIRK_MULTI_INPUT },
++	{ HID_USB_DEVICE(USB_VENDOR_ID_ESPRESSIF, USB_DEVICE_ID_USB_SUPERSNAC), HID_QUIRK_MULTI_INPUT },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_ETURBOTOUCH, USB_DEVICE_ID_ETURBOTOUCH_2968), HID_QUIRK_MULTI_INPUT },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_ETURBOTOUCH, USB_DEVICE_ID_ETURBOTOUCH), HID_QUIRK_MULTI_INPUT },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_FORMOSA, USB_DEVICE_ID_FORMOSA_IR_RECEIVER), HID_QUIRK_NO_INIT_REPORTS },
+-- 
+2.53.0

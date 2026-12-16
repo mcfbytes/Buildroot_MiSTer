@@ -1,0 +1,69 @@
+{
+  "sha": "4b7c297c2b24c9e1a09fa221277c088f069e176f",
+  "subject": "config: enable Betop, BigBen, Mega World and SteelSeries HID drivers (#123)",
+  "author": "Michael Ferguson",
+  "author_is_pr_contributor": true,
+  "date": "2026-11-26",
+  "source_branch": "MiSTer-v6.18",
+  "subsystem": "kconfig",
+  "change_type": "defconfig-enablement",
+  "files": [
+    "arch/arm/configs/MiSTer_defconfig"
+  ],
+  "added": 4,
+  "removed": 4,
+  "is_backport_of_vanilla": false,
+  "disposition": "dropped-deliberate",
+  "carried_patch": null,
+  "carried_mode": null,
+  "upstream": {
+    "vanilla_shas": [],
+    "vanilla_file_line": null,
+    "vanilla_quote": null,
+    "equivalence": "equivalent"
+  },
+  "verification": {
+    "method": "config-grep",
+    "confidence": "high",
+    "contradiction": false
+  },
+  "agrees_with_provenance_doc": null,
+  "provenance_doc_ref": "Not a provenance-doc row: this repo's own upstream PR #123 (docs/kernel-recon/upstream-prs.md), parent 2917c67b8.",
+  "impact": {
+    "effect_if_absent": "The four pads and the wheel bind as generic HID and lose what their drivers add: force feedback on Betop 2185 and Mega World pads, the fixed mapping plus rumble and LEDs on the BigBen PS3 kids' mini pad, and the SteelSeries SRW-S1's report-descriptor fix and LEDs.",
+    "affected_hardware": [
+      "Betop 2185 gamepads (BFM, PC, V2 PC, V2 BFM)",
+      "BigBen PS3 kids' mini pad",
+      "Mega World USB gamepad",
+      "SteelSeries SRW-S1 wheel"
+    ],
+    "device_ids": [
+      "11c2:2208",
+      "11c0:5506",
+      "8380:1850",
+      "20bc:5500",
+      "146b:0902",
+      "07b5:0312",
+      "1038:1410"
+    ],
+    "severity": "feature-loss",
+    "failure_mode": "silent"
+  },
+  "userspace_coupling": {
+    "coupled": false,
+    "interface": "evdev and the force-feedback API, unchanged",
+    "main_mister_ref": null
+  },
+  "forward_port": {
+    "applies_to_6_18": null,
+    "conflicts": null,
+    "effort": null
+  },
+  "dependencies": {
+    "depends_on": [],
+    "superseded_by": [],
+    "duplicate_of": []
+  },
+  "license_provenance": null,
+  "notes": "OURS, ALREADY OWNED: this is the fork's merge (sorgelig, 2026-11-26) of PR #123, which this repo sent from its own config. board/mister/de10nano/linux.config has CONFIG_HID_BETOP_FF=y, CONFIG_HID_BIGBEN_FF=y, CONFIG_HID_MEGAWORLD_FF=y and CONFIG_HID_STEELSERIES=y since 4cf2fc7 (2026-07-13, ADR 0016), and board/mister/common/linux-mister.fragment carries the same four lines for the DE25 since df3fc87. Disposition: dropped-deliberate, as for the earlier config-only merges (33a0521fd, #81; and #93/#94/#110/#111 in upstream-prs.md).\n\nEVIDENCE (config-grep on resolved trees, 2026-12-16): output/build/linux-6.18.68/.config and output-de25/build/linux-7.4-rc7/.config both have all four =y. The linux-rt (7.3) image resolves the DE10 linux.config plus linux-rt.fragment, which does not touch them. Device IDs from drivers/hid/hid-ids.h and each driver's hid_device_id table in linux-6.18.68.\n\nNOT TESTED on hardware: none of these devices here."
+}

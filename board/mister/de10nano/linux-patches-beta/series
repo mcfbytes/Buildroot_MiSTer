@@ -260,3 +260,4 @@
 0070-fbdev-MiSTer_fb-mmap-whole-region-and-flush-ioctl.patch
 0071-dts-de10nano-MiSTer_fb-region-24MiB.patch
 0072-dts-de10nano-MiSTer-fpga-interface.patch
+0073-hid-quirks-usb-supersnac-multi-input.patch

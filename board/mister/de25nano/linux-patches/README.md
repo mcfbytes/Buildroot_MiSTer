@@ -106,6 +106,7 @@ Source of the verdicts: [`docs/de25-patch-portability.md`](../../../../docs/de25
 | — | `0068-dwc2-host-ack-all-hcint-bits` | *post-audit (added 2026-10-19, fork 3726e2eba)* | **included** | Writes the raw HCINT value back in `dwc2_hc_n_intr()`, as before v6.7; fixes lost low-speed HID packets behind a hub under bulk load on the DE10. Buffer-DMA path, which is this board's mode; generic dwc2 logic. |
 | — | `0069-dwc2-host-drop-partial-int-in-on-cs-timeout` | *post-audit (added 2026-11-10, fork 9fcb1cb21)* | **included** | When a complete split runs past its microframes, drops the partial interrupt IN data instead of joining it to the next packet (phantom pad input under bulk load on the DE10). Buffer-DMA path, which is this board's mode; generic dwc2 logic. |
 | — | `0070-fbdev-MiSTer_fb-mmap-whole-region-and-flush-ioctl` | *post-audit (added 2026-11-24)* | **included** | Rides with `0001`, as on the DE10: `smem_len` covers the DT region, `FBIO_MISTER_FLUSH` (`wmb()`, `dsb st` on arm64), a `mode` write clears only the header page and the visible frame, and the vsync wait drops the fb lock. Applies at `-F0` on 7.4-rc4 after `0001`. `0071`/`0072` are DE10 DTS hunks (the 24 MiB DE10 node and the DE10 `/mister` group) and are not carried; the DE25 DTS has its own node. |
+| — | `0073-hid-quirks-usb-supersnac-multi-input` | *post-audit (added 2026-12-16, fork 7b4cc76d6)* | **included** | `HID_QUIRK_MULTI_INPUT` for the USB SuperSNAC controller adapters (303a:83f7, fork #125). Generic HID quirk table entry; applies at `-F0` on 7.4-rc7. |
 
 ### DE25-local patches (not in the audit — new work)
 
@@ -136,8 +137,9 @@ runs against upstream; and it would not apply at v7.4 anyway.
 | dwc2 `0068` (2026-10-19, fork #114) | 1 considered, **1** included |
 | dwc2 `0069` (2026-11-10, fork #115) | 1 considered, **1** included |
 | `0070` (2026-11-24) | 1 considered, **1** included, with `0001` |
+| hid `0073` (2026-12-16, fork #125) | 1 considered, **1** included |
 | DE25-local patches | **1**, `0103` (`0101` and `0102` both dropped 2026-11-17) |
-| **Total applied here** | **42** (seven of them DE25-local 7.4 copies, plus `0103`). Buildroot's `apply-patches.sh` on a fresh 7.4-rc4: 42/42, zero fuzz, exit 0 (2026-11-24) |
+| **Total applied here** | **44** (seven of them DE25-local 7.4 copies, plus `0103`). Buildroot's `apply-patches.sh` on a fresh 7.4-rc7: 44/44, zero fuzz, exit 0 (2026-12-16) |
 
 ## Note for the DE25 DTS
 

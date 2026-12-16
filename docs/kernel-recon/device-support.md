@@ -1,6 +1,6 @@
 # Device-ID inventory
 
-Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each device's support is covered in the 6.18 build).
+Generated 2026-12-16 18:34 UTC. VID:PID → commits and dispositions (how each device's support is covered in the 6.18 build).
 
 | Device | Commits (disposition) |
 |---|---|
@@ -60,6 +60,7 @@ Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each d
 | `057e:2019` | `d3aa7de23` (carried), `2799f8b94` (dropped-upstream), `c4ec5cb40` (dropped-upstream) |
 | `057e:201e` | `b00a72159` (carried), `d3aa7de23` (carried), `c4ec5cb40` (dropped-upstream) |
 | `0738:*` | `5a7965488` (dropped-deliberate) |
+| `07b5:0312` | `4b7c297c2` (dropped-deliberate) |
 | `07b8:8179` | `0d8641a2b` (dropped-deliberate) |
 | `0810:0001` | `0d7b4fc7e` (dropped-deliberate) |
 | `0810:0002` | `0d7b4fc7e` (dropped-deliberate) |
@@ -141,13 +142,17 @@ Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each d
 | `0x6f` | `1337de1fd` (carried) |
 | `0x7392:0xc811` | `fc09a292a` (dropped-deliberate) |
 | `0x7392:0xd811` | `fc09a292a` (dropped-deliberate) |
+| `1038:1410` | `4b7c297c2` (dropped-deliberate) |
 | `10f5:*` | `5a7965488` (dropped-deliberate) |
+| `11c0:5506` | `4b7c297c2` (dropped-deliberate) |
+| `11c2:2208` | `4b7c297c2` (dropped-deliberate) |
 | `1209:595a` | `41c45f378` (carried) |
 | `1209:faca` | `5bdbf2f7e` (carried) |
 | `13b1:0043` | `143ce187e` (dropped-deliberate) |
 | `13b1:0045` | `143ce187e` (dropped-deliberate) |
 | `13d3:3431` | `7436e2d6e` (dropped-deliberate) |
 | `13d3:3434` | `7436e2d6e` (dropped-deliberate) |
+| `146b:0902` | `4b7c297c2` (dropped-deliberate) |
 | `148f:7601` | `7436e2d6e` (dropped-deliberate) |
 | `148f:760a` | `7436e2d6e` (dropped-deliberate) |
 | `148f:760b` | `7436e2d6e` (dropped-deliberate) |
@@ -171,6 +176,7 @@ Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each d
 | `2001:3322` | `143ce187e` (dropped-deliberate) |
 | `2001:3d04` | `7436e2d6e` (dropped-deliberate) |
 | `2019:ab32` | `2371fb1aa` (dropped-obsolete) |
+| `20bc:5500` | `4b7c297c2` (dropped-deliberate) |
 | `20d6:*` | `5a7965488` (dropped-deliberate) |
 | `20f4:804b` | `2371fb1aa` (dropped-obsolete) |
 | `20f4:805a` | `143ce187e` (dropped-deliberate) |
@@ -206,6 +212,7 @@ Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each d
 | `2c4e:0115` | `6332499e7` (dropped-upstream) |
 | `2dc8:3106` | `7c75b1b46` (carried), `6eec2a515` (dropped-upstream) |
 | `2e24:*` | `5a7965488` (dropped-deliberate) |
+| `303a:83f7` | `7b4cc76d6` (carried) |
 | `3625:0110` | `c129b0fac` (carried-as-package) |
 | `368b:8870` | `c129b0fac` (carried-as-package) |
 | `368b:8871` | `c129b0fac` (carried-as-package) |
@@ -253,6 +260,7 @@ Generated 2026-11-25 21:52 UTC. VID:PID → commits and dispositions (how each d
 | `7392:d822` | `143ce187e` (dropped-deliberate) |
 | `7392:e822` | `143ce187e` (dropped-deliberate) |
 | `7392:f822` | `143ce187e` (dropped-deliberate) |
+| `8380:1850` | `4b7c297c2` (dropped-deliberate) |
 | `a69c:8800` | `c129b0fac` (carried-as-package) |
 | `a69c:8801` | `c129b0fac` (carried-as-package) |
 | `a69c:88dc` | `c129b0fac` (carried-as-package) |

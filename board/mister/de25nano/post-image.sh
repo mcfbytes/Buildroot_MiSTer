@@ -379,9 +379,9 @@ fi
 boot="$binaries_dir/de25-boot"
 rm -rf "${boot:?}"
 mkdir -p "$boot"
-# Only flash.scr may change the flash: every sdmflash in this script must be a literal read.
+# Only flash.scr may change the flash: core.scr may only ask for the running slot and read.
 ! grep -v '^[[:space:]]*#' "$board_dir/de25-boot-core.cmd" | grep 'sdmflash' |
-	grep -q -v -E '^[[:space:]]*sdmflash read 0x[0-9a-f]+ \$\{bc_tmp\} 0x[0-9a-f]+ ' ||
+	grep -q -v -E '^[[:space:]]*sdmflash (rsu bc_slot |read (0x[0-9a-f]+|\$\{bc_hio\}) \$\{bc_tmp\} 0x[0-9a-f]+ )' ||
 	die "de25-boot-core.cmd may only read the flash, with a literal sdmflash read"
 "$mkimage_bin" -A arm64 -T script -C none -n "DE25 boot core" \
 	-d "$board_dir/de25-boot-core.cmd" "$boot/core.scr" >/dev/null ||

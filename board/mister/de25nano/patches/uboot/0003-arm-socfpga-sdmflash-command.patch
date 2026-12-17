@@ -25,13 +25,13 @@ nothing erased. "sdmflash halt" holds that state
 with Ctrl-C disabled, and "sdmflash ctrlc" lets the update script ignore
 Ctrl-C while it runs.
 
-"sdmflash reconfig <flash offset>" asks the SDM to load the whole chip
-again from the flash, as at power-on: the mailbox's RSU_IMAGE_UPDATE
-command (0x5C), sent through TF-A's synchronous INTEL_SIP_SMC_MBOX_SEND_CMD.
-TF-A's own route to that command (INTEL_SIP_SMC_RSU_UPDATE, then a system
-reset) treats offset 0 as "not set", and a standard image starts at 0. The
-SDM resets the HPS if it accepts, so the command returns only when the SDM
-did not act. Not yet run on a board.
+On an RSU flash, "sdmflash rsu <var>" stores the flash offset of the
+image the SDM booted (INTEL_SIP_SMC_RSU_STATUS), or 0 on a standard image,
+and "sdmflash reconfig <slot offset>" makes the SDM load that slot as at
+power-on: INTEL_SIP_SMC_RSU_UPDATE stores the offset, and TF-A sends
+RSU_IMAGE_UPDATE (0x5C) at the PSCI reset that follows. Sending 0x5C
+directly through INTEL_SIP_SMC_MBOX_SEND_CMD was refused on the board
+(mailbox status 0x9); the reset route reloaded slot P1 (2026-12-17).
 
 Ported from the sdmflash command in jclark/de25-nano-debian,
 u-boot/qspi-flash.patch (Terasic u-boot-socfpga de25-nano-v2025.01 base),
@@ -103,7 +103,7 @@ diff --git a/arch/arm/mach-socfpga/sdmflash.c b/arch/arm/mach-socfpga/sdmflash.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/arm/mach-socfpga/sdmflash.c
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,337 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * The QSPI flash through the SDM's mailbox: works while the SDM keeps the flash.
@@ -143,9 +143,9 @@ new file mode 100644
 +#define SDM_OP_MS		5000
 +#define SDM_DRAIN_MS		60000	/* after a deadline, wait this long for the late reply */
 +/* The synchronous raw mailbox call, used only for the one command that ends in a reset. */
-+#define SIP_MBOX_SEND_CMD	0xC200003C
-+#define SDM_CMD_RSU_UPDATE	0x5c	/* RSU_IMAGE_UPDATE: load the image at a flash offset */
-+#define SDM_RECONFIG_MS		5000
++#define SIP_RSU_STATUS		0xC200000B	/* x0: the running image's flash offset */
++#define SIP_RSU_UPDATE		0xC200000C	/* TF-A loads that offset on the next PSCI reset */
++#define SDM_QSPI_SLOT_ALIGN	0x10000
 +
 +static u32 sdm_args[2 + SDM_QSPI_CHUNK_WORDS] __aligned(64);
 +static u32 sdm_info_buf[64] __aligned(64);
@@ -335,29 +335,26 @@ new file mode 100644
 +	return ret;
 +}
 +
-+/* Asks the SDM to load the chip again from the flash, as at power-on. Returns only if it did not. */
-+static int sdm_reconfig(u32 addr)
++/* The flash offset of the image the SDM booted: an RSU slot, or 0 on a standard (non-RSU) image. */
++static int sdm_rsu_current(const char *var)
 +{
-+	u64 args[6], ret[2] = { 0, 0 };
-+	int st;
++	u64 off = invoke_smc(SIP_RSU_STATUS, NULL, 0, NULL, 0);
 +
-+	if (sdm_wedged)
-+		return -EIO;
-+	sdm_args[0] = addr;
-+	sdm_args[1] = 0;
-+	args[0] = SDM_CMD_RSU_UPDATE;
-+	args[1] = (ulong)sdm_args;
-+	args[2] = 2;
-+	args[3] = 0;
-+	args[4] = (ulong)sdm_info_buf;
-+	args[5] = ARRAY_SIZE(sdm_info_buf);
-+	printf("sdmflash: asking the SDM to reconfigure from flash offset 0x%x\n", addr);
++	if (off < SDM_QSPI_SLOT_ALIGN || off >= SDM_QSPI_FLASH_BYTES || off % SDM_QSPI_SLOT_ALIGN)
++		off = 0;
++	env_set_hex(var, off);
++	return 0;
++}
++
++/* RSU only: TF-A stores the slot and sends RSU_IMAGE_UPDATE at the PSCI reset. Never returns. */
++static void sdm_reconfig(u32 addr)
++{
++	u64 args[1] = { addr };
++	int st = invoke_smc(SIP_RSU_UPDATE, args, 1, NULL, 0);
++
++	printf("sdmflash: the SDM reloads from flash offset 0x%x (TF-A status %d)\n", addr, st);
 +	mdelay(50);
-+	st = invoke_smc(SIP_MBOX_SEND_CMD, args, ARRAY_SIZE(args), ret, 2);
-+	printf("sdmflash: reconfig: call status %d, mailbox status 0x%llx\n", st, ret[0]);
-+	mdelay(SDM_RECONFIG_MS);
-+	printf("sdmflash: still running: the SDM did not reconfigure\n");
-+	return -EIO;
++	do_reset(NULL, 0, 0, NULL);
 +}
 +
 +/* Never returns. LED: steady = done; slow blink = nothing erased; fast blink = flash erased. */
@@ -398,9 +395,12 @@ new file mode 100644
 +		return CMD_RET_SUCCESS;
 +	}
 +
++	if (argc == 3 && !strcmp(argv[1], "rsu"))
++		return sdm_rsu_current(argv[2]) ? CMD_RET_FAILURE : CMD_RET_SUCCESS;
++
 +	if (argc == 3 && !strcmp(argv[1], "reconfig")) {
 +		addr = hextoul(argv[2], NULL);
-+		if (addr >= SDM_QSPI_FLASH_BYTES || addr % 4)
++		if (!addr || addr >= SDM_QSPI_FLASH_BYTES || addr % SDM_QSPI_SLOT_ALIGN)
 +			return CMD_RET_USAGE;
 +		sdm_reconfig(addr);
 +		return CMD_RET_FAILURE;
@@ -439,4 +439,5 @@ new file mode 100644
 +	   "sdmflash led on|off|toggle   (the HPS LED; it also blinks during flash work)\n"
 +	   "sdmflash ctrlc on|off\n"
 +	   "sdmflash halt ok|cycle|fail <message>   (never returns: LED steady, slow or fast blink)\n"
-+	   "sdmflash reconfig <flash offset>   (the SDM reloads the chip from the flash; returns only if not)");
++	   "sdmflash rsu <var>   (sets <var> to the running image's flash offset; 0 = standard image)\n"
++	   "sdmflash reconfig <slot offset>   (RSU: reset, and the SDM loads that slot as at power-on)");

@@ -50,8 +50,12 @@ if test "${bc_ok}" = yes; then
     test "${bc_ok}" = yes || echo "*** DE25: menu.rbf is not a core image; not loading ***"
 fi
 if test "${bc_ok}" = yes; then
+    # Standard flash: the hash block is at 0x200000. RSU flash: in the running slot, at +0x6A000.
+    sdmflash rsu bc_slot || setenv bc_slot 0
+    setenv bc_hio 0x200000
+    itest ${bc_slot} -ne 0 && setexpr bc_hio ${bc_slot} + 0x6a000
     # An image that gives the HPS the flash refuses sdmflash; the HPS controller reads it then.
-    sdmflash read 0x200000 ${bc_tmp} 0x1000 || qspiread 0x200000 ${bc_tmp} 0x1000 || setenv bc_ok no
+    sdmflash read ${bc_hio} ${bc_tmp} 0x1000 || qspiread ${bc_hio} ${bc_tmp} 0x1000 || setenv bc_ok no
 fi
 if test "${bc_ok}" = yes; then
     setexpr bc_hash ${bc_rbf} + ${bc_ptr}

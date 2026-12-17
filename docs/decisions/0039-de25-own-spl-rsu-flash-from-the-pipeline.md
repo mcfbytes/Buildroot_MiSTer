@@ -149,9 +149,14 @@ What R1 and R2 add to the work:
   `core.scr` then reads the hash at that offset + `0x6A348`, or at `0x200000` + `0x348` on a
   standard layout. Trying the candidate offsets in turn is not an option: a core accepted
   against the wrong image can wedge the SDM.
-- **Linux gets the RSU driver.** `CONFIG_INTEL_STRATIX10_RSU` is off in the DE25 kernel. The
-  `stratix10-rsu` device exists without it, but nothing binds to it, so `reboot_image` is not
-  there yet.
+- **The restart stays in U-Boot.** `sdmflash reconfig <slot>` now takes the R2 route (TF-A's
+  `RSU_UPDATE`, then a PSCI reset), so `flash.scr` can restart the board right after it writes a
+  slot. `CONFIG_INTEL_STRATIX10_RSU` stays off in the kernel: Linux never writes the flash, and
+  another SDM mailbox user is a risk (`docs/de25-kernel-config.md` §4.1). This replaces D5's
+  Linux `reboot_image` route.
+- **The stock layout still needs a power cycle.** TF-A reads offset 0 as "no slot set", and the
+  SDM refuses `RSU_IMAGE_UPDATE` on a non-RSU image, so restarting without a power cycle needs the
+  RSU layout. Converting a board to it costs one power cycle.
 
 ## 7. Alternatives
 

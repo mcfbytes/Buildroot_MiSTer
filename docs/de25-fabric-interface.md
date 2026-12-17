@@ -281,7 +281,7 @@ page answers with data until the host releases the core. A base design keeps `0x
 answering too, so a host can probe after any load.
 
 U-Boot identifies the shell before it touches the block: magic `0x41355348`, generation
-`0x10002`, capabilities `0x1F`, and a tick counter within 2 % of 50 MHz over 100 ms. It then
+`0x10002`, capabilities with bits 0-4 set (`0x1F`; route-A shells also set bits 7 and 8), and a tick counter within 2 % of 50 MHz over 100 ms. It then
 releases the shell with `FABRIC_CTRL` (`0x2001_0014`) and starts the DDR master with `RUN` 1
 ([`de25-uboot.md`](de25-uboot.md) §15; `board/mister/de25nano/de25-boot-core.cmd`) **[V: owner's
 board, every boot since 2026-12-04]**. A host on any core whose shell must be released

@@ -99,7 +99,9 @@ if test "${bc_ok}" = yes; then
     test "${bc_v}" = 41355348 || setenv bc_ok no
     setexpr.l bc_v *0x20010004
     test "${bc_v}" = 10002 || setenv bc_ok no
+    # Bits 0-4 must all be set; route-A shells add bit 7 (pixel clock) and 8 (Si5332).
     setexpr.l bc_v *0x20010008
+    setexpr bc_v ${bc_v} % 20
     test "${bc_v}" = 1f || setenv bc_ok no
     test "${bc_ok}" = yes || echo "*** DE25: no MiSTer shell in the fabric; not releasing ***"
 fi

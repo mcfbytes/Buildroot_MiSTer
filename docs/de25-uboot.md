@@ -1120,7 +1120,7 @@ Steps, in order:
    without `bridge enable` the first shell read would meet closed bridges (an SError) **[U: read
    from the sources; the board run checks it]**. Linux's loader requests a full configuration.
 6. **The shell**, as its documentation orders: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`,
-   SHELL_CAPS `0x1F`; TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
+   SHELL_CAPS with bits 0-4 set (`0x1F`; route-A shells `0x19F`); TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
    (`0x2001_0014`) 1 and wait for SHELL_STAT bit 2 (released).
 7. **RUN 1 and the scan-out** (block at `0x2001_2000`, MAGIC `0xDE25FB5A`): 1920×1080, stride 7680,
    base `0xA100_0000`, CTRL 1. The fabric drives 1080p60 and sets up the ADV7513 itself. After

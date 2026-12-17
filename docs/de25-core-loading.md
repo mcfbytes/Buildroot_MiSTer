@@ -230,7 +230,7 @@ whether someone else has loaded a core. This answers §3.4.
 | 2 | Refuse the load with `-EBUSY` if any other process maps the LW (`0x2000_0000`) or first H2F (`0x4000_0000`) window, and name it in the log | `de25-fpga-load` (commit `8e9db5b`) | an access into a window during a load never completes; a second Main wedged a CPU this way **[V, owner's board, 2026-12-05]** ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §7.5) |
 | 3 | `fpga_mgr_load()`, a full configuration | `de25-fpga-load` → service layer → BL31 → SDM | §4.4 |
 | 4 | BL31 re-enables the bridges | BL31 | U-Boot's `fpga load` asks for a *partial* configuration, after which BL31 does not, so U-Boot runs `bridge enable` itself |
-| 5 | Identify the shell: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`, SHELL_CAPS `0x1F`, TICKS within 2 % of 50 MHz | the host; U-Boot's `core.scr` at boot | a core that is not the expected one is never driven |
+| 5 | Identify the shell: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`, SHELL_CAPS bits 0-4 set (`0x1F`; route-A shells `0x19F`), TICKS within 2 % of 50 MHz | the host; U-Boot's `core.scr` at boot | a core that is not the expected one is never driven |
 | 6 | Release the shell: `FABRIC_CTRL` (`0x2001_0014`) bit 0, then wait for SHELL_STAT bit 2 | the host; `core.scr` | until released, the LW window reads `0xDEADBEEF` and drops stores |
 | 7 | Start the core: `RUN`, the scan-out block, then GPO bit 31 (host present) after 0.5 s | the host; `core.scr` | written earlier, GPO bit 31 left HDMI stuck **[V, owner's board, 2026-12-04]** (commit `2d05348`) |
 

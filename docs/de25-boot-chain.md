@@ -128,7 +128,7 @@ generation's `.jic` instead ([`user/de25-recovery.md`](user/de25-recovery.md)).
    4. Decompress the picture to the framebuffer at `0xA100_0000`: `de25-boot/boot.raw.gz`, or
       `install.raw.gz` ("DO NOT POWER OFF") on the install boot.
    5. `fpga load`, then `bridge enable`, then 1 s of settle.
-   6. Check the shell: magic `0x41355348`, generation `0x10002`, caps `0x1F`, TICKS within 2 % of
+   6. Check the shell: magic `0x41355348`, generation `0x10002`, caps bits 0-4 set (`0x1F`, or `0x19F` on a route-A shell), TICKS within 2 % of
       50 MHz. Release it (`FABRIC_CTRL` at `0x2001_0014`).
    7. Set DDR `RUN` to 1 and start the Menu core's scan-out block at `0x2001_2000` on the
       picture (1920×1080).

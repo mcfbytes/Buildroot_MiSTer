@@ -263,7 +263,7 @@ U-Boot's `preboot` runs `de25-boot/core.scr`:
    core's scan-out block at `0x2001_2000`, framebuffer at `0xA100_0000`
    ([`de25-fabric-interface.md`](de25-fabric-interface.md) §6).
 4. Run `fpga load` and `bridge enable`.
-5. Check the shell (magic `0x41355348`, generation `0x10002`, caps `0x1F`, 50 MHz TICKS).
+5. Check the shell (magic `0x41355348`, generation `0x10002`, caps bits 0-4 set, 50 MHz TICKS).
 6. Release it (`FABRIC_CTRL` at `0x2001_0014`) and set DDR `RUN` to 1.
 7. Pass `de25.boot_core=loaded` on the kernel command line.
 

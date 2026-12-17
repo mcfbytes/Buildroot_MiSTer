@@ -1,10 +1,11 @@
 #!/bin/sh
 # DE25-Nano first-boot SD-card installer, exec'd by stage-1 /init as PID 1 on an armed flag.
-# Grows p2 to the card, formats it exFAT and installs from p1, which it never writes. docs/de25-sdcard.md §3
+# Stages p2's payload in RAM, grows p2 to the card as exFAT and installs; p1 is never written. docs/de25-sdcard.md §3
 set -u
 
 # --- Tunables ---------------------------------------------------------------
-PAYLOAD_DIR="mister-payload"           # on p1: the tree the installer copies onto the new p2
+PAYLOAD_DIR="mister-payload"           # on the shipped p2: the tree the installer installs
+KERNEL_FILES="Image socfpga_agilex5_de25nano.dtb"   # copied from p1 to linux/, where U-Boot boots them
 SETUP_LABEL="MISTERSETUP"              # the shipped p2's FAT label (genimage-sdcard.cfg)
 DATA_LABEL="MiSTer_Data"               # the exFAT label the installed p2 carries
 DATA_TYPE=7                            # MBR type of the installed p2 (exFAT/NTFS)
@@ -43,8 +44,12 @@ rescue() {
 	printf -- '--- /proc/partitions ---\n';  cat /proc/partitions 2>/dev/null
 	printf -- '--- /proc/mounts ---\n';      cat /proc/mounts 2>/dev/null
 	printf -- '--- last kernel messages ---\n'; dmesg 2>/dev/null | tail -n 25
-	printf '\nThe boot partition (p1) was not changed, so powering off and on runs the\n'
-	printf 'installer again. If the same error repeats, re-flash sdcard-de25.img.\n\n'
+	if [ "$card_state" = lost ]; then
+		printf '\nThis card cannot finish its install: re-flash sdcard-de25.img.\n\n'
+	else
+		printf '\nThe boot partition (p1) was not changed, so powering off and on runs the\n'
+		printf 'installer again. If the same error repeats, re-flash sdcard-de25.img.\n\n'
+	fi
 	respawn_shell
 }
 
@@ -181,17 +186,10 @@ P2="$(partdev "$DISK" 2)"
 require_armed "install onto this card"
 log "disk=$DISK  p1(boot)=$P1  p2(data)=$P2  flag armed"
 
-# ------------------------------------------------------- the payload on p1
-stage="checking the payload on the boot partition"
-mount -t vfat -o ro "$P1" /mnt/boot || rescue "cannot mount the boot partition $P1 read-only"
-SRC="/mnt/boot/$PAYLOAD_DIR"
-[ -s "$SRC/linux/linux.img.gz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.gz on $P1 -- re-flash sdcard-de25.img"
-log "verifying linux.img.gz (a corrupt download fails here, before anything is written)"
-zcat "$SRC/linux/linux.img.gz" > /dev/null ||
-	rescue "$PAYLOAD_DIR/linux/linux.img.gz on $P1 is corrupt -- re-flash sdcard-de25.img"
 
 # ------------------------------------------------------- what is on p2?
 stage="assessing the card"
+mkdir -p /mnt/src /run/stage
 p2_type="$(blkid_field "$P2" TYPE)"
 p2_label="$(blkid_field "$P2" LABEL)"
 dev_sectors="$(cat "/sys/block/$disk_name/size" 2>/dev/null)" || dev_sectors=""
@@ -204,102 +202,149 @@ done
 	rescue "p2 does not start on a 1 MiB boundary after p1 -- not a card this installer made"
 full_size=$((dev_sectors - p2_start))
 [ "$full_size" -le "$MBR_MAX_SECTORS" ] || full_size=$((MBR_MAX_SECTORS / ALIGN_SECTORS * ALIGN_SECTORS))
-token=0; has_img=0
+token=0; has_img=0; has_payload=0; mounted=0
 if [ "$p2_type" = exfat ] && [ "$p2_label" = "$DATA_LABEL" ]; then
 	mount -t exfat -o ro "$P2" /mnt/dst 2>/dev/null && {
+		mounted=1
 		[ -f "/mnt/dst/$INSTALL_TOKEN" ] && token=1
 		[ -s /mnt/dst/linux/linux.img ] && has_img=1
-		if [ "$token" = 1 ]; then
-			for item in $PRESEED_ITEMS; do
-				[ -e "/mnt/dst/$PRESEED_DIR/$item" ] && cp -a "/mnt/dst/$PRESEED_DIR/$item" /run/preseed/
-			done
-		fi
+		[ -d "/mnt/dst/$PAYLOAD_DIR" ] && has_payload=1
 		umount /mnt/dst
 	}
 fi
+# p2 is still the shipped FAT after a cut before mkfs: growing the entry leaves its data alone.
 if [ "$p2_type" = vfat ] && [ "$p2_label" = "$SETUP_LABEL" ]; then
 	card_state="fresh"
-elif [ "$token" = 1 ]; then
+elif [ "$token" = 1 ] && [ "$has_payload" = 1 ]; then
 	card_state="resume"
-elif [ "$p2_type" = exfat ] && [ "$p2_label" = "$DATA_LABEL" ] && [ "$has_img" = 1 ]; then
+elif [ "$token" = 0 ] && [ "$has_img" = 1 ]; then
 	card_state="finish"
-elif [ "$p2_size" = "$full_size" ]; then
-	card_state="resume"        # our own geometry with an unreadable p2: mkfs was cut short
+elif [ "$token" = 1 ] || [ "$p2_size" = "$full_size" ]; then
+	# Grown but neither resumable nor finished: the payload was only in RAM when power went.
+	card_state="lost"
 else
 	card_state="foreign"
 fi
 log "card state: $card_state (p2 is ${p2_type:-unformatted}, label '${p2_label}', $p2_size sectors)"
 
-if [ "$card_state" = foreign ]; then
-	umount /mnt/boot 2>/dev/null || true
+case "$card_state" in
+foreign)
 	log "$P2 is not a card this installer made -- leaving it alone and booting normally"
 	stage="spending the installer flag on a card it will not install to"
-	commit_and_reboot
-fi
-if [ "$card_state" = finish ]; then
-	umount /mnt/boot 2>/dev/null || true
-	commit_and_reboot
-fi
-
-# ------------------------------------------------------- user pre-seed (fresh card)
-if [ "$card_state" = fresh ]; then
-	stage="collecting user pre-seed"
-	if mount -t vfat -o ro "$P2" /mnt/dst 2>/dev/null; then
-		for item in $PRESEED_ITEMS; do
-			[ -e "/mnt/dst/$item" ] || continue
-			if cp -a "/mnt/dst/$item" /run/preseed/ 2>/dev/null; then
-				log "pre-seed: captured $item"
-			else
-				log "pre-seed: WARNING could not capture $item (ignored)"
-			fi
-		done
-		umount /mnt/dst || rescue "cannot unmount $P2"
-	fi
-fi
-
-# =========== from here p2 is being rewritten; p1 never is ===========
-stage="growing p2 to the end of the card"
-if [ "$p2_size" != "$full_size" ]; then
-	require_armed "repartition $DISK"
-	umount /mnt/boot || rescue "cannot unmount $P1 to re-read the partition table"
-	mbr_replace_entry 2 "$(mbr_entry "$DATA_TYPE" "$p2_start" "$full_size")" ||
-		rescue "writing the new p2 entry to the MBR of $DISK failed"
-	reread_table || rescue "the kernel did not re-read the partition table of $DISK"
-	[ "$(sysfs_val "$P2" start)" = "$p2_start" ] && [ "$(sysfs_val "$P2" size)" = "$full_size" ] ||
-		rescue "after the re-read, $P2 is not [$p2_start,+$full_size)"
-	mount -t vfat -o ro "$P1" /mnt/boot || rescue "cannot remount the boot partition $P1"
-	log "p2 = [$p2_start,+$full_size) sectors, to the end of the card"
-fi
-stop_after grown
-
-stage="formatting $P2 as exFAT"
-card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
-case "$card_au" in
-1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
-25165824) au=8388608 ;;
-*) au=4194304 ;;
+	commit_and_reboot ;;
+finish)
+	stage="tidying up a finished install"
+	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount $P2 to finish the install"
+	rm -rf "/mnt/dst/$PAYLOAD_DIR" "/mnt/dst/$PAYLOAD_DIR.part" "/mnt/dst/$PRESEED_DIR" ||
+		log "WARNING: could not remove the installer's leftovers (harmless clutter)"
+	sync
+	umount /mnt/dst || rescue "cannot unmount $P2"
+	commit_and_reboot ;;
+lost)
+	[ "$p2_type" = exfat ] && [ "$p2_label" = "$DATA_LABEL" ] && [ "$mounted" = 0 ] &&
+		rescue "$P2 is exFAT but will not mount -- re-flash sdcard-de25.img"
+	rescue "power was lost while the installer's files were only in memory -- re-flash sdcard-de25.img" ;;
 esac
-log "formatting exFAT, aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"
-require_armed "format $P2"
-"$MKFS_EXFAT" -n "$DATA_LABEL" -b "$au" --pack-bitmap "$P2" || rescue "mkfs.exfat on $P2 failed"
-sync
-mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount the new exFAT $P2"
-mkdir -p "/mnt/dst/linux" "/mnt/dst/$PRESEED_DIR" || rescue "cannot create linux/ on $P2"
-printf 'MiSTer first-boot install in progress; the installer removes this file.\n' \
-	> "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot write $INSTALL_TOKEN on $P2"
-cp -a /run/preseed/. "/mnt/dst/$PRESEED_DIR/" || rescue "cannot stage the user pre-seed on $P2"
-sync
-stop_after formatted
 
-stage="writing files to the card"
-log "copying the payload"
-# Everything but linux.img.gz, which is expanded below instead of copied.
+if [ "$card_state" = fresh ]; then
+	# ------------------------------------------------------- the payload on p2
+	stage="checking the payload on $P2"
+	mount -t vfat -o ro "$P2" /mnt/src || rescue "cannot mount the setup partition $P2 read-only"
+	SRC="/mnt/src/$PAYLOAD_DIR"
+	[ -s "$SRC/linux/linux.img.gz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.gz on $P2 -- re-flash sdcard-de25.img"
+	log "verifying linux.img.gz (a corrupt download fails here, before anything is written)"
+	zcat "$SRC/linux/linux.img.gz" > /dev/null ||
+		rescue "$PAYLOAD_DIR/linux/linux.img.gz on $P2 is corrupt -- re-flash sdcard-de25.img"
+
+	stage="collecting user pre-seed"
+	for item in $PRESEED_ITEMS; do
+		[ -e "/mnt/src/$item" ] || continue
+		if cp -a "/mnt/src/$item" /run/preseed/ 2>/dev/null; then
+			log "pre-seed: captured $item"
+		else
+			log "pre-seed: WARNING could not capture $item (ignored)"
+		fi
+	done
+
+	# The DE10's way (docs/installer-init.md): p2 is reformatted under the payload, so stage it in RAM.
+	stage="copying the payload to memory"
+	need_kib=$(du -sk "$SRC"); need_kib=${need_kib%%[!0-9]*}
+	avail_kib=""
+	while read -r _k _v _u; do [ "$_k" = MemAvailable: ] && avail_kib=$_v; done < /proc/meminfo
+	case "$need_kib$avail_kib" in ''|*[!0-9]*) rescue "cannot measure the payload or free memory" ;; esac
+	[ $((need_kib + 65536)) -le "$avail_kib" ] ||
+		rescue "the payload ($need_kib KiB) does not fit in free memory ($avail_kib KiB) -- nothing was changed"
+	mount -t tmpfs -o size=$((need_kib + 16384))k tmpfs /run/stage || rescue "cannot mount a tmpfs for the payload"
+	cp -a "$SRC" /run/stage/ || rescue "copying the payload into memory failed -- nothing was changed"
+	sync
+	umount /mnt/src || rescue "cannot unmount $P2"
+	log "payload in memory ($need_kib KiB; $avail_kib KiB was free)"
+
+	# =========== from here p2 is being rewritten; p1 never is ===========
+	stage="growing p2 to the end of the card"
+	if [ "$p2_size" != "$full_size" ]; then
+		require_armed "repartition $DISK"
+		mbr_replace_entry 2 "$(mbr_entry "$DATA_TYPE" "$p2_start" "$full_size")" ||
+			rescue "writing the new p2 entry to the MBR of $DISK failed"
+		reread_table || rescue "the kernel did not re-read the partition table of $DISK"
+		[ "$(sysfs_val "$P2" start)" = "$p2_start" ] && [ "$(sysfs_val "$P2" size)" = "$full_size" ] ||
+			rescue "after the re-read, $P2 is not [$p2_start,+$full_size)"
+		log "p2 = [$p2_start,+$full_size) sectors, to the end of the card"
+	fi
+	stop_after grown
+
+	stage="formatting $P2 as exFAT"
+	card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
+	case "$card_au" in
+	1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
+	25165824) au=8388608 ;;
+	*) au=4194304 ;;
+	esac
+	log "formatting exFAT, aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"
+	require_armed "format $P2"
+	"$MKFS_EXFAT" -n "$DATA_LABEL" -b "$au" --pack-bitmap "$P2" || rescue "mkfs.exfat on $P2 failed"
+	sync
+	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount the new exFAT $P2"
+	mkdir -p "/mnt/dst/linux" "/mnt/dst/$PRESEED_DIR" || rescue "cannot create linux/ on $P2"
+	printf 'MiSTer first-boot install in progress; the installer removes this file.\n' \
+		> "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot write $INSTALL_TOKEN on $P2"
+	cp -a /run/preseed/. "/mnt/dst/$PRESEED_DIR/" || rescue "cannot stage the user pre-seed on $P2"
+	sync
+	stop_after formatted
+
+	# Back onto the card under a .part name; the rename is the point after which a cut can resume.
+	stage="copying the payload back from memory"
+	rm -rf "/mnt/dst/$PAYLOAD_DIR.part"
+	cp -a "/run/stage/$PAYLOAD_DIR" "/mnt/dst/$PAYLOAD_DIR.part" || rescue "copying the payload onto $P2 failed"
+	sync
+	mv "/mnt/dst/$PAYLOAD_DIR.part" "/mnt/dst/$PAYLOAD_DIR" || rescue "cannot rename the payload on $P2"
+	sync
+	umount /run/stage 2>/dev/null || true
+	stop_after staged
+else
+	stage="remounting $P2 to resume"
+	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount $P2 to resume the install"
+	log "resuming from the payload already on $P2"
+fi
+
+# ------------------------------------------------------- finish from the payload on p2
+stage="installing files on the card"
+SRC="/mnt/dst/$PAYLOAD_DIR"
+# Copies, not moves: the payload stays whole until the token is gone, so a resume redoes this.
 for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/linux/* "$SRC"/linux/.[!.]*; do
 	[ -e "$entry" ] || continue
 	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.gz") continue ;; esac
 	dest="/mnt/dst/${entry#"$SRC"/}"
-	cp -a "$entry" "$dest" || rescue "copying ${entry#"$SRC"/} onto $P2 failed"
+	{ rm -rf "$dest" && cp -a "$entry" "$dest"; } || rescue "copying ${entry#"$SRC"/} into place on $P2 failed"
 done
+sync
+stage="copying the kernel from $P1"
+mount -t vfat -o ro "$P1" /mnt/boot || rescue "cannot mount the boot partition $P1 read-only"
+for f in $KERNEL_FILES; do
+	{ cp -p "/mnt/boot/$f" "/mnt/dst/linux/$f.part" && mv "/mnt/dst/linux/$f.part" "/mnt/dst/linux/$f"; } ||
+		rescue "copying $f from $P1 to linux/ failed"
+done
+umount /mnt/boot || true
 log "expanding linux.img (the longest step)"
 zcat "$SRC/linux/linux.img.gz" > /mnt/dst/linux/linux.img.part ||
 	rescue "expanding linux/linux.img onto $P2 failed (card out of space?)"
@@ -335,12 +380,14 @@ elif mac="$(gen_mac)" && [ -n "$mac" ]; then
 else
 	log "WARNING: could not generate a MAC; the board will pick a random one each boot"
 fi
-rm -rf "/mnt/dst/$PRESEED_DIR" 2>/dev/null || log "WARNING: could not remove $PRESEED_DIR/ (harmless clutter)"
+sync
 rm -f "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot remove $INSTALL_TOKEN from $P2"
+sync
+# After the token: a cut from here on is a finished card, and "finish" removes any leftovers.
+rm -rf "$SRC" "/mnt/dst/$PRESEED_DIR" 2>/dev/null || log "WARNING: could not remove the installer's leftovers (harmless clutter)"
 
 stage="flushing the data partition"
 sync
 umount /mnt/dst || rescue "cannot unmount $P2 (data not fully flushed)"
-umount /mnt/boot 2>/dev/null || true
 sync
 commit_and_reboot

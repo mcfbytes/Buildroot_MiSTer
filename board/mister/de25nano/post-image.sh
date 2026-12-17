@@ -64,8 +64,9 @@ ROOTFS_NAME=rootfs.ext4                      # BR2_TARGET_ROOTFS_EXT2 + _EXT2_4
 SDCARD_NAME="sdcard-de25.img"                # the `image` section in the cfg
 SDCARD_EXT4_NAME="sdcard-de25-ext4.img"      # the ext4 card, same cfg
 EXT4_BOOT_DIR=ext4-boot                      # its extlinux.conf, staged under a different name
-PAYLOAD_DIR=mister-payload                   # on p1; the installer's source (docs/de25-sdcard.md §3)
-SETUP_DIR=de25-setup                         # the shipped p2's one file
+PAYLOAD_DIR=mister-payload                   # on the shipped p2; the installer's source (docs/de25-sdcard.md §3)
+SETUP_DIR=de25-setup                         # staging for the shipped p2: README.txt and the payload
+SETUP_VFAT=setup-de25.vfat                   # p2's FAT image, built here and sized to the payload
 FLAG_NAME=mister-install-flag.bin            # package/mister-initramfs; written to MBR entry 3
 
 # Kernel command line, and the two halves of it that can silently produce a
@@ -122,7 +123,7 @@ check_cfg_mentions() {
 	grep -q -- "$1" "$genimage_cfg" ||
 		die "genimage-sdcard.cfg does not mention '$1' — this script and that config have drifted apart; fix both in the same commit"
 }
-for _n in "$FIT_NAME" "$KERNEL_NAME" "$DTB_NAME" "$PAYLOAD_DIR" "$SETUP_DIR" "$FLAG_NAME" "$SDCARD_NAME" \
+for _n in "$FIT_NAME" "$KERNEL_NAME" "$DTB_NAME" "$PAYLOAD_DIR" "$SETUP_VFAT" "$FLAG_NAME" "$SDCARD_NAME" \
           "$SDCARD_EXT4_NAME" "$EXT4_BOOT_DIR"; do
 	check_cfg_mentions "$_n"
 done
@@ -203,7 +204,7 @@ if [ ! -f "$binaries_dir/$FIT_NAME" ]; then
        The factory SPL loads that FIT by name from p1 and nothing else will do
        (docs/de25-boot-chain.md §2 step 4, §8.3), so a card without it cannot
        boot. It comes from BR2_TARGET_UBOOT + BR2_TARGET_ARM_TRUSTED_FIRMWARE
-       in configs/fragments/de25nano.fragment (docs/buildroot-config.md §6.9),
+       in configs/mister_de25nano_defconfig (docs/buildroot-config.md §6.9),
        so a missing FIT means that stanza did not build.
        To build the kernel and rootfs anyway and skip the card, re-run with
        DE25_ALLOW_NO_UBOOT=1."
@@ -265,13 +266,20 @@ EOF
 write_extlinux "$binaries_dir/extlinux/extlinux.conf" "$BOOTARGS"
 write_extlinux "$binaries_dir/$EXT4_BOOT_DIR/extlinux.conf" "$BOOTARGS_EXT4"
 
+# U-Boot's own exFAT boot appends ${de25_boot} to CONFIG_BOOTARGS: it must be BOOTARGS minus that.
+if [ -f "$binaries_dir/$FIT_NAME" ]; then
+	_have=$(grep -a -o 'bootargs=[^[:cntrl:]]*' "$binaries_dir/$FIT_NAME" | head -n 1)
+	[ "$_have" = "bootargs=${BOOTARGS% "$BOOT_CORE_ARG"}" ] ||
+		die "$FIT_NAME's compiled-in '${_have:-no bootargs}' is not BOOTARGS minus \${de25_boot} (board/mister/de25nano/uboot.fragment and this script disagree)"
+fi
+
 # =============================================================================
-# 2b. Stage the installer's payload (p1) and the shipped p2's README
+# 2b. Stage the shipped p2: the installer's payload and a README
 # =============================================================================
 # gzip -n: no name or timestamp in the header, so BR2_REPRODUCIBLE holds.
-payload="$binaries_dir/$PAYLOAD_DIR"
-rm -rf "${payload:?}" "${binaries_dir:?}/${SETUP_DIR:?}"
-mkdir -p "$payload/linux" "$binaries_dir/$SETUP_DIR"
+payload="$binaries_dir/$SETUP_DIR/$PAYLOAD_DIR"
+rm -rf "${binaries_dir:?}/${PAYLOAD_DIR:?}" "${binaries_dir:?}/${SETUP_DIR:?}"
+mkdir -p "$payload/linux"
 gzip -n -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.gz.tmp"
 mv "$payload/linux/linux.img.gz.tmp" "$payload/linux/linux.img.gz"
 note "staged $PAYLOAD_DIR/linux/linux.img.gz ($(wc -c <"$payload/linux/linux.img.gz" | tr -d ' ') bytes)"
@@ -311,15 +319,29 @@ The old flash is saved on this card's first partition first. To skip
 the update, delete de25-qspi/write-on-boot.rpd from that partition
 before the first boot.
 
-After that, the next boot takes a few minutes: it grows this partition
-to fill the card, formats it exFAT (label MiSTer_Data) and installs
-Linux onto it, then reboots. If power is lost during THAT part, the
-next power-on starts it again.
+After that, the next boot takes a few minutes: it copies this
+partition's files to memory, grows it to fill the card, formats it
+exFAT (label MiSTer_Data) and installs Linux onto it, then reboots.
+If power is lost while it is copying the files back, the card has to
+be written again; at any other point the next power-on carries on.
 
 Optional: files placed here before that first boot are kept --
 wpa_supplicant.conf (Wi-Fi), samba.sh, and Scripts/ or config/.
 Everything else on this partition is erased by the install.
 EOF
+
+# p2's FAT image, sized like the DE10's payload FAT (scripts/mk-sdcard.sh): content + 30% + 32 MiB.
+setup_vfat="$binaries_dir/$SETUP_VFAT"
+setup_kib=$(du -sk --apparent-size "$binaries_dir/$SETUP_DIR" | awk '{print $1}')
+# The installer stages this in RAM: under mem=479M ~430 MiB is free (QEMU), and it keeps 64 MiB spare.
+[ "$setup_kib" -le 327680 ] || die "the setup payload is $setup_kib KiB, over the 320 MiB the installer can stage in RAM"
+setup_kib=$(( (setup_kib * 13 / 10 + 32768 + 1023) / 1024 * 1024 ))
+rm -f "$setup_vfat"
+mkfs.vfat -F 32 -i 4d695354 -n MISTERSETUP -C "$setup_vfat" "$setup_kib" >/dev/null ||
+	die "mkfs.vfat failed building $SETUP_VFAT"
+( cd "$binaries_dir/$SETUP_DIR" && MTOOLS_SKIP_CHECK=1 mcopy -s -m -i "$setup_vfat" README.txt "$PAYLOAD_DIR" :: ) ||
+	die "mcopy of the payload into $SETUP_VFAT failed"
+note "built $SETUP_VFAT ($setup_kib KiB) with README.txt and $PAYLOAD_DIR/"
 
 # =============================================================================
 # 2c. Stage the one-time QSPI update (de25-qspi/ on p1; docs/de25-uboot.md §14)

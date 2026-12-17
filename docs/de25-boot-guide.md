@@ -266,7 +266,7 @@ The three consequences that shape everything else:
      │                             restart the chip (or ask for a power cycle)
      ├─ 8  de25-boot/core.scr .... EVERY boot: load the Menu core through the SDM, show a picture
      ▼
-  9  extlinux.conf ........ names the kernel (Image), its device tree and the kernel arguments
+  9  kernel + device tree .. from linux/ on partition 2; extlinux.conf on partition 1 as fallback
      │
      ▼
  10  Linux kernel + stage 1 ... first boot: the installer builds partition 2, then reboots
@@ -290,7 +290,7 @@ The three consequences that shape everything else:
 | 6 | U-Boot | card p1, in `u-boot.itb` | this project (mainline 2026.07 + three patches) | replace the file; serial prompt | builds it, with every flash driver removed |
 | 7 | Flash update script | card p1, `de25-qspi/` | this project | delete the request file to skip it | on by default |
 | 8 | Menu core and picture | script and pictures on p1; `menu.rbf` on p2 | this project; the core from its own repository | delete or replace `menu.rbf` | loads it on every boot, after a hash check |
-| 9 | `extlinux.conf`, kernel, device tree | card p1 | this project | edit or replace the files | generates them |
+| 9 | kernel, device tree; `extlinux.conf` fallback | card p2 `linux/` once installed; p1 for the fallback | this project | edit or replace the files | generates them |
 | 10 | Stage 1 and the installer | inside the kernel image | this project | pre-seed files on the setup volume | shared with the DE10, plus a DE25 installer |
 | 11 | Root filesystem, Main | card p2 | this project; Main is prebuilt | replace the files, as on a DE10 | the DE10's userspace, rebuilt for 64-bit |
 | 12 | Cores | card p2 | their own repositories | add cores built for the same base generation | ships a loader and two NES cores |
@@ -445,8 +445,9 @@ name, an unsigned FIT image. This is where the chain stops being the board's and
 - A user cannot change this step: it is in the flash.
 
 **What we do.** Shape the card to the resident SPL's contract. Partition 1 is FAT32 and holds
-`u-boot.itb`. Its type byte is `0x1c` ("hidden FAT"), so Windows shows only the data partition; the
-SPL ignores the type byte.
+`u-boot.itb`. Its type byte is `0x1c` ("hidden FAT"), which the SPL ignores. It does not hide
+partition 1 from Windows 11, which gives it a drive letter (observed 2026-12-17); that is harmless,
+as it holds only boot files.
 
 **How to tell.** A `U-Boot SPL` banner and `DDR:` lines on serial, then the SPL reporting it is
 loading from `mmc`. If there is **no serial output at all**, the fault is before the card: power,
@@ -627,7 +628,8 @@ fabric. So on every boot `preboot` runs a second script that gives the board a c
 before Linux starts, as U-Boot does on a DE10:
 
 1. **Find the core.** `menu.rbf` from the root of the data partition (`/media/fat/menu.rbf`). On the
-   install boot the data partition is not built yet, so the copy on partition 1 is used.
+   install boot the data partition is not built yet, so the installer's copy on the shipped setup
+   volume (`mister-payload/menu.rbf` on partition 2) is used.
 2. **Check that it matches the flash.** The script reads the HPS IO hash out of the core and out of
    the flash (a read through the SDM) and compares them. On a mismatch it skips the load: the SDM
    would refuse it anyway.
@@ -669,10 +671,13 @@ falls back to `qspiread` (commit `a2f6161`). Detail:
 
 ### Step 9. U-Boot starts Linux
 
-**What happens.** After the countdown U-Boot's standard "distro boot" looks at SD card partitions
-carrying the *bootable* flag (only partition 1 has it), finds `/extlinux/extlinux.conf`, and follows
-it: load the kernel `Image` and the device tree `socfpga_agilex5_de25nano.dtb` from partition 1,
-then start the kernel with these arguments:
+**What happens.** After the countdown U-Boot loads the kernel `Image` and the device tree
+`socfpga_agilex5_de25nano.dtb` from `linux/` on the data partition, as a DE10 does, and starts the
+kernel. If either file is missing (the install boot, the ext4 card, or a damaged data partition),
+it falls back to its standard "distro boot": it looks at SD card partitions carrying the
+*bootable* flag (only partition 1 has it), finds `/extlinux/extlinux.conf`, and follows it to
+partition 1's own copies of the kernel and device tree. Either way the kernel gets these
+arguments:
 
 ```
 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon
@@ -686,20 +691,25 @@ mem=479M uio_pdrv_genirq.of_id=generic-uio de25.boot_core=loaded
 | `uio_pdrv_genirq.of_id=generic-uio` | creates the `/dev/mister/*` devices Main reaches the fabric through |
 | `de25.boot_core=…` | step 8's outcome |
 
-**Options.** `extlinux.conf`, the kernel and the device tree are ordinary files on partition 1.
-Editing them is a debugging move; a mistake is fixed by restoring the file or re-writing the card.
-Partition 1 is hidden from Windows, so reach it from Linux, macOS or the board itself. A second card
+**Options.** The kernel and the device tree are ordinary files in `/media/fat/linux/`; updating
+the kernel means replacing both, in step with the modules in `linux.img`. A line in
+`/media/fat/linux/u-boot.txt` can set `v=` to add kernel arguments, as on the DE10.
+`extlinux.conf` and the fallback copies are ordinary files on partition 1. Editing them is a
+debugging move; a mistake is fixed by restoring the file or re-writing the card. A second card
 image (`sdcard-de25-ext4.img`) boots a plain ext4 root with no `loop=` and no installer, for people
 who want an ordinary Linux root ([`de25-sdcard.md`](de25-sdcard.md) §1). It carries step 7, so its
 first boot also rewrites the flash, but not step 8: no Menu core and no picture.
 
-**What we do.** Generate all three files in the build. The kernel and device tree stay on the FAT
-partition, so a damaged data partition still reaches stage 1, which can repair it.
+**What we do.** Generate the files in the build; the installer copies the kernel and device tree
+from partition 1 into `linux/`. The copies on partition 1 stay, so a damaged data partition still
+reaches stage 1, which can repair it.
 
-**How to tell.** `Found /extlinux/extlinux.conf`, `Retrieving file: /Image`, `Starting kernel ...`,
-then kernel messages.
+**How to tell.** On an installed card, two `bytes read` lines and `Starting kernel ...`. On the
+fallback, `Found /extlinux/extlinux.conf`, `Retrieving file: /Image`, `Starting kernel ...`. Then
+kernel messages.
 
-**Proven.** **Measured.**
+**Proven.** The extlinux path: **Measured.** The boot from `linux/` (2026-12-17): hardware run
+owed.
 
 ### Step 10. Linux, stage 1: install the card, or mount the system
 
@@ -708,12 +718,15 @@ and unpacked into memory. Its one program is the same `/init` script as on the D
 the SD card, then looks for the *installer flag*: a marker in the card's partition table that a
 freshly written card carries.
 
-- **Flag armed (a new card).** The DE25 installer runs. It grows partition 2 to the end of the card,
-  formats it exFAT as `MiSTer_Data`, and copies the system onto it from partition 1:
-  `linux/linux.img`, Main, the Menu core and the bundled cores. Files a user placed on the small
+- **Flag armed (a new card).** The DE25 installer runs. It copies the system from the setup volume
+  (partition 2) into memory, grows partition 2 to the end of the card, formats it exFAT as
+  `MiSTer_Data`, copies the system back, and installs it: `linux/linux.img`, the kernel and device
+  tree (from partition 1), Main, the Menu core and the bundled cores. Files a user placed on the
   setup volume beforehand (`wpa_supplicant.conf`, `samba.sh`, `Scripts/`, `config/`) are carried
-  over. Then it clears the flag and reboots. It never writes partition 1, so a power cut at any
-  point only means the install starts again at the next power-on.
+  over. Then it clears the flag and reboots. It never writes partition 1, so the card always
+  boots. A power cut means the install carries on at the next power-on, except one between the
+  format and the end of the copy back: the system was only in memory then, so the card has to be
+  written again.
 - **Flag spent (every later boot).** Stage 1 mounts partition 2, attaches `linux/linux.img` to a
   loop device (which makes a file behave like a disk) and mounts it read-only, makes the partition
   appear as `/media/fat`, and switches to the real system.
@@ -807,7 +820,7 @@ A board as sold, a freshly written card, and nothing skipped.
 | Flash image | FPGA-first; Terasic's demo design runs | HPS-first; fabric empty | HPS-first; fabric empty |
 | SPL | Terasic's | Altera's | Altera's |
 | `flash.scr` (step 7) | **saves the old flash, writes the new one, restarts the chip** | the request is gone: does nothing | does nothing |
-| `core.scr` (step 8) | not reached | loads the Menu core from partition 1, shows "DO NOT POWER OFF" | loads `/media/fat/menu.rbf`, shows the boot screen |
+| `core.scr` (step 8) | not reached | loads the Menu core from the setup volume, shows "DO NOT POWER OFF" | loads `/media/fat/menu.rbf`, shows the boot screen |
 | Linux | not reached | stage 1 runs the installer, then reboots | boots to Main and the menu |
 | HDMI | dark | the install picture | boot screen, then the menu |
 | HPS LED | blinking, then steady (if the factory image drives the pin; not yet checked) | — | — |
@@ -882,7 +895,8 @@ Three classes of consequence:
 | `u-boot.itb` (TF-A, U-Boot) | the boot loader | replace the file on partition 1 | **Card** |
 | U-Boot settings | one boot's behaviour | the serial prompt | Harmless, unless `saveenv` is run: the saved file then overrides every later release (**Card**) |
 | Boot core | whether U-Boot loads a core, and which | delete or replace `/media/fat/menu.rbf`; delete `de25-boot/core-trying` to re-arm | Harmless: dark screen, Linux still boots |
-| `extlinux.conf`, `Image`, the device tree | kernel and its arguments | edit or replace on partition 1 | **Card** |
+| `Image`, the device tree | the kernel | replace in `/media/fat/linux/` (and on partition 1 for the fallback) | **Card** |
+| `extlinux.conf` | the fallback boot and its arguments | edit or replace on partition 1 | **Card** |
 | The system | `linux/linux.img` on the data partition | replace the file | **Card**; stage 1 prints why it cannot boot |
 | Main | `/media/fat/MiSTer` | replace the file | Harmless: no menu, Linux still up |
 | Cores | what the fabric runs | add cores built for the same base generation | Harmless if matched. A mismatched core is refused, and through Linux that currently hangs the loader until a reboot |
@@ -908,7 +922,7 @@ Connect the USB-Blaster socket to a PC and open the first of its two serial port
 | The HPS LED blinks fast forever | step 7 failed after the erase | [`user/de25-recovery.md`](user/de25-recovery.md); the old flash is on the card |
 | The HPS LED blinks slowly forever | step 7 stopped before the erase | power-cycle; nothing changed |
 | U-Boot runs, HDMI stays dark, Linux boots | step 8 skipped or failed | the `*** DE25: … ***` line on serial; `de25-boot/core-trying` on partition 1; is the flash updated? |
-| `Found /extlinux/extlinux.conf` never appears | step 9 | partition 1's files |
+| No `Starting kernel ...` | step 9 | `/media/fat/linux/Image` and the device tree; then partition 1's files (the fallback) |
 | A `BOOT FAILED` or `INSTALLER: FAILED` banner | step 10 | the banner names the cause |
 | A login prompt but no menu | step 11 | `/media/fat/MiSTer`; `cat /proc/cmdline` for `de25.boot_core=` |
 

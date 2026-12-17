@@ -649,7 +649,7 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 
 | Path | When | What it does | State |
 |---|---|---|---|
-| U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: p1's `mister-payload/menu.rbf`), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | **[V]** on the owner's board, every boot since 2026-12-04, with the picture; the hash is read with `qspiread` on generation 1 |
+| U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: `mister-payload/menu.rbf` on the shipped p2), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | **[V]** on the owner's board, every boot since 2026-12-04, with the picture; the hash is read with `qspiread` on generation 1 |
 | `package/de25-fpga-load` | runtime, from Linux | writes a file name to `/sys/class/misc/de25-fpga-load/load`; loads `/lib/firmware/<name>` (or the staging directory) as a full image | **[V]** on #318's bench, 2026-12-01; on the owner's board under Main since 2026-12-04 |
 | Main (`package/de25-main`) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) and loads other cores through the loader | **[V]** on the owner's board since 2026-12-04 (commits `ed51419`, `0392ec9`); NES played 2026-12-07 |
 

@@ -54,9 +54,11 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 1. **Write the card.** Download the card image from the release page, check its SHA-256, and
    write it with balenaEtcher, Raspberry Pi Imager or `dd`. Writing erases the whole card.
-2. **Optional: Wi-Fi and settings.** The card shows one small volume, `MISTERSETUP`. Files you
-   put there before the first boot are kept: `wpa_supplicant.conf`, `samba.sh`, `Scripts/`,
-   `config/`.
+2. **Optional: Wi-Fi and settings.** The card shows a volume called `MISTERSETUP`, which holds
+   the installer's files (`mister-payload/`; leave them alone) and `README.txt`. Files you put
+   there before the first boot are kept: `wpa_supplicant.conf`, `samba.sh`, `Scripts/`,
+   `config/`. Windows may also show a second small volume, `DE25BOOT`, with the boot files: leave
+   it alone too.
 3. **Leave the board's switches alone.** SW5 (MSEL) stays as shipped. No switch needs moving,
    now or later.
 4. **Use a power source you trust for the next few minutes.** Not a USB port that sleeps, not a
@@ -88,7 +90,7 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| Power was lost during "installing Linux" | nothing is harmed | power on again; the install starts over |
+| Power was lost during "installing Linux" | usually nothing is harmed | power on again; the install carries on. If it stops with a message to write the card again, power went while the installer's files existed only in memory: write the card again |
 | Power was lost during the flash step, and the board now starts normally | power went before the erase (the old flash is intact), or after the write had finished | nothing to do. The card does not retry the update by itself; ask for help if you still want it |
 | Power was lost during "writing the flash", and the board no longer starts, with any card | the flash is half written | [`de25-recovery.md`](de25-recovery.md). The board is not damaged |
 | The LED blinks fast and never stops | the write failed after the flash was erased | [`de25-recovery.md`](de25-recovery.md); the old flash is on the card as `de25-qspi/saved-<number>.rpd` |
@@ -112,8 +114,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 The card carries a short text for the person who mounts it before booting. It is written by
 `board/mister/de25nano/post-image.sh`. It covers the HPS LED patterns, that the old flash is
-saved first, how to skip the update, the grow-and-install step that follows, and which files are
-kept. Its recovery pointer names `docs/user/de25-recovery.md` in the source, not a download
+saved first, how to skip the update, the grow-and-install step that follows (including the one
+moment when a power cut means writing the card again), and which files are kept. Its recovery pointer names `docs/user/de25-recovery.md` in the source, not a download
 URL.
 
 ## For the people preparing that release

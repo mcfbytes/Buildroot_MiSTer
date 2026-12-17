@@ -4,8 +4,9 @@
 board on the untouched factory flash ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)
 §5, gate B0 a–c, #318 [V]). Since 2026-12-04 the rest has run on the owner's board: the first-boot QSPI write, U-Boot loading
 the Menu core, the boot picture, Main on the DE25 and TF-A v2.16. The write ends with a power cycle,
-because the SDM refuses the reload (step 7 below). Owed: how an installed card looks on a Windows
-PC (B0 d). The goal ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)): write the card, power
+because the SDM refuses the reload (step 7 below). 2026-12-17: the installer payload moved from
+p1 to the shipped p2, p1 shrank from 512 MiB to 63 MiB, and U-Boot now boots the kernel from
+`linux/` on the exFAT, as on the DE10 (§1, §3); hardware run owed for that layout. The goal ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)): write the card, power
 on, reach the MiSTer menu, with no PC step. JTAG is the recovery
 ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 
@@ -14,7 +15,7 @@ Files this document describes:
 | File | What it is |
 |---|---|
 | `board/mister/de25nano/genimage-sdcard.cfg` | the layout, as genimage input |
-| `board/mister/de25nano/post-image.sh` | `BR2_ROOTFS_POST_IMAGE_SCRIPT`: generates `extlinux.conf`, stages the payload, runs genimage, runs the checker |
+| `board/mister/de25nano/post-image.sh` | `BR2_ROOTFS_POST_IMAGE_SCRIPT`: generates `extlinux.conf`, stages the payload and builds the shipped p2 around it, runs genimage, runs the checker |
 | `board/mister/de25nano/de25-qspi-flash.cmd`, `de25-boot-core.cmd` | the U-Boot scripts on p1 (§2) |
 | `board/mister/de25nano/initramfs-overlay/usr/libexec/mister-installer/install` | the DE25 first-boot installer (§3) |
 | `scripts/check-sdcard-de25.sh` | fail-closed static verification of the produced image |
@@ -35,7 +36,9 @@ user-visible partition is exFAT, Linux is `linux/linux.img` on it, loop-mounted 
 initramfs, and `/media/fat` is that partition. ROMs and settings are copied from a PC exactly as
 on a DE10. The one difference is forced by the boot firmware: the factory SPL reads `u-boot.itb`
 from FAT on **partition 1**, so the boot partition comes first and the data partition is p2. The
-DE10 has data on p1 and its raw `0xA2` boot partition on p2.
+DE10 has data on p1 and its raw `0xA2` boot partition on p2. As on the DE10, an installed card
+boots the kernel and DTB from `linux/` on the exFAT; p1 keeps only what the SPL and the first boot
+need.
 
 `output-de25/images/sdcard-de25.img`, MBR, as shipped:
 
@@ -43,15 +46,19 @@ DE10 has data on p1 and its raw `0xA2` boot partition on p2.
 |---|---|---|---|---|---|
 | — | — | MBR at LBA 0 | 1 MiB gap | — | the gap also holds entry 3 |
 | 3 | `/dev/mmcblk0p3` | `0xda` | 512 KiB at LBA 1024 | — | the installer flag ([`installer-init.md#the-flag`](installer-init.md#the-flag)); deleted by the first boot |
-| 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 512 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/`, `mister-payload/` (§2) |
-| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | 16 MiB | FAT, label **`MISTERSETUP`** | `README.txt` |
+| 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 63 MiB, at 1 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` (§2) |
+| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, ~280 MiB today) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.gz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
+
+The image is ~361 MB (it was ~555 MB while the payload sat on a 512 MiB p1). p2 starts at 64 MiB
+because that is a multiple of every SD erase-unit size, so the exFAT it becomes is AU-aligned
+from its first sector. Users may drop pre-seed files on `MISTERSETUP` before the first boot (§3).
 
 After the installer has run (§3):
 
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
-| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 512 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
-| 2 | `/dev/mmcblk0p2` | `0x07` | the rest of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261216`, `_Console/PSX_20261215`, `_Computer/ZX-Spectrum_20261215` and `_Utility/MemTest_20261215` (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
+| 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 63 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
+| 2 | `/dev/mmcblk0p2` | `0x07` | from 64 MiB to the end of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` (copied from p1; what U-Boot boots), `linux/u-boot.txt` (the board's MAC), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261216`, `_Console/PSX_20261215`, `_Computer/ZX-Spectrum_20261215` and `_Utility/MemTest_20261215` (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -66,7 +73,8 @@ can edit and grow, and who do not need to copy files from a PC: Windows cannot r
 
 There is no installer and no flag entry. The kernel arguments name `root=/dev/mmcblk0p2 rw` and
 no `loop=`, so stage 1 mounts p2 directly (`board/mister/common/initramfs-overlay/init`, the
-"no loop=" branch). `/media/fat` is an ordinary directory on that root.
+"no loop=" branch). `/media/fat` is an ordinary directory on that root. U-Boot finds no
+`linux/Image` on that p2, so it always boots through `extlinux.conf` on p1 (§1).
 
 **It grows itself on first boot.** `/etc/init.d/S00growroot` (DE25 rootfs overlay) runs before
 anything else. It acts only when the root is a non-`loop=` ext4 partition that is the last one
@@ -92,6 +100,7 @@ The `0xA2` type byte is the *Cyclone V BootROM's* raw-partition contract
 FSBL out of QSPI and the FSBL reads a **filesystem** ("No 0xA2 analogue [V]",
 [`de25-boot-chain.md`](de25-boot-chain.md) §2). `check-sdcard-de25.sh` fails the image if a
 `0xA2` partition appears, because it is a reliable symptom of DE10 layout lore being transplanted.
+Planned later: once our own SPL is in QSPI, a raw `0xA2` boot partition exactly like the DE10's.
 
 ### The only QSPI write
 
@@ -102,14 +111,19 @@ The one QSPI write on this board is the first-boot update (§2), done by U-Boot 
 and `mtd`. That grep is thin. The wider rule is enforced by the p1 allow-list (below) and by
 [`de25-uboot.md`](de25-uboot.md) §7 (QSPI-write audit).
 
-### Why p1 is hidden, and why that is safe
+### Why p1 is typed hidden, and why that is safe
 
 On the DE10 a PC never sees the boot partition, because Windows does not mount type `0xA2`. p1
-gets the same treatment from type **`0x1c`**, the hidden form of FAT32 LBA. Windows assigns drive
-letters only to partition types it recognises (`0x01`, `0x04`, `0x06`, `0x07`, `0x0b`, `0x0c`,
-`0x0e`), so p1 gets no letter and a user sees one drive, `MiSTer_Data`. Disk Management still
-lists it. macOS and Linux desktops mount by probing the filesystem rather than the type byte, so
-they may still show `DE25BOOT`. That is harmless, just less tidy.
+was given type **`0x1c`**, the hidden form of FAT32 LBA, in the expectation that Windows would
+likewise give it no drive letter. It does not: Windows 11 (build 26300) gave the `0x1c` p1 a
+drive letter on a removable SD card (observed 2026-12-17), and macOS and Linux desktops mount by
+probing the filesystem anyway. So a user may see `DE25BOOT` beside `MiSTer_Data`. That is
+harmless: p1 holds only the 63 MiB of boot files (§2), and the installer payload is no longer
+there. The type byte stays because changing it buys nothing and every written card has it.
+
+An exFAT left dirty by a power cut, which is normal on a MiSTer, shows in Windows as "Full Repair
+Needed" and may get no drive letter. `chkdsk` finds no errors; Disk Management's "Change Drive
+Letter" or `chkdsk /f` clears it.
 
 The boot chain does not care about the type byte:
 
@@ -136,14 +150,20 @@ Everything else on p1 is read later, by U-Boot proper, and is ours to arrange. A
 update the resident SPL is Altera's 26.3 one; that it keeps the same contract is not yet
 measured [U] (§9).
 
-The kernel and DTB stay on p1 rather than moving to `linux/` on the exFAT partition as on the
-DE10. That way U-Boot reads only FAT, and a damaged exFAT volume still boots to stage 1, which
-can repair it (ADR 0026) or print a rescue banner. Mainline U-Boot can read exFAT
-(`CONFIG_FS_EXFAT=y` is on), so moving them later is a boot-script change, not a U-Boot one.
+**Kernel and DTB: exFAT first, p1 as the fallback.** 2026-12-17: an installed card boots the
+kernel and DTB from `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` on the exFAT p2, as
+on the DE10 (it was p1 only until then). U-Boot's `CONFIG_BOOTCOMMAND`
+(`board/mister/de25nano/uboot.fragment`, `CONFIG_FS_EXFAT=y`) loads both from `mmc 0:2` and
+`booti`s them with `CONFIG_BOOTARGS` plus `${de25_boot}` plus `${v}` (`v` may be set in
+`/media/fat/linux/u-boot.txt`, as on the DE10). If either load fails it runs `distro_bootcmd`,
+which boots `extlinux.conf` on p1 with p1's `Image` and DTB. That fallback is what the install
+boot and the ext4 card use, and it is the recovery path when the exFAT kernel is missing or the
+exFAT cannot be read: stage 1 can then repair the volume (ADR 0026) or print a rescue banner.
+Updating the kernel on an installed card means replacing `/media/fat/linux/Image` and the DTB;
+keep them in step with the modules in `linux.img`. Hardware run owed for this path.
 
-512 MiB is sized for room, not fit: the kernel is ~42 MiB and the payload's `linux.img.gz` is the
-gzipped 512 MiB rootfs. The slack is for the Menu core, the pictures and the saved flash
-dump on this same FAT partition, and growing p1 later means re-writing every card.
+63 MiB puts p2 at 64 MiB. The boot files take ~27 MiB; the rest is room for one 16 MiB saved
+flash dump (§2). FAT32 needs at least 32 MiB.
 **Room is not permission:** p1 is an *allow-list* in the checker, so a file that is not on it
 fails the image. A `uboot.env` in particular is deliberately **not** shipped
 ([`de25-uboot.md`](de25-uboot.md) §10): a seeded environment file silently overrides the
@@ -154,7 +174,10 @@ checker's allow-list in the same commit.
 ### `extlinux.conf`
 
 Generated by `post-image.sh`. It is not a checked-in file, and editing it on a card is a
-debugging move rather than a fix. The exFAT card says:
+debugging move rather than a fix. On the exFAT card it boots only the install boot and the
+fallback (above); an installed card boots from `linux/` with U-Boot's `CONFIG_BOOTARGS`, which is
+the same line without `${de25_boot}` (U-Boot appends `${de25_boot} ${v}` itself).
+`post-image.sh` fails the build if the two differ. The exFAT card says:
 
 ```
 timeout 10
@@ -189,7 +212,7 @@ board that looks **dead**, not one that prints an error, which is why the checke
 
 ## 2. Boot files on p1: the QSPI update and the boot core
 
-U-Boot runs two scripts from its `preboot`, before distro boot. Neither is a `boot.scr`. The full
+U-Boot runs two scripts from its `preboot`, before it boots Linux. Neither is a `boot.scr`. The full
 description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
 
 | Path on p1 | What it is |
@@ -202,6 +225,13 @@ description is in [`de25-uboot.md`](de25-uboot.md) §14 and §15.
 | `de25-boot/core.scr` | the every-boot boot-core script (`board/mister/de25nano/de25-boot-core.cmd`) |
 | `de25-boot/boot.raw.gz`, `install.raw.gz` | the pictures: the boot picture, and "DO NOT POWER OFF" for the install boot |
 | `de25-boot/install-flag.bin` | the installer flag, as a file U-Boot can read |
+
+The installer payload is not on p1. It ships on p2 (`MISTERSETUP`), and the installer moves it
+onto the exFAT (§3):
+
+| Path on the shipped p2 | What it is |
+|---|---|
+| `README.txt` | what the card is and what the first boot does, for a user who opens it |
 | `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
 | `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/NES_20261216.{rbf,json}`, `_Console/PSX_20261215.{rbf,json}`, `_Computer/ZX-Spectrum_20261215.{rbf,json}`, `_Utility/MemTest_20261215.{rbf,json}`, `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`, v0.7.7), the Menu core (`package/de25-menu-core`), and the cores listed in `package/de25-cores` (`DE25_CORES_LIST`, one line per core: release, card folder, card name; currently NES, whose OCRAM mailbox needs a Main with OCRAM support, PSX, ZX-Spectrum (a release zip), and MemTest at the PSX core's SDRAM setting), with their manifests; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; `config/MENU.CFG` turns the Menu background on (byte 0 = `0x02`, background mode 1; with no file Main shows black until F1), and a user pre-seed `config/` replaces it; the installer copies them to `/media/fat` |
 
@@ -256,7 +286,8 @@ p1. Neither has run yet.
 
 U-Boot's `preboot` runs `de25-boot/core.scr`:
 
-1. Load `/media/fat/menu.rbf` from exFAT p2 (on the install boot, p1's `mister-payload/menu.rbf`).
+1. Load `/media/fat/menu.rbf` from exFAT p2 (on the install boot, `mister-payload/menu.rbf` on the
+   shipped p2).
    Check its size bounds.
 2. Check the core's HPS IO hash against the flash's (`sdmflash` read).
 3. Show a picture (`boot.raw.gz`, or `install.raw.gz` on the install boot) through the Menu
@@ -311,61 +342,77 @@ installer. The QSPI update (§2) runs earlier, in U-Boot, so on a fresh card the
 boots: the flash update, which ends in a restart (or a power cycle if the board cannot restart
 itself), then the install.
 
-**Why a separate installer, and why it is simpler.** The DE10 installer has to rewrite the
-partition its payload lives on, so it stages the payload in RAM and has an unrecoverable state if
-power is cut during the copy-back. On the DE25 the boot partition is p1 and **never moves**. It
-holds the payload permanently (`mister-payload/linux/linux.img.gz`) and the installer mounts it
-read-only, so **nothing the installer does can leave the card unbootable**:
+**How it differs from the DE10's.** 2026-12-17: the payload moved from p1 to the shipped p2, so,
+like the DE10 installer, this one rewrites the partition its payload lives on and stages the
+payload in RAM while it does. Unlike the DE10, the boot partition is p1 and **is never written**.
+Steps:
 
-1. Check the payload on p1 and test the gzip stream end to end before anything is written. A
-   corrupt download stops here.
-2. Classify p2 and act on its state:
-   - **fresh:** FAT labelled `MISTERSETUP`. Install.
-   - **resume:** exFAT `MiSTer_Data` with the in-progress token, or a p2 that already has the
-     installer's full-card geometry but no readable filesystem (mkfs was cut short). Install.
-   - **finish:** exFAT `MiSTer_Data`, no token, with `linux/linux.img`. Only the flag is left
-     to spend.
-   - **foreign:** anything else. Spend the flag and boot normally, never format.
+1. Classify the card and act on its state:
+   - **fresh:** p2 is FAT labelled `MISTERSETUP`, whether or not entry 2 was already grown
+     (growing the entry leaves the FAT's data intact, so a cut before `mkfs` still reads fresh).
+     Install.
+   - **resume:** exFAT `MiSTer_Data` with the in-progress token **and** `mister-payload/`. Finish
+     from the payload on the card.
+   - **finish:** exFAT `MiSTer_Data`, no token, with `linux/linux.img`. Remove any leftover
+     `mister-payload/` and pre-seed copy, then spend the flag.
+   - **lost:** the token without `mister-payload/`, or a p2 already grown to the full card that is
+     neither of the above (including an exFAT that will not mount). Power was cut between `mkfs`
+     and the payload's rename, while the payload existed only in RAM. The flag stays armed, so
+     every boot stops at the rescue message, which says to re-flash. The flag is never spent on
+     such a card.
+   - **foreign:** p2 not grown and not the setup FAT. Spend the flag and boot normally, never
+     format.
+2. **fresh only:** mount p2 read-only and test `mister-payload/linux/linux.img.gz` end to end
+   with `zcat`. A corrupt download stops here, before anything is written.
 3. Stash the user's pre-seed files from the setup volume into RAM: `wpa_supplicant.conf`,
    `_wpa_supplicant.conf`, `samba.sh`, `_samba.sh`, `Scripts/`, `config/`. These are the same
    names as the DE10's, and README.txt tells the user about them.
-4. Rewrite MBR entry 2 to type `0x07`, from p2's shipped start to the end of the card (capped at
-   the MBR's 32-bit limit). Every other MBR byte is kept, including entry 1's type and bootable
-   flag. p1 is unmounted for the partition-table re-read, and the kernel's new view is checked
-   against the intended start and size.
-5. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then write the
+4. Copy `mister-payload/` into a tmpfs. If it does not fit in `MemAvailable` minus 64 MiB the
+   installer refuses before writing anything. Then unmount p2.
+5. Rewrite MBR entry 2 to type `0x07`, from p2's shipped start (64 MiB) to the end of the card
+   (capped at the MBR's 32-bit limit). Every other MBR byte is kept, including entry 1's type and
+   bootable flag, and the kernel's new view is checked against the intended start and size.
+6. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then write the
    in-progress token and the pre-seed files to the card.
-6. Copy the payload (`MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Utility/`), and expand `linux.img.gz` to
-   `linux/linux.img` through a `.part` name.
-7. Apply the pre-seed files (same destinations as the DE10), then remove the token.
-8. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
-   runs `boot-core quiesce` (§2).
+7. Copy the payload from RAM to `mister-payload.part/` on the exFAT and rename it to
+   `mister-payload/`. The rename is the resume checkpoint. From here on the install finishes from
+   the card, which is also where a **resume** starts:
+8. Copy each payload entry into place (`MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/`,
+   `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/`), replacing what is there. They are
+   copies, not moves, so the payload stays whole and a resume can redo the step. Copy `Image`
+   and the DTB from p1 into `linux/`, and expand `linux.img.gz` to `linux/linux.img`, each
+   through a `.part` name.
+9. Apply the pre-seed files (same destinations as the DE10), write `linux/u-boot.txt` with a
+   per-board MAC (kept if one exists), and remove the token. Only then remove `mister-payload/`
+   and the pre-seed copy: a cut before the token goes resumes, and one after it is **finish**.
+10. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
+    runs `boot-core quiesce` (§2).
 
-Until step 8 the flag is armed, so a power cut at any point re-runs the install from the
-untouched p1. That makes the DE10 installer's RAM budget, copy-back recovery and
-`mister-payload.part` states unnecessary here.
+Until step 10 the flag is armed, so a power cut re-runs the installer. The only window that needs
+a re-flash is from `mkfs` (step 6) to the rename (step 7); README.txt says so.
 
 **Not carried over from the DE10:**
 - the free-space trim and its fake-capacity check;
 - the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only). The HDMI
-  picture comes from U-Boot instead: on the install boot it loads the Menu core from p1 and
-  shows the "DO NOT POWER OFF" frame (§2);
-- the per-board MAC in `linux/u-boot.txt`, which the DE25's U-Boot does not read.
+  picture comes from U-Boot instead: on the install boot it loads the Menu core from
+  `mister-payload/menu.rbf` on p2 and shows the "DO NOT POWER OFF" frame (§2).
 
 Progress text goes to the serial console only.
 
-**Tested in QEMU** by `scripts/test-sdcard-install-de25.sh`, after `make de25` and
+**QEMU test:** `scripts/test-sdcard-install-de25.sh`, after `make de25` and
 `scripts/test-initramfs.sh --board de25nano` (which builds the aarch64 test kernel around this
-build's cpio). On a 2 GiB virtio card it runs four boots:
+build's cpio). On a 2 GiB virtio card, with 512 MiB of RAM (near the board's `mem=479M`, since the
+payload is staged in RAM), it runs four boots:
 1. a fresh install with a pre-seeded `wpa_supplicant.conf`, power cut during the expand;
-2. the resume. The host then checks that the MBR is as above, the flag is gone, p1 is
-   byte-identical to the shipped image's, and p2 passes `fsck.exfat -n`;
+2. the resume, from the payload on p2. The host then checks that the MBR is as above, the flag is
+   gone, p1 is byte-identical to the shipped image's, and p2 passes `fsck.exfat -n`;
 3. a normal boot through stage 1 to `switch_root`;
-4. a shell that checks `linux.img` against the payload and finds the pre-seed in `linux/`.
+4. a shell that checks `linux.img` against this build's `rootfs.ext4`, `linux/Image` and the DTB
+   against p1's, that `mister-payload/` is gone and Main and `menu.rbf` are in place, and finds the
+   pre-seed in `linux/`.
 
-On hardware the installer ran on a real SD controller and a real card once [V, #318,
-2026-11-26]. The payload on p1 is left in place after the install. It costs ~150 MiB of a
-partition users do not see, and it is the source a future "reinstall" would use.
+On hardware the earlier installer (payload on p1) ran on a real SD controller and a real card
+once [V, #318, 2026-11-26]. The RAM-staged installer has not run on the board: hardware run owed.
 
 ---
 
@@ -407,9 +454,12 @@ image step. It:
    is a hard error);
 2. asserts `Image`, the DTB, `rootfs.ext4` and `mister-install-flag.bin` exist, reporting **all**
    that are missing;
-3. generates `$BINARIES_DIR/extlinux/extlinux.conf`, gzips `rootfs.ext4` into
-   `mister-payload/linux/linux.img.gz` (`gzip -n`, so the build stays reproducible), stages Main
-   and the Menu core beside it, and writes the setup volume's `README.txt`;
+3. generates `$BINARIES_DIR/extlinux/extlinux.conf` and fails if U-Boot's `CONFIG_BOOTARGS` is
+   not the same command line minus `${de25_boot}`; gzips `rootfs.ext4` into
+   `mister-payload/linux/linux.img.gz` (`gzip -n`, so the build stays reproducible), stages Main,
+   the Menu core and the cores beside it, writes `README.txt`, and builds the shipped p2,
+   `setup-de25.vfat` (FAT32 `MISTERSETUP`, sized to its content + 30% + 32 MiB, like the DE10's
+   payload FAT);
 4. runs Buildroot's own `support/scripts/genimage.sh -c board/mister/de25nano/genimage-sdcard.cfg`;
 5. hands `sdcard-de25.img` to `scripts/check-sdcard-de25.sh`, whose nonzero exit fails the build.
 
@@ -452,10 +502,13 @@ gh attestation verify sdcard-de25.img.xz --owner mcfbytes   # optional: build pr
 xz -d sdcard-de25.img.xz                                     # -> sdcard-de25.img
 ```
 
-The same release also has the loose p1 files (`u-boot.itb`, `Image`,
-`socfpga_agilex5_de25nano.dtb`). To update only the boot partition of a card that already
-boots, copy those three over the files of the same name on `DE25BOOT`. It is hidden from Windows
-(§1), so do this from the board itself (`mount /dev/mmcblk0p1 /mnt`) or from Linux.
+The same release also has the loose boot files (`u-boot.itb`, `Image`,
+`socfpga_agilex5_de25nano.dtb`). On an installed exFAT card U-Boot boots the kernel from
+`linux/` on `MiSTer_Data`, so a kernel update means copying `Image` and the DTB over
+`/media/fat/linux/Image` and `/media/fat/linux/socfpga_agilex5_de25nano.dtb`, keeping them in
+step with the modules in `linux.img`. `u-boot.itb` goes on `DE25BOOT` (p1); copying `Image` and
+the DTB there too keeps the fallback boot (§1) current. Windows may show `DE25BOOT` (§1);
+otherwise use the board itself (`mount /dev/mmcblk0p1 /mnt`) or Linux.
 `bl31.bin` is already inside `u-boot.itb`, so do not copy it on its own.
 
 > **Writing erases the entire card.** All partitions, not just files. Identify the device with
@@ -510,9 +563,9 @@ old one.
 | 2 | **SPL loading `u-boot.itb`** from `mmc0` | The FAT/entry-1/filename contract failed. Confirm p1 is entry 1, FAT32, and holds `u-boot.itb` (the checker asserts all three), then suspect FIT signature policy (boot-chain §7 row 6). The factory SPL loads it [V, #318]. |
 | 3 | `NOTICE:  BL31:` lines, then the **`U-Boot 2026.07 …` banner**. The TF-A build option `SOCFPGA_UART_CONFIG=1` routes BL31's console to uart1, so the BL31 lines are expected and their absence is a finding ([`de25-uboot.md`](de25-uboot.md) §11) | The FIT loaded but its contents did not run: an ATF/U-Boot pairing problem, not a card-layout one (implementation-path §8 Q5). |
 | 4 | `Loading Environment from FAT` | **Stop and read boot-chain §7 rows 5/11/12 before proceeding.** `Loading Environment from UBI` means the U-Boot build has `ENV_IS_IN_UBI` compiled in, and the UBI attach path can **write QSPI on an environment LOAD**, with no `saveenv`. That is the brick-class hazard the whole posture is built around. |
-| 5 | **U-Boot picking up `extlinux/extlinux.conf`** on `mmc 0:1` and reporting the `de25` label | The extlinux bootmeth did not find or parse the file. The checker proves the file is there and parses; it cannot prove U-Boot's **search path** and **mmc device number** (§9). |
+| 5 | Installed card: two `bytes read` lines (`linux/Image` and the DTB from `mmc 0:2`), then `Starting kernel ...`, with no `Scanning mmc 0:1...` (hardware run owed). Install boot, or a missing exFAT kernel: **U-Boot picking up `extlinux/extlinux.conf`** on `mmc 0:1` and reporting the `de25` label | On an installed card, extlinux lines mean the exFAT load failed and the fallback ran (§1): check `/media/fat/linux/`. If extlinux is not found either, the bootmeth did not find or parse the file. The checker proves the file is there and parses; it cannot prove U-Boot's **search path** and **mmc device number** (§9). |
 | 6 | Kernel `Booting Linux on physical CPU`, then `earlycon` output | Kernel loaded but the console argument is wrong, or `Image`/DTB mismatch. |
-| 7 | **First boot only:** `[init] first-boot installer flag found`, then `[installer]` lines ending `installer flag spent` and a reboot (§3) | A `MiSTer INSTALLER: FAILED` banner names the step. p1 is untouched, so power-cycling re-runs it. |
+| 7 | **First boot only:** `[init] first-boot installer flag found`, then `[installer]` lines ending `installer flag spent` and a reboot (§3) | A `MiSTer INSTALLER: FAILED` banner names the step. p1 is untouched and the flag stays armed, so power-cycling re-runs it; only a cut between `mkfs` and the payload's rename needs a re-flash (§3). |
 | 7b | `[init] data partition mounted as exfat`, `[init] /media/fat = /dev/mmcblk0p2 (exfat)`, `[init] switching root` | A `MiSTer initramfs: BOOT FAILED` banner names the cause. "root device … did not appear" points at mmc0 under the SMMU (implementation-path §8 Q2), not at the card. |
 | 8 | `Welcome to MiSTer DE25-Nano (developer OS)` and a login prompt on `ttyS0` | getty/console mismatch. |
 
@@ -579,12 +632,15 @@ shipping anyone a card. The two rules that matter most:
 
 - **Partition table:** MBR (and no GPT signature at LBA 1), exactly three entries (boot, data,
   flag), no `0xA2`.
-- **p1:** `0x1c`, bootable, ≥ 512 MiB and genuinely FAT32 (read from the BPB, not trusted from
-  the type byte), labelled `DE25BOOT`. It holds the boot files, `de25-qspi/`, `de25-boot/` and
-  the payload (`mister-payload/`) **and nothing else**.
-- **Payload:** it gunzips to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
+- **p1:** `0x1c`, bootable, ≥ 63 MiB (≥ 512 MiB on the ext4 card) and genuinely FAT32 (read from
+  the BPB, not trusted from the type byte), labelled `DE25BOOT`. It holds the boot files,
+  `de25-qspi/` and `de25-boot/` **and nothing else**.
+- **Payload** (`mister-payload/linux/linux.img.gz` on p2): it gunzips to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
   present), labelled `rootfs` and `e2fsck -fn`-clean.
-- **p2:** `0x0c`, 1 MiB-aligned after p1, labelled `MISTERSETUP` and holding only `README.txt`.
+- **p2:** `0x0c`, 1 MiB-aligned after p1 and starting on a 64 MiB boundary, labelled
+  `MISTERSETUP`, holding `README.txt` and the payload (`mister-payload/`: Main, the Menu core, the
+  cores and their manifests, `menu.png`, `config/MENU.CFG`, `wallpapers/*.png`) **and nothing
+  else**.
 - **Entry 3:** `0xda` at LBA 1024 for 1024 sectors, with this build's flag sector there.
 - **`u-boot.itb`:** byte-identical to the build's own; `dumpimage -l` shows the FIT contract
   (`uboot` at `0x80200000`, `atf` at `0x80000000`, `fdt-0`, a default configuration signed
@@ -609,7 +665,9 @@ so:
 | The installer works on the board's real SD controller and a real card | §3 | **[V]**, one card, 2026-11-26 (#318). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
 | U-Boot's extlinux search path | [`de25-uboot.md`](de25-uboot.md) §9.1 | **[V]**: the built environment has `boot_prefixes="/ /boot/"` and `boot_syslinux_conf="extlinux/extlinux.conf"`, so `/extlinux/extlinux.conf` at the root of p1 is tried first |
 | A `uboot.env` on p1 is needed | [`de25-uboot.md`](de25-uboot.md) §10 | **No.** With `ENV_IS_IN_UBI` off, a missing file makes `env_fat_load()` load the built-in environment with no write anywhere. The checker's allow-list rejects `uboot.env`. |
-| Windows shows only `MiSTer_Data` | §1 | owed: insert an installed card in a Windows PC |
+| Windows shows only `MiSTer_Data` | §1 | **No**: Windows 11 (build 26300) gives the `0x1c` p1 a drive letter on a removable card (2026-12-17). Harmless: p1 holds boot files only |
+| U-Boot boots `linux/Image` and the DTB from the exFAT, and falls back to extlinux on p1 when they are missing | §1 | owed: hardware run |
+| The RAM-staged installer (payload on p2) on the board | §3 | owed: hardware run |
 | The card is **`mmc 0`** in U-Boot and **`mmcblk0`** in Linux | U-Boot track / DTS | The factory SPL's boot order names `/soc/mmc0@10808000` (boot-chain §2 step 4) and our DTS enables exactly one SD controller, but neither is a measurement. |
 | `u-boot.itb` is the **only** file the SPL wants | boot-chain §8.3 | `[V]` at the Kconfig level; `[U]` against the factory flash |
 | Altera's 26.3 SPL (in the flash after the update) loads our `u-boot.itb` from the hidden p1 | §2, [`de25-uboot.md`](de25-uboot.md) §14 | `[V]` owner's board, 2026-12-04 |

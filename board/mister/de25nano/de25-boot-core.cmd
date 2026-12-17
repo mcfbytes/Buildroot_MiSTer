@@ -3,7 +3,7 @@
 # (redirections, so the line is skipped) and no a && b || c (c never runs when a fails).
 # Any failure leaves the board dark and boots on; Linux learns the outcome from de25_boot.
 # No & either: the line is dropped.
-# Deleting /media/fat/menu.rbf turns it off: p1's copy is used only by the install boot.
+# Deleting /media/fat/menu.rbf turns it off: the payload copy on p2 is used only by the install boot.
 
 setenv de25_boot de25.boot_core=skipped
 setenv bc_ok yes
@@ -33,7 +33,7 @@ if test "${bc_ok}" = yes; then
     # At most 16 MiB plus one byte, so an oversized file is caught below, not run over.
     setenv bc_size 0
     if test "${bc_armed}" = yes; then
-        load mmc 0:1 ${bc_rbf} mister-payload/menu.rbf 1000001 && setenv bc_size ${filesize}
+        load mmc 0:2 ${bc_rbf} mister-payload/menu.rbf 1000001 && setenv bc_size ${filesize}
     else
         load mmc 0:2 ${bc_rbf} menu.rbf 1000001 && setenv bc_size ${filesize}
     fi

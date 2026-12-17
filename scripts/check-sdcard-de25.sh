@@ -33,8 +33,8 @@
 #     boot firmware: the factory SPL loads it BY NAME from a FAT filesystem on
 #     partition 1 (CONFIG_SPL_FS_FAT=y, SYS_MMCSD_FS_BOOT_PARTITION=1,
 #     docs/de25-boot-chain.md §2 step 4 / §8.3). `Image`, the DTB and
-#     `extlinux/extlinux.conf` are what U-Boot proper then needs, and
-#     `mister-payload/linux/linux.img.gz` is the installer's source. FAT32
+#     `extlinux/extlinux.conf` are what U-Boot proper needs until the exFAT
+#     holds linux/Image (first boot, and the fallback after it). FAT32
 #     specifically — not FAT16 — because the partition-type byte says FAT32 and
 #     a type byte that lies about its filesystem is how a card boots on one
 #     reader and not another.
@@ -76,11 +76,12 @@
 #     `extent` feature prove it is a real, untruncated ext4.
 #
 #  5b. p2 IS THE SETUP VOLUME AND ENTRY 3 IS AN ARMED FLAG. p2 is FAT labelled
-#     MISTERSETUP holding only README.txt (the installer keys on the label);
+#     MISTERSETUP, starts on 64 MiB, and holds README.txt and the installer's
+#     mister-payload/ (an allow-list; the installer keys on the label);
 #     entry 3 is type 0xda at LBA 1024 for 1024 sectors, and its first sector is
 #     mister-install-flag.bin, or stage 1 boots straight past the installer.
 #
-#  6. THE IMAGE FITS A BUDGET. 1 MiB + p1 (512 MiB) + p2 (16 MiB) ≈ 529 MiB.
+#  6. THE IMAGE FITS A BUDGET. 64 MiB + p2 (the payload + 30% + 32 MiB) ≈ 360 MiB.
 #     $EXPECT_MAX_IMAGE_BYTES defaults to 1 GiB:
 #     enough headroom that a modest rootfs bump does not trip it, tight enough
 #     that a runaway one does. Raise it deliberately, in the commit that grows
@@ -106,7 +107,7 @@
 #   $EXPECT_SETUP_LABEL     default MISTERSETUP
 #   $EXPECT_CONSOLE         default ttyS0,115200
 #   $EXPECT_MAX_IMAGE_BYTES default 1073741824 (1 GiB)
-#   $MIN_BOOT_PART_SECTORS  default 1048576 (512 MiB)
+#   $MIN_BOOT_PART_SECTORS  default 129024 (63 MiB); 1048576 (512 MiB) for the ext4 card
 #
 # Host tools: sfdisk (util-linux), mtools (mdir/mcopy/mlabel), e2fsprogs
 # (dumpe2fs/e2fsck), u-boot-tools (dumpimage), dtc, dd, cmp. Resolved from
@@ -153,6 +154,7 @@ esac
 if [ "$layout" = ext4 ]; then
 	DATA_PART_TYPE=83         # Linux; the rootfs itself, grown on first boot
 	EXPECT_PART_COUNT=2       # boot, root -- no installer flag
+	: "${MIN_BOOT_PART_SECTORS:=1048576}"   # 512 MiB
 	: "${EXPECT_MAX_IMAGE_BYTES:=1610612736}"
 fi
 
@@ -163,7 +165,8 @@ fi
 : "${EXPECT_SETUP_LABEL:=MISTERSETUP}"
 : "${EXPECT_CONSOLE:=ttyS0,115200}"
 : "${EXPECT_MAX_IMAGE_BYTES:=1073741824}"
-: "${MIN_BOOT_PART_SECTORS:=1048576}"
+: "${MIN_BOOT_PART_SECTORS:=129024}"    # 63 MiB: boot files only; the payload is on p2
+DATA_ALIGN_SECTORS=131072     # the exFAT card's p2 starts on 64 MiB, a multiple of every SD erase unit
 
 EXPECT_KERNEL_NAME=Image
 EXPECT_FIT_NAME=u-boot.itb
@@ -336,7 +339,7 @@ else
 	boot_type=$(field "$boot_line" type | tr 'A-F' 'a-f')
 	note "partition $BOOT_PART_NUM: start=$boot_start size=$boot_size(sectors) type=$boot_type"
 	if [ "$boot_type" = "$BOOT_PART_TYPE" ]; then
-		ok "partition $BOOT_PART_NUM type=0x$BOOT_PART_TYPE (hidden FAT32 LBA: no drive letter in Windows; the factory SPL reads it as partition 1)"
+		ok "partition $BOOT_PART_NUM type=0x$BOOT_PART_TYPE (hidden FAT32 LBA; the factory SPL reads it as partition 1)"
 	else
 		bad "partition $BOOT_PART_NUM type='$boot_type', expected '$BOOT_PART_TYPE' (0x1c hidden FAT32 LBA)"
 	fi
@@ -345,9 +348,9 @@ else
 		*) bad "partition $BOOT_PART_NUM is not marked bootable -- distro boot would also scan the user-writable p2 for extlinux.conf and boot.scr" ;;
 	esac
 	if [ "$boot_size" -ge "$MIN_BOOT_PART_SECTORS" ]; then
-		ok "partition $BOOT_PART_NUM size $boot_size sectors >= $MIN_BOOT_PART_SECTORS (512 MiB floor)"
+		ok "partition $BOOT_PART_NUM size $boot_size sectors >= $MIN_BOOT_PART_SECTORS ($((MIN_BOOT_PART_SECTORS / 2048)) MiB floor)"
 	else
-		bad "partition $BOOT_PART_NUM size $boot_size sectors < $MIN_BOOT_PART_SECTORS (512 MiB floor)"
+		bad "partition $BOOT_PART_NUM size $boot_size sectors < $MIN_BOOT_PART_SECTORS ($((MIN_BOOT_PART_SECTORS / 2048)) MiB floor)"
 	fi
 fi
 
@@ -370,6 +373,13 @@ else
 		ok "partition $DATA_PART_NUM starts after p1, on a 1 MiB boundary (the installer refuses anything else)"
 	else
 		bad "partition $DATA_PART_NUM start $data_start is not after p1 on a 1 MiB boundary"
+	fi
+	if [ "$layout" = exfat ]; then
+		if [ $(( data_start % DATA_ALIGN_SECTORS )) -eq 0 ]; then
+			ok "partition $DATA_PART_NUM starts on a 64 MiB boundary (every SD erase unit size divides it)"
+		else
+			bad "partition $DATA_PART_NUM start $data_start is not on a 64 MiB boundary"
+		fi
 	fi
 fi
 
@@ -404,6 +414,10 @@ fi
 mt() {  # mt TOOL ARGS... -- run an mtools binary against p1 at its byte offset
 	_tool=$1; shift
 	MTOOLS_SKIP_CHECK=1 "$_tool" -i "${img}@@${boot_offset}" "$@"
+}
+mt2() {  # mt2 TOOL ARGS... -- the same against p2, the exFAT card's setup volume
+	_tool=$1; shift
+	MTOOLS_SKIP_CHECK=1 "$_tool" -i "${img}@@$(( data_start * 512 ))" "$@"
 }
 
 if [ -z "$boot_start" ]; then
@@ -448,7 +462,6 @@ else
 			| LC_ALL=C sort -u > "$actual"
 		note "p1 holds $(wc -l < "$actual" | tr -d ' ') entries"
 		wanted="$EXPECT_FIT_NAME $EXPECT_KERNEL_NAME $EXPECT_DTB_NAME $EXTLINUX_PATH"
-		[ "$layout" = exfat ] && wanted="$wanted $PAYLOAD_IMG"
 		for want in $wanted; do
 			if grep -qxF "$want" "$actual"; then
 				ok "p1 holds $want"
@@ -482,17 +495,10 @@ else
 		if [ "$layout" = exfat ]; then
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
-				-e "$PAYLOAD_IMG" -e 'mister-payload/' -e 'mister-payload/linux/' \
-				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
-				-e 'mister-payload/menu.png' -e 'mister-payload/config/' -e 'mister-payload/config/MENU.CFG' \
 				-e 'de25-boot/' -e 'de25-boot/core.scr' -e 'de25-boot/boot.raw.gz' \
 				-e 'de25-boot/install.raw.gz' -e 'de25-boot/install-flag.bin' \
 				-e 'de25-qspi/' -e 'de25-qspi/flash.scr' -e 'de25-qspi/write-on-boot.rpd' \
 				-e 'de25-qspi/write-on-boot.txt' "$actual" || true)
-			# Cores for /media/fat/_Console, _Computer and _Utility (package/de25-cores): a core and its manifest only.
-			extras=$(printf '%s\n' "$extras" |
-				grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
-				grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
 		else
 			extras=$(grep -vxF -e "$EXPECT_FIT_NAME" -e "$EXPECT_KERNEL_NAME" \
 				-e "$EXPECT_DTB_NAME" -e "$EXTLINUX_PATH" -e 'extlinux/' \
@@ -771,14 +777,14 @@ check_rootfs_ext4() {  # check_rootfs_ext4 FILE WHAT -- label, ext4 features, fs
 # --- the payload: this build's rootfs, gzipped ---------------------------------
 if [ "$layout" = ext4 ]; then
 	: # no payload: p2 itself is checked below
-elif [ -z "$boot_start" ]; then
-	bad "cannot inspect the payload -- partition $BOOT_PART_NUM was not found above"
+elif [ -z "$data_start" ]; then
+	bad "cannot inspect the payload -- partition $DATA_PART_NUM was not found above"
 else
 	gz="$work/linux.img.gz"
 	p2="$work/linux.img"
-	if mt "$mcopy_bin" "::/$PAYLOAD_IMG" "$gz" > "$work/mcopy-gz.out" 2> "$work/mcopy-gz.err" &&
+	if mt2 "$mcopy_bin" "::/$PAYLOAD_IMG" "$gz" > "$work/mcopy-gz.out" 2> "$work/mcopy-gz.err" &&
 	   gzip -dc "$gz" > "$p2" 2> "$work/gunzip.err"; then
-		ok "p1's $PAYLOAD_IMG gunzips cleanly"
+		ok "p2's $PAYLOAD_IMG gunzips cleanly"
 		ref_rootfs="$ref_dir/rootfs.ext4"
 		if [ -f "$ref_rootfs" ]; then
 			if cmp -s "$p2" "$ref_rootfs"; then
@@ -792,7 +798,7 @@ else
 		check_rootfs_ext4 "$p2" "the payload's linux.img"
 		rm -f "$gz" "$p2"
 	else
-		bad "could not read and gunzip $PAYLOAD_IMG from p1"
+		bad "could not read and gunzip $PAYLOAD_IMG from p2"
 		cat "$work/mcopy-gz.err" "$work/gunzip.err" 2>/dev/null | sed 's/^/    /' >&2
 	fi
 fi
@@ -824,11 +830,23 @@ else
 		bad "could not read p2's volume label -- p2 is not a FAT filesystem"
 	fi
 	if MTOOLS_SKIP_CHECK=1 "$mdir_bin" -i "${img}@@${data_offset}" -b -/ :: > "$work/mdir2.out" 2>&1; then
-		p2_files=$(tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' -e '/^$/d' | LC_ALL=C sort -u | tr '\n' ' ')
-		if [ "$p2_files" = "README.txt " ]; then
-			ok "p2 holds README.txt and nothing else"
+		# README.txt plus the payload, which the installer installs file by file: an allow-list.
+		p2_extras=$(tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' -e '/^$/d' | LC_ALL=C sort -u |
+			grep -vxF -e README.txt -e 'mister-payload/' -e 'mister-payload/linux/' -e "$PAYLOAD_IMG" \
+				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
+				-e 'mister-payload/menu.png' -e 'mister-payload/config/' -e 'mister-payload/config/MENU.CFG' |
+			grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
+			grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
+		if tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep -qxF README.txt; then
+			ok "p2 holds README.txt"
 		else
-			bad "p2 holds '$p2_files', expected only README.txt"
+			bad "p2 has no README.txt"
+		fi
+		if [ -z "$p2_extras" ]; then
+			ok "p2 holds README.txt and the installer payload, nothing else"
+		else
+			bad "p2 holds entries outside its allow-list:"
+			printf '%s\n' "$p2_extras" | sed 's/^/    + /' >&2
 		fi
 	else
 		bad "could not list p2's files"

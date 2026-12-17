@@ -120,7 +120,8 @@ generation's `.jic` instead ([`user/de25-recovery.md`](user/de25-recovery.md)).
 5. **U-Boot loads the Menu core on every boot.** Preboot runs `de25-boot/core.scr`
    ([`de25-uboot.md`](de25-uboot.md) §15). Runs on the owner's board on every boot **[V]**:
    1. Write `de25-boot/core-trying` on p1 before the first load (the off switch, below).
-   2. Load `/media/fat/menu.rbf` (exFAT p2; on the install boot, p1's `mister-payload/menu.rbf`).
+   2. Load `/media/fat/menu.rbf` (exFAT p2; on the install boot, `mister-payload/menu.rbf` on the
+      shipped p2, the FAT `MISTERSETUP`).
       It must be between 64 KiB and 16 MiB.
    3. Check the core's HPS IO hash against the flash's (read at `0x200348` with `sdmflash read`,
       or, when the SDM refuses that on generation 1, with the read-only `qspiread`). On a mismatch
@@ -138,8 +139,11 @@ generation's `.jic` instead ([`user/de25-recovery.md`](user/de25-recovery.md)).
    reaches Linux leaves `de25-boot/core-trying`, and later boots skip the load until it is
    deleted; Linux's stage-1 hook (`boot-core`) writes `core-ok`. Deleting `/media/fat/menu.rbf`
    turns the boot load off. ItsAlive is not used for these pictures.
-6. **Linux** boots: `extlinux.conf` on p1 names the kernel `Image` and the DTB, also on p1; the
-   root is `linux/linux.img` on the exFAT p2, loop-mounted by stage 1. Main adopts the Menu core: it takes over `RUN` and the
+6. **Linux** boots: U-Boot's `bootcmd` loads `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb`
+   from the exFAT p2 (as on the DE10) and boots them with `CONFIG_BOOTARGS ${de25_boot} ${v}`; if
+   either is missing (the install boot, the ext4 card, recovery) it runs distro boot, where
+   `extlinux.conf` on p1 names p1's `Image` and DTB (2026-12-17; hardware run owed for the exFAT
+   branch). The root is `linux/linux.img` on the exFAT p2, loop-mounted by stage 1. Main adopts the Menu core: it takes over `RUN` and the
    scan-out and moves `BASE` to fb0 at `0xA000_1000`. It uses `/dev/fb0` and the `/dev/mister`
    UIO nodes (`ddr-aperture` for its three 8 MiB slots), never `/dev/mem`. Before reboot or
    shutdown the fabric DDR master is stopped (the installer runs `boot-core quiesce`;
@@ -161,11 +165,12 @@ raw-partition lore in [`boot-chain.md`](boot-chain.md) §2 does not transfer.
 | SDM firmware | QSPI | Altera 26.3 image, written once on the first boot (§6) |
 | Phase-1 HPS bitstream, including all DDR/pinmux handoff | QSPI | same image; not overridable from our build **[V RB-boot]** |
 | FSBL = Altera's U-Boot SPL | QSPI, embedded in the phase-1 image | same image |
-| `u-boot.itb` (BL31 + U-Boot + DTB) | SD, hidden FAT p1 (type `0x1c`) | ours, per release |
+| `u-boot.itb` (BL31 + U-Boot + DTB) | SD, FAT p1 (type `0x1c`, 63 MiB) | ours, per release |
 | U-Boot environment | FAT (`mmc0:1`) is the only location compiled in; mainline's UBI fallback in QSPI is turned off in our build (§7 row 5). No `uboot.env` is shipped, so the compiled-in environment applies ([`de25-uboot.md`](de25-uboot.md) §10) | ours **[V defconfig, RB-boot log, `uboot.fragment`]** |
 | `de25-qspi/` (`flash.scr`, request, saved flash) and `de25-boot/` (`core.scr`, pictures) | SD, p1 | ours |
-| Kernel `Image`, DTB, `extlinux/extlinux.conf` | SD, p1 | ours, per release |
-| Menu core `menu.rbf`, `menu.json` | `/media/fat` on exFAT p2; copy on p1 for the install boot | ours, per release |
+| Kernel `Image`, DTB | `linux/` on exFAT p2 (what U-Boot boots on an installed card, copied there by the installer); also on p1, with `extlinux/extlinux.conf`, for the install boot and the fallback | ours, per release |
+| Installer payload (`mister-payload/`) | SD, the shipped FAT p2 `MISTERSETUP`; removed by the install | ours, per release |
+| Menu core `menu.rbf`, `menu.json` | `/media/fat` on exFAT p2; on the install boot, `mister-payload/` on the shipped p2 | ours, per release |
 | Rootfs | `linux/linux.img` on exFAT p2 | ours, per release |
 | Main | `/media/fat/MiSTer` | prebuilt, per release |
 

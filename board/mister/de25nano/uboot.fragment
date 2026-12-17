@@ -235,7 +235,7 @@ CONFIG_MTD=y
 #
 # So SPL STAYS COMPILED, and NOTHING OF IT IS SHIPPED. That is enforced
 # positively rather than by omission: BR2_TARGET_UBOOT_SPL is not set in
-# configs/fragments/de25nano.fragment, so Buildroot copies no spl/* file into
+# configs/mister_de25nano_defconfig, so Buildroot copies no spl/* file into
 # images/, and the Makefile's `de25` assertions name u-boot.itb and bl31.bin
 # and nothing else. The factory SPL in QSPI remains untouched, which is the
 # posture-1 contract.
@@ -294,13 +294,15 @@ CONFIG_FS_EXFAT=y
 #           append console=ttyS0,115200 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait
 CONFIG_DISTRO_DEFAULTS=y
 #
-# Fallback bootargs. With extlinux these are REPLACED by the config's `append`
-# line, so this string is only used if something boots the kernel by hand from
-# the U-Boot prompt. The stock socfpga_agilex5_defconfig ships a ramdisk-and-
-# nosmp string aimed at Simics emulation; leaving that in place would make a
-# manual `booti` do something surprising on real hardware.
+# Kernel and DTB from the exFAT's linux/, as on the DE10; extlinux on p1 is the fallback
+# (first boot, ext4 card). BOOTARGS must equal post-image.sh's (it checks); u-boot.txt may set v.
 CONFIG_USE_BOOTARGS=y
-CONFIG_BOOTARGS="console=ttyS0,115200 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait mem=479M"
+CONFIG_BOOTARGS="root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0"
+CONFIG_BOOTCOMMAND="if load mmc 0:2 ${kernel_addr_r} linux/Image && load mmc 0:2 ${fdt_addr_r} linux/socfpga_agilex5_de25nano.dtb; then setenv bootargs ${bootargs} ${de25_boot} ${v}; booti ${kernel_addr_r} - ${fdt_addr_r}; fi; run distro_bootcmd"
+#
+# Partition tooling for the console: gpt, and partition type GUIDs in part/gpt output.
+CONFIG_CMD_GPT=y
+CONFIG_PARTITION_TYPE_GUID=y
 
 ################################################################################
 # The one-time QSPI update: sdmflash, through the SDM (ADR 0035, de25-uboot.md §14)

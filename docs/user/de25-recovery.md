@@ -10,8 +10,8 @@
 - The board shows no sign of life with any SD card, after a first boot that was interrupted
   ([`de25-first-boot.md`](de25-first-boot.md)).
 - The board's HPS LED blinks fast and never stops after a card's first boot: the flash write
-  failed after the flash was erased. The old flash is saved on the card's hidden first
-  partition as `de25-qspi/saved-<number>.rpd` (TBD: how to program that file from a PC).
+  failed after the flash was erased. The old flash is saved on the card's first partition
+  (`DE25BOOT`) as `de25-qspi/saved-<number>.rpd` (TBD: how to program that file from a PC).
 - You want the board back in factory state: for Terasic's demos, or for resale.
 
 **The board is not damaged in any of these cases.** The flash chip can always be rewritten over

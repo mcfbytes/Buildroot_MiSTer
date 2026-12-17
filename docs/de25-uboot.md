@@ -263,13 +263,19 @@ SPL is deferred (ADR 0035 gate B6).
 - `CONFIG_FS_FAT` / `CONFIG_CMD_FAT` (implied by `BOOT_DEFAULTS_CMDS`, restated because the env and
   the boot path depend on them).
 - `CONFIG_FS_EXFAT=y` (mainline gained `fs/exfat` in `b86a651b64`, 2025-03-17): U-Boot reads the
-  exFAT p2, where `menu.rbf` lives (§15).
+  exFAT p2, where `menu.rbf` (§15) and, on an installed card, the kernel and DTB in `linux/` live
+  (§9).
 - `CONFIG_DISTRO_DEFAULTS=y` (restated because upstream marks it deprecated; a migration to
   `BOOTSTD_DEFAULTS` starts at this line).
 - `CONFIG_CMD_FPGA` (on in the resolved config from the stock defconfig's defaults; the fragment does
   not set it) and the `bridge` command (`arch/arm/mach-socfpga/misc.c`), for the boot-core load (§15).
-- A sane `CONFIG_BOOTARGS` replacing the stock ramdisk/`nosmp`/Simics string. It is only a
-  hand-boot fallback: extlinux's `append` replaces it (§9.2).
+- `CONFIG_BOOTCOMMAND` and `CONFIG_BOOTARGS` (2026-12-17): boot `linux/Image` and the DTB from
+  the exFAT p2 with `CONFIG_BOOTARGS` plus `${de25_boot}` and `${v}`, as on the DE10, else run
+  `distro_bootcmd` (extlinux on p1). `CONFIG_BOOTARGS` is the full exFAT-card command line,
+  replacing the stock ramdisk/`nosmp`/Simics string; `post-image.sh` fails the build if it differs
+  from extlinux's `append` minus `${de25_boot}` (§9).
+- `CONFIG_CMD_GPT` and `CONFIG_PARTITION_TYPE_GUID`: partition tooling at the console only (`gpt`,
+  type GUIDs in `part` output). The card stays MBR ([`de25-sdcard.md`](de25-sdcard.md) §4).
 
 ---
 
@@ -778,20 +784,34 @@ power-on
                  - DRAM from /memory in its own DTB (1 GiB @ 0x80000000)
                  - env from mmc 0:1 /uboot.env  (FAT; absent is fine, see §10)
                  - preboot: de25-qspi/flash.scr (§14), then de25-boot/core.scr (§15)
-                 - bootcmd = "run distro_bootcmd", boot_targets = "mmc0"
-                   -> scans mmc 0, partition 1
-                   -> finds /extlinux/extlinux.conf   (prefix "/" is tried first)
-                   -> loads /Image and /socfpga_agilex5_de25nano.dtb
-                   -> booti with the extlinux "append" line as bootargs
+                 - preboot, last: env import of mmc 0:2 linux/u-boot.txt (ethaddr, v)
+                 - bootcmd: load mmc 0:2 linux/Image and linux/socfpga_agilex5_de25nano.dtb
+                   -> both loaded (an installed exFAT card):
+                      booti with CONFIG_BOOTARGS ${de25_boot} ${v}
                       -> Linux, root=/dev/mmcblk0p2 loop=linux/linux.img
-                         (the kernel pin is in configs/mister_de25nano_defconfig)
+                   -> either missing (install boot, ext4 card, recovery):
+                      run distro_bootcmd, boot_targets = "mmc0"
+                      -> scans mmc 0, partition 1
+                      -> finds /extlinux/extlinux.conf   (prefix "/" is tried first)
+                      -> loads /Image and /socfpga_agilex5_de25nano.dtb
+                      -> booti with the extlinux "append" line as bootargs
+                         -> Linux, root=/dev/mmcblk0p2 loop=linux/linux.img
+                 (the kernel pin is in configs/mister_de25nano_defconfig)
 ```
+
+2026-12-17: the exFAT branch is new, mirroring the DE10, whose U-Boot loads `linux/zImage_dtb`
+from the data partition. The installer copies `Image` and the DTB from p1 into `linux/`
+([`de25-sdcard.md`](de25-sdcard.md) §3), so after the install the exFAT copy boots; updating the
+kernel means replacing `/media/fat/linux/Image` and the DTB, in step with `linux.img`'s modules.
+p1's copies and `extlinux.conf` remain the install-boot path and the recovery path. Hardware run
+owed for the exFAT branch.
 
 ### 9.1 The exact environment we ship
 
 Read from `u-boot-initial-env` of the shipped build tree (`make u-boot-initial-env` in
 `output-de25/build/uboot-2026.07`) **[V]**; the table was read before `CONFIG_PREBOOT` was added, so
-`preboot` is [U] there:
+`preboot` is [U] there. `bootcmd` and `bootargs` have changed since (2026-12-17; §4 and §9 above give
+the fragment's values) and have not been re-read from a built environment [U]:
 
 ```
 bootcmd=run distro_bootcmd
@@ -819,8 +839,9 @@ first** **[V]**.
 | Item | State | Note |
 |---|---|---|
 | p1 FAT32, MBR (no GPT), label `DE25BOOT`, type `0x1c` (hidden) | yes | U-Boot reads FAT on an MBR/DOS partition table (`CONFIG_DOS_PARTITION`). The label is not used by U-Boot. `part_dos.c` accepts type `0x1c` like any non-zero type ([`de25-sdcard.md`](de25-sdcard.md) §1) |
-| p1 holds `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `/extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` | yes | `/extlinux/...`, **not** `/boot/extlinux/...`; `/` is the first prefix tried |
-| append `root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0 ${de25_boot}` | yes | extlinux's `append` **replaces** `bootargs` entirely; the fragment's `CONFIG_BOOTARGS` is only a hand-boot fallback. `${de25_boot}` is expanded by U-Boot (§15). `mem=479M` keeps Linux below the MiSTer windows at `0x9DF0_0000` **[V `post-image.sh`]**. `net.ifnames=0` keeps `eth0` once `ethaddr` fixes the MAC: eudev names a permanent address `enx<mac>` **[V, owner's board, 2026-12-04]**. `vt.global_cursor_default=0` hides fbcon's cursor, which otherwise blinks top left in Main's picture (same memory as `fb0`) **[V, owner's board]** |
+| p1 holds `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `/extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` | yes | `/extlinux/...`, **not** `/boot/extlinux/...`; `/` is the first prefix tried. p1 is 63 MiB; the installer payload is on the shipped p2 ([`de25-sdcard.md`](de25-sdcard.md) §1) |
+| installed exFAT p2 holds `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` | yes, written by the installer | what `bootcmd` boots; if either is missing, extlinux on p1 boots instead |
+| append `root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0 ${de25_boot}` | yes | extlinux's `append` **replaces** `bootargs` entirely. The exFAT branch of `bootcmd` uses the fragment's `CONFIG_BOOTARGS`, the same line without `${de25_boot}`, and appends `${de25_boot} ${v}`; `post-image.sh` fails the build if the two differ. `${de25_boot}` is expanded by U-Boot (§15). `mem=479M` keeps Linux below the MiSTer windows at `0x9DF0_0000` **[V `post-image.sh`]**. `net.ifnames=0` keeps `eth0` once `ethaddr` fixes the MAC: eudev names a permanent address `enx<mac>` **[V, owner's board, 2026-12-04]**. `vt.global_cursor_default=0` hides fbcon's cursor, which otherwise blinks top left in Main's picture (same memory as `fb0`) **[V, owner's board]** |
 | SD enumerates as **`mmc 0`** | yes | the board DTS declares `aliases { mmc0 = &mmc; }`; `boot_targets=mmc0`, `bootcmd_mmc0=devnum=0`, `ENV_FAT_DEVICE_AND_PART="0:1"` all agree |
 | kernel format | **`Image`**, uncompressed | `BR2_LINUX_KERNEL_IMAGE=y`. Switching to `Image.gz` would change three files at once |
 | **MBR boot flag** | on p1 only | `scan_dev_for_boot_part` runs `part list mmc 0 -bootable devplist` and falls back to `devplist=1` only when **nothing** is bootable **[V, built env]**, so the flag *selects* which partition is scanned. `genimage-sdcard.cfg` sets `bootable = "true"` on **p1 only** **[V]**. Rule: p1 bootable or nothing bootable; never p2 |
@@ -878,8 +899,9 @@ Then, in order:
 | `MMC:  mmc0@10808000: 0` | the SD controller bound and is device 0 |
 | `DE25 QSPI update: …` lines | §14 ran (first boot only) |
 | `DE25: Menu loaded and released; picture on` (or a `*** DE25: … ***` line saying why not) | §15 ran |
-| `Scanning mmc 0:1...` / `Found /extlinux/extlinux.conf` | §9's boot path |
-| `Retrieving file: /Image` … `Retrieving file: /socfpga_agilex5_de25nano.dtb` | the card layout matches |
+| installed card: two `bytes read` lines (`linux/Image`, then the DTB, from `mmc 0:2`), then straight to the DTB lines below | §9's exFAT branch (hardware run owed) |
+| `Scanning mmc 0:1...` / `Found /extlinux/extlinux.conf` | §9's extlinux path: the install boot, the ext4 card, or an installed card whose exFAT kernel is missing |
+| `Retrieving file: /Image` … `Retrieving file: /socfpga_agilex5_de25nano.dtb` | the extlinux path found p1's files |
 | `Loading Device Tree to 00000000XXXXXXXX` | the address must be below `0x9DF0_0000` (§6.3); PREBOOT sets `fdt_high` for it. At or above it, the DTB is in the FPGA reservations and a core's DDR writes corrupt it |
 | `Starting kernel ...` | hand-off to Linux 7.4-rc5 |
 
@@ -1105,7 +1127,7 @@ Steps, in order:
    A load that returned (refused, or stopped by a later check) removes `core-trying` at once: it did
    not hang. The switch guards only the first load.
 2. **The core.** `menu.rbf` from the data partition's root (`/media/fat/menu.rbf`, exFAT p2, as on the
-   DE10), or, on the install boot only, `mister-payload/menu.rbf` on p1. Deleting
+   DE10), or, on the install boot only, `mister-payload/menu.rbf` on the shipped p2 (`MISTERSETUP`). Deleting
    `/media/fat/menu.rbf` (from any PC) turns the whole step off. The size must be between 64 KiB and
    16 MiB, or it is not loaded.
 3. **Pairing.** The core's HPS IO hash (pointer at `0x408`, hash at +`0x374`) must equal the one in
@@ -1128,8 +1150,9 @@ Steps, in order:
    until it is set **[V, owner's board, 2026-12-04]**. Written before the 0.5 s, it left the HDMI
    status stuck at `0x0800_0000` with no picture, and neither a re-walk nor a toggle recovered it.
    The Menu core writes DDR after its release, whatever GPO holds (§6.3's DTB corruption).
-8. **`de25_boot`** becomes `de25.boot_core=loaded` (`skipped` otherwise); `extlinux.conf`'s `append`
-   carries `${de25_boot}`, which U-Boot expands.
+8. **`de25_boot`** becomes `de25.boot_core=loaded` (`skipped` otherwise); `bootcmd`'s exFAT branch
+   appends it to `bootargs`, and `extlinux.conf`'s `append` carries `${de25_boot}`, which U-Boot
+   expands.
 
 **Linux side.** Stage 1's `boot-core` hook runs only on `de25.boot_core=loaded`, and only marks
 `core-ok`. The card ships a prebuilt Main (`package/de25-main`, static aarch64) as

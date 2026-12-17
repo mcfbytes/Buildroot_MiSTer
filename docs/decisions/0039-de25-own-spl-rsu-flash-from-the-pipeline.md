@@ -1,6 +1,6 @@
 # ADR 0039 — DE25-Nano: our own SPL in an RSU flash, built by the release pipeline
 
-**Status:** Proposed (2026-12-17). Nothing here has run on a board yet; §5 lists the gates.
+**Status:** Proposed (2026-12-17). Gates R1 and R2 ran on the bench the same day (§6).
 **Amends:** [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold). This keeps its RSU
 layout and gates, and adds two things it lacked: our own SPL, and a way to build the flash image in
 CI without a Quartus compile.
@@ -132,7 +132,28 @@ The owner's generation-1 board, which has an HPS-owned flash, moves by JTAG (ADR
 R7 and the script checks run on the build host and in CI. R1–R6 need the owner, the board and
 JTAG, and start from Altera's or Terasic's image written back by JTAG.
 
-## 6. Alternatives
+## 6. Bench results
+
+*2026-12-17, the owner's board. Images written by JTAG; the board went back to generation 1 by JTAG
+afterwards.*
+
+| Gate | Result |
+|---|---|
+| R1 | **Pass, with one finding.** The HPS-owned RSU image with Altera's SPL boots to Linux from the step-1 card. So the RSU layout did not cause ADR 0037's G3 failure; SDM ownership is the remaining suspect. `smc 0xC200000B` returns `0x400000`: the SDM booted slot P1, with no error. **Finding:** the boot core refused `menu.rbf`. `core.scr` reads the HPS IO hash at the fixed offset `0x200000` + `0x348`. On the RSU layout that offset holds the decision-firmware data, and the running image's hash is at the slot's offset + `0x6A348` (`0x46A348` for P1, `0x27A348` for the factory image) |
+| R2 | **Pass, from U-Boot.** `smc 0xC200000C 0x400000` (TF-A stores the slot), then `reset` (PSCI): TF-A sends `RSU_IMAGE_UPDATE` and the board restarts from P1 as from power-on, with no power cycle. `sdmflash reconfig 0x400000`, which sends the mailbox command directly, is refused (call status 4, mailbox status `0x9`); the reset path is the one to use. Run once; the ten-run count waits for the Linux route |
+
+What R1 and R2 add to the work:
+
+- **The boot core reads the running slot.** U-Boot's `smc` prints its result but cannot store it,
+  so a small `sdmflash` subcommand sets the running image's offset in an environment variable.
+  `core.scr` then reads the hash at that offset + `0x6A348`, or at `0x200000` + `0x348` on a
+  standard layout. Trying the candidate offsets in turn is not an option: a core accepted
+  against the wrong image can wedge the SDM.
+- **Linux gets the RSU driver.** `CONFIG_INTEL_STRATIX10_RSU` is off in the DE25 kernel. The
+  `stratix10-rsu` device exists without it, but nothing binds to it, so `reboot_image` is not
+  there yet.
+
+## 7. Alternatives
 
 - **Keep the step-1 card.** It works on every board today, keeps a 63 MiB p1, and needs a power
   cycle after every flash write.

@@ -3,6 +3,7 @@
 **Status:** On hold (2026-12-05). Accepted 2026-12-04, then G3 failed on the board with Altera's SPL
 (§5), and the owner chose to stay on Altera's stock generation 1, preferring vendor firmware to our
 own build. The board runs generation 1.
+**Amended by:** [ADR 0039](0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (proposed): our own SPL, built in CI.
 **Amends:** [ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md) D6, D6a and D6b. This turns
 D6b from a goal into a plan with gates, for the owner to accept or reject.
 **Source of record:** the owner's bench, 2026-12-04, the first day on generation 1 (ADR 0035

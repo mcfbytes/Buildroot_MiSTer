@@ -42,6 +42,7 @@ fat_type=""; stage="starting up"; cores_skipped="no"; card_state=""
 
 # TEST-ONLY interruption knob; see stop_after().
 stop_after_stage=""
+test_au=""                              # mister_installer_au=, honoured only with the test hook
 
 # First-boot splash (HDMI, console UI, hps_led0): docs/installer-init.md#first-boot-splash.
 # >>> SPLASH SECTION BEGIN -- scripts/test-installer-splash.sh extracts everything
@@ -489,6 +490,7 @@ for tok in "$@"; do
 	# Test hook: user-reachable via u-boot.txt's $v, so stop_after() also requires
 	# the initramfs marker file.
 	mister_installer_stop_after=*) stop_after_stage="${tok#mister_installer_stop_after=}" ;;
+	mister_installer_au=*) test_au="${tok#mister_installer_au=}" ;;
 	# HDMI mode knob: 480p for a sink that refuses 720p. User-reachable via $v and
 	# harmless by construction, so the cmdline alone may gate it.
 	mister_installer_video=*) splash_hdmi_mode="${tok#mister_installer_video=}" ;;
@@ -667,17 +669,30 @@ outside_p1() {
 
 # trim_free -- discard p1's free clusters in chunks under a time budget. Advisory and
 # never fatal, except when a sector outside p1 changed (docs/installer-init.md#free-space-trim).
+# pick_au -- the card's AU (preferred_erase_size) if SD allows it, else 4 MiB. Sets au and card_au.
+pick_au() {
+	card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
+	[ -n "$test_au" ] && [ -e /.installer-test-hook ] && card_au="$test_au"   # QEMU has no AU
+	case "$card_au" in
+	1048576|2097152|4194304|8388608|12582912|16777216|25165824|33554432|67108864) au="$card_au" ;;
+	*) au=4194304 ;;
+	esac
+}
+
 trim_free() {
+	[ -n "${au:-}" ] || pick_au   # a resumed install skips the mkfs that sets it
 	_max="$(cat "/sys/block/$disk_name/queue/discard_max_bytes" 2>/dev/null)" || _max=""
 	if [ "$_max" = 0 ]; then
 		log "trim: skipped -- $DISK does not support discard"
 		return 0
 	fi
 	# Boot sector: ClusterCount @92, BytesPerSectorShift @108, SectorsPerClusterShift @109.
+	_heap="$(hexdump -s 88 -n 4 -e '1/4 "%u"' "$P1" 2>/dev/null)"
 	_count="$(hexdump -s 92 -n 4 -e '1/4 "%u"' "$P1" 2>/dev/null)"
 	_bps="$(hexdump -s 108 -n 1 -e '1/1 "%u"' "$P1" 2>/dev/null)"
 	_shift="$(hexdump -s 109 -n 1 -e '1/1 "%u"' "$P1" 2>/dev/null)"
-	for _v in "$_bps" "$_shift"; do case "$_v" in ''|*[!0-9]*) _count="" ;; esac; done
+	read -r _p1s < "/sys/class/block/${P1#/dev/}/start" 2>/dev/null || _p1s=""
+	for _v in "$_bps" "$_shift" "$_heap" "$_p1s"; do case "$_v" in ''|*[!0-9]*) _count="" ;; esac; done
 	case "$_count" in ''|*[!0-9]*) _count="" ;; esac
 	if [ -z "$_count" ] || [ "$_bps" -lt 9 ] || [ "$_bps" -gt 12 ] || [ $((_bps + _shift)) -gt 25 ]; then
 		log "trim: skipped -- cannot read the exFAT geometry of $P1"
@@ -686,29 +701,36 @@ trim_free() {
 	# FITRIM's byte range counts from cluster 0; the heap is clusters 2..count+1.
 	_clu=$(( 1 << (_bps + _shift) ))
 	_end=$(( (_count + 2) * _clu ))
+	# Chunks are whole AUs and their edges fall on the card's AU boundaries (offset 0 = disk byte _base).
+	_base=$(( (_p1s + (_heap << (_bps - 9))) * 512 - 2 * _clu ))
+	_min=$(( (TRIM_CHUNK_MIN + au - 1) / au * au )); _mx=$(( TRIM_CHUNK_MAX / au * au ))
+	[ "$_mx" -ge "$_min" ] || _mx="$_min"
 	outside_p1 /run/trim.before || { log "trim: skipped -- cannot snapshot the sectors outside $P1"; return 0; }
 
-	_t0="$(splash_uptime)"; _off=0; _chunk="$TRIM_CHUNK_MIN"; _trimmed=0; _why="done"
+	_t0="$(splash_uptime)"; _off=0; _chunk="$_min"; _trimmed=0; _why="done"
+	_first=$(( (au - _base % au) % au ))   # up to the first AU boundary, then whole AUs
+	log "trim: chunks of whole $((au >> 20)) MiB AUs, the first ending on an AU boundary"
 	splash_pulse_start
 	while [ "$_off" -lt "$_end" ]; do
 		_c0="$(splash_uptime)"
-		if ! _out="$(fstrim -v -o "$_off" -l "$_chunk" /mnt/dst 2>&1)"; then
+		_len="$_chunk"; [ "$_first" -gt 0 ] && _len="$_first"
+		if ! _out="$(fstrim -v -o "$_off" -l "$_len" /mnt/dst 2>&1)"; then
 			_why="stopped by an error: $_out"
 			break
 		fi
 		_n="${_out##*: }"; _n="${_n%% *}"   # "/mnt/dst: N bytes trimmed"
 		case "$_n" in ''|*[!0-9]*) _n=0 ;; esac
 		_trimmed=$((_trimmed + _n))
-		_off=$((_off + _chunk))
+		_off=$((_off + _len)); _first=0
 		# More than the range asked for: the bitmap search wrapped, so nothing past _off is free.
-		if [ "$_n" -gt $((_chunk + 2 * _clu)) ]; then
+		if [ "$_n" -gt $((_len + 2 * _clu)) ]; then
 			_why="done (no free space past $((_off >> 20)) MiB)"
 			_off="$_end"
 			break
 		fi
 		_dt=$(( $(splash_uptime) - _c0 ))
-		if [ "$_dt" -le 1 ] && [ "$_chunk" -lt "$TRIM_CHUNK_MAX" ]; then _chunk=$((_chunk * 2)); fi
-		if [ "$_dt" -ge 4 ] && [ "$_chunk" -gt "$TRIM_CHUNK_MIN" ]; then _chunk=$((_chunk / 2)); fi
+		if [ "$_dt" -le 1 ] && [ $((_chunk * 2)) -le "$_mx" ]; then _chunk=$((_chunk * 2)); fi
+		if [ "$_dt" -ge 4 ] && [ "$_chunk" -gt "$_min" ]; then _chunk=$((_chunk / 2 / au * au)); [ "$_chunk" -ge "$_min" ] || _chunk="$_min"; fi
 		if [ $(( $(splash_uptime) - _t0 )) -ge "$TRIM_BUDGET" ] && [ "$_off" -lt "$_end" ]; then
 			_why="stopped at the ${TRIM_BUDGET}s budget"
 			break
@@ -1049,12 +1071,7 @@ stop_after bootloader
 splash_step 6 "formatting (exFAT)"
 stage="formatting $P1 as exFAT"
 # FAT and cluster heap on the card's AU boundaries (docs/installer-init.md#exfat-geometry).
-card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
-case "$card_au" in
-1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
-25165824) au=8388608 ;;   # SDXC's 24 MiB AU: its largest power-of-two divisor (12 MiB -> 4 MiB)
-*) au=4194304 ;;
-esac
+pick_au
 log "exFAT aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"
 require_armed "format $P1"
 "$MKFS_EXFAT" -n "$DATA_LABEL" -b "$au" --pack-bitmap "$P1" || rescue "mkfs.exfat on $P1 failed"

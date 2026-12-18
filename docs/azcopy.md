@@ -532,6 +532,17 @@ It also means two things you have to remember:
    forgotten. Either path is safe: a `go.sum`-verified module is byte-identical
    whichever source served it.
 
+4. **A bump can be blocked by Buildroot's Go version.** AzCopy raises the `go` line in
+   its `go.mod` with its own releases, and Buildroot vendors and builds with
+   `GOTOOLCHAIN=local`, so a `go` line newer than the pinned tree's `GO_VERSION` fails
+   with `go: go.mod requires go >= X (running go Y; GOTOOLCHAIN=local)` — in case 7 and
+   in the real build alike. This first happened on 10.34.2 → 10.34.4 (PR #273): 10.34.4
+   asks for Go 1.27.5, while Buildroot 2026.11 pins 1.27.4 (the 2026.11.x branch took
+   1.27.5 on 2026-12-18). No hash can fix it, and switching the GOPROXY makes no difference.
+   Case 7 checks the `go` line before it vendors and records a skip that says
+   `blocked on Buildroot's Go`. Leave the PR red until the Buildroot pin carries a new
+   enough Go, then re-run `renovate-hash-sync.yml` on the branch.
+
 The regeneration recipe lives in `azcopy.hash`'s own header, next to the value it
 produces, so it cannot drift away from it. Two things about it are worth repeating
 here because they are counter-intuitive and were established by hitting them, not by

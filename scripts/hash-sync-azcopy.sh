@@ -313,6 +313,19 @@ main() {
 		return 0
 	fi
 
+	# go.mod's `go` line above the pinned Go fails under GOTOOLCHAIN=local, in the build too.
+	# Name that blocker instead of blaming GOPROXY. docs/azcopy.md §5.
+	local need_go
+	need_go=$(tar -xzOf "$out" --wildcards --no-wildcards-match-slash '*/go.mod' 2>/dev/null \
+	           | sed -n -E 's/^go[[:space:]]+([0-9][0-9.]*)[[:space:]]*$/\1/p' | head -1 || true)
+	if [ -n "$need_go" ] && [ "$(printf '%s\n%s\n' "$need_go" "$go_version" | sort -V | tail -1)" != "$go_version" ]; then
+		echo "::warning::azcopy $version's go.mod requires Go >= $need_go, but the pinned Buildroot tree ships Go $go_version (GOTOOLCHAIN=local) -- neither this sync nor the build can vendor or compile it. Leaving $hashfile untouched; hold this bump until the Buildroot pin carries Go >= $need_go, then re-run this workflow."
+		hash_sync_record "$outcomes_file" "$PIN" skipped \
+			"blocked on Buildroot's Go: azcopy $version needs Go >= $need_go, pinned tree has $go_version -- re-run after the Buildroot pin moves"
+		hash_sync_set_env "$ENV_VAR" 0
+		return 0
+	fi
+
 	# The package's own GOPROXY override if it has one, else Buildroot's BR2_GOPROXY default.
 	local override override_src="azcopy.mk's override"
 	override=$(grep -E '^AZCOPY_DL_ENV[[:space:]]*\+=[[:space:]]*GOPROXY=' "$mk" | head -1 \

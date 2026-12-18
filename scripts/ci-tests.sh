@@ -1906,6 +1906,9 @@ require_present "usr/bin/setfont" "setfont (kbd)"
 require_present "usr/bin/htop" "htop"
 require_present "usr/bin/btop" "btop"
 require_present "usr/bin/ncdu" "ncdu"
+require_present "usr/bin/fd" "fd"
+require_present "usr/bin/rg" "ripgrep"
+require_present "usr/bin/pv" "pv"
 require_present "usr/bin/tmux" "tmux"
 
 # -- Regression guards: the BusyBox-applet collisions T5 found and fixed ------

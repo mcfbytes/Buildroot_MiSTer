@@ -1,6 +1,6 @@
 # ADR 0039 — DE25-Nano: our own SPL in an RSU flash, built by the release pipeline
 
-**Status:** Proposed (2026-12-17). Gates R1 and R2 ran on the bench the same day (§6).
+**Status:** Proposed (2026-12-17); on hold, not on master (2026-12-18). Gates R1 and R2 passed on the bench (§6); §7 has the plan and what is left.
 **Amends:** [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold). This keeps its RSU
 layout and gates, and adds two things it lacked: our own SPL, and a way to build the flash image in
 CI without a Quartus compile.
@@ -122,7 +122,7 @@ The owner's generation-1 board, which has an HPS-owned flash, moves by JTAG (ADR
 | # | Gate | Where | Decides |
 |---|---|---|---|
 | R1 | JTAG-write an HPS-owned RSU image with Altera's SPL. Cold boot to Linux | bench | whether the layout, or SDM ownership, broke G3 |
-| R2 | From Linux, `reboot_image` to P1, then `reboot`: the board restarts as from power-on, 10 times | bench | D5 |
+| R2 | From U-Boot, `sdmflash reconfig` to P1: the board restarts as from power-on, 10 times | bench | D5 |
 | R3 | The same image with our SPL, and a card with a 0xA2 partition: boots to the Menu | bench | D3 |
 | R4 | An SDM-owned RSU image with our SPL: `flash.scr` writes P2 while P1 runs, switches, restarts | bench | D4, and ADR 0037 G3–G5 |
 | R5 | Power cuts during R4's write; a corrupt P2 made current; an SPL that hangs | bench | D4's fallback, the watchdog |
@@ -140,7 +140,7 @@ afterwards.*
 | Gate | Result |
 |---|---|
 | R1 | **Pass, with one finding.** The HPS-owned RSU image with Altera's SPL boots to Linux from the step-1 card. So the RSU layout did not cause ADR 0037's G3 failure; SDM ownership is the remaining suspect. `smc 0xC200000B` returns `0x400000`: the SDM booted slot P1, with no error. **Finding:** the boot core refused `menu.rbf`. `core.scr` reads the HPS IO hash at the fixed offset `0x200000` + `0x348`. On the RSU layout that offset holds the decision-firmware data, and the running image's hash is at the slot's offset + `0x6A348` (`0x46A348` for P1, `0x27A348` for the factory image) |
-| R2 | **Pass, from U-Boot.** `smc 0xC200000C 0x400000` (TF-A stores the slot), then `reset` (PSCI): TF-A sends `RSU_IMAGE_UPDATE` and the board restarts from P1 as from power-on, with no power cycle. `sdmflash reconfig 0x400000`, which sends the mailbox command directly, is refused (call status 4, mailbox status `0x9`); the reset path is the one to use. Run once; the ten-run count waits for the Linux route |
+| R2 | **Pass, from U-Boot.** `smc 0xC200000C 0x400000` (TF-A stores the slot), then `reset` (PSCI): TF-A sends `RSU_IMAGE_UPDATE` and the board restarts from P1 as from power-on, with no power cycle. `sdmflash reconfig 0x400000`, which sends the mailbox command directly, is refused (call status 4, mailbox status `0x9`); the reset path is the one to use. Run once; the ten runs are owed |
 
 What R1 and R2 add to the work:
 
@@ -158,7 +158,39 @@ What R1 and R2 add to the work:
   SDM refuses `RSU_IMAGE_UPDATE` on a non-RSU image, so restarting without a power cycle needs the
   RSU layout. Converting a board to it costs one power cycle.
 
-## 7. Alternatives
+## 7. Plan and status (2026-12-18)
+
+**Where things stand.** Step 1 (ADR 0037's amended layout on master: Altera's 26.3 SDM firmware
+and SPL, a small `DE25BOOT`, the kernel on the exFAT) is close to the goal. Its one cost is the
+power cycle on first boot, and the RSU layout does not remove it: converting a board to RSU is
+itself a power cycle. What RSU would add is **later** firmware updates that restart the board
+without a power cycle. The stock layout cannot do that (§6). So this ADR is on hold while the
+owner weighs that gain against the gates left. The work lives on branch `de25-rsu-restart`,
+which does not go to master until then.
+
+**On the branch.** `sdmflash rsu` and the TF-A `reconfig` route; `core.scr` reads the running
+slot's hash; post-image's read-only guard allows both. It builds, and the card checks pass.
+Not yet run on a board.
+
+| Item | State | Needs the bench |
+|---|---|---|
+| R1 HPS-owned RSU, Altera's SPL | Passed | — |
+| R2 restart into P1 | Passed once from U-Boot; ten runs owed | yes, short: R1 image plus this branch's `u-boot.itb` |
+| Branch check: `menu.rbf` loads on an RSU flash | Owed | yes, the same session as R2 |
+| R3 our SPL, 0xA2 card | Images built, not run | yes |
+| R4 SDM-owned slot update | Not started; G3's suspect | yes |
+| R5 power cuts, watchdog | Not started | yes, longest session |
+| R6 factory-board conversion | Not started | yes, needs JTAG back to factory |
+| R7 `quartus_pfg` in CI | Not started | no |
+| Pipeline: RSU image from the build, behind an option that ships nothing | Not started (research scripts exist) | no |
+| `flash.scr`: write a slot, then `sdmflash reconfig` | Not started; meaningful only after R4 | testable only on the bench |
+
+**What can move without the bench:** R7 and the pipeline item. Both are build-side and change
+nothing a card ships. Every remaining hardware gate needs the owner and JTAG, so the ADR cannot
+be accepted without bench time. The shortest useful session is R2's ten runs plus the
+`menu.rbf` check, one JTAG write each way.
+
+## 8. Alternatives
 
 - **Keep the step-1 card.** It works on every board today, keeps a 63 MiB p1, and needs a power
   cycle after every flash write.

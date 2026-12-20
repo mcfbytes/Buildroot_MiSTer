@@ -2335,6 +2335,21 @@ package's `.ko.xz` under both `$KVER` and `$RT_KVER`.
 **The stamp trap doubles.** A bump of either kernel needs `make <pkg>-dirclean`
 for every package listed here, as a 6.18 bump already did.
 
+### 5.48 smartctl (smartmontools), without smartd
+
+- `BR2_PACKAGE_SMARTMONTOOLS=y`, selected by the `mister-userspace` profile, so both
+  boards get it. Needs `libstdc++`, already on.
+- Upstream's install also puts `smartd`, `/etc/smartd.conf`, `/etc/smartd_warning.sh`
+  (+ `.d/`), `update-smart-drivedb` and `/usr/share/smartmontools/drivedb.h` on the
+  target. No init script (`initddir` is empty). `MISTER_SMARTMONTOOLS_SMARTCTL_ONLY` in
+  `external.mk`, a `SMARTMONTOOLS_POST_INSTALL_TARGET_HOOKS` entry, deletes all of them.
+  The drive database is compiled into `smartctl`, and `update-smart-drivedb` needs `gpg`,
+  which the image lacks.
+- `scripts/ci-tests.sh` asserts `smartctl` present and `smartd`, `update-smart-drivedb`
+  and `smartd.conf` absent.
+- Used by `Scripts/smart_drive_info.sh` → `/usr/sbin/mister-smart-info`
+  ([`docs/smart-drive-info.md`](smart-drive-info.md), with the USB-bridge caveats).
+
 ---
 
 ## 6. `de25nano.fragment`

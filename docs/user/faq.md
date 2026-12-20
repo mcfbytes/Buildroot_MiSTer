@@ -683,6 +683,17 @@ There are two ways to switch it on:
 Details, including why `irqaffinity=0` changes nothing on this board:
 [`cpu-isolation.md`](../cpu-isolation.md).
 
+## What does Scripts > smart_drive_info.sh do?
+
+It shows the health record (SMART) of a USB drive, or of an M.2 drive on a carrier board
+that connects it over USB: temperature, hours powered on, wear and errors. It can also
+start the drive's own short or long self-test, which changes nothing on the drive, and save
+a full report to `/media/fat/logs/smart/` to share.
+
+SD cards have no SMART, so the MiSTer's SD card cannot be checked this way. A USB drive
+reports SMART only if its USB bridge passes it on. Many do, but NVMe bridges often refuse
+self-tests. Details: [`smart-drive-info.md`](../smart-drive-info.md).
+
 ## Can I run a firewall?
 
 Yes. The image ships `nft` (nftables) and the legacy `iptables`/`ip6tables`, but no rules:

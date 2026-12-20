@@ -55,6 +55,7 @@ mister-payload/Scripts/check_storage.sh
 mister-payload/Scripts/cpu_isolation.sh
 mister-payload/Scripts/pair_logitech.sh
 mister-payload/Scripts/security.sh
+mister-payload/Scripts/smart_drive_info.sh
 mister-payload/Scripts/update.sh
 mister-payload/Scripts/update_all.sh
 mister-payload/Scripts/update_linux_modernization.sh
@@ -62,7 +63,7 @@ mister-payload/Scripts/usb_full_speed_mode.sh
 mister-payload/Scripts/wifi.sh
 ```
 
-That is **33 entries** (7 directories, 26 files) for the base inventory. `check-sdcard.sh`
+That is **34 entries** (7 directories, 27 files) for the base inventory. `check-sdcard.sh`
 asserts this exact set for any image built with `SDCARD_CORES=0` (or unset).
 
 > **Changed 2026-08-01** — `menu.rbf` **added at the FAT root** (ADR 0020 §7). This is a
@@ -121,6 +122,11 @@ asserts this exact set for any image built with `SDCARD_CORES=0` (or unset).
 > `stage_update_channel()` stages both here, and `update_linux_modernization.sh` replaces
 > either if it later goes missing (which is how users who onboarded before this feature
 > existed get the menu entry).
+
+> **Changed 2026-12-19** — one entry **added**, taking the base inventory from 33 to 34:
+> `mister-payload/Scripts/smart_drive_info.sh` ([docs/smart-drive-info.md](../smart-drive-info.md)),
+> staged by `stage_update_channel()` with the other Scripts. Same shim shape: the tool is
+> `/usr/sbin/mister-smart-info` in the rootfs, which drives `smartctl`.
 
 > **Changed 2026-11-04** — `mister-payload/Scripts/sinden_lightgun.sh` was added (#238) and
 > removed again the same day (#286), when `BR2_PACKAGE_SINDEN_LIGHTGUN` stopped being built
@@ -199,6 +205,7 @@ asserts this exact set for any image built with `SDCARD_CORES=0` (or unset).
 | `mister-payload/Scripts/pair_logitech.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/pair_logitech.sh` | In-tree, not fetched. A shim that `exec`s `/usr/sbin/mister-pair-logitech` in the rootfs, which in turn drives `/usr/bin/ltunify` (`BR2_PACKAGE_LTUNIFY`). Passes no arguments deliberately: the tool's no-argument default is "pair", and it completes without asking anything when exactly one usable receiver is present — which matters because the person running this may have no keyboard, the one being paired being the only one. See [docs/logitech-pairing.md](../logitech-pairing.md) |
 | `mister-payload/Scripts/cpu_isolation.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/cpu_isolation.sh` | In-tree, not fetched. A shim that `exec`s `/usr/sbin/mister-cpu-isolation`, which keeps Linux work off CPU1, live or through `isolcpus=` in `u-boot.txt`. See [docs/cpu-isolation.md](../cpu-isolation.md) |
 | `mister-payload/Scripts/security.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/security.sh` | In-tree, not fetched. A shim that `exec`s `/usr/sbin/mister-security`, which shows and changes the SSH and FTP settings in `/media/fat/linux/security.conf` and restarts `sshd`/`proftpd` as needed. See [ADR 0031](../decisions/0031-secure-by-default-network-posture.md) and [docs/ssh-ftp-parity.md](../ssh-ftp-parity.md) §1.4 |
+| `mister-payload/Scripts/smart_drive_info.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/smart_drive_info.sh` | In-tree, not fetched. A shim that `exec`s `/usr/sbin/mister-smart-info`, which reads USB drives' SMART health with `smartctl` (`BR2_PACKAGE_SMARTMONTOOLS`), starts their self-tests and saves reports to `/media/fat/logs/smart/`. See [docs/smart-drive-info.md](../smart-drive-info.md) |
 | `mister-payload/Scripts/usb_full_speed_mode.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/usb_full_speed_mode.sh` | In-tree, not fetched. A shim that `exec`s `/usr/sbin/mister-usb-full-speed`, which switches USB full-speed mode (`dwc2.fs_ddma`) until the next reboot, or at every boot on request. See [docs/dwc2-usb-irq.md](../dwc2-usb-irq.md) |
 | `mister-payload/Scripts/update_linux_modernization.sh` | **Ours**, `board/mister/de10nano/fat-payload/Scripts/update_linux_modernization.sh` | In-tree, not fetched. The only thing that updates *our* Linux image. Runs the Downloader against its **own private ini**, generated at runtime under `Scripts/.config/mister_linux_modernization/` — in a directory of its own, because drop-in discovery globs the directory the resolved ini sits in, so an ini in `/media/fat` would pull the user's whole database list into a Linux-only run. One database, `update_linux = true`, plus `--run-only` as a fail-closed assertion. It does **not** install or depend on a drop-in database ini, and keeps no state on the card: the private ini is generated in `/tmp` per run. Separately, it repairs `[MiSTer] update_linux = false` in the user's `downloader.ini` on every run |
 

@@ -1,0 +1,538 @@
+#!/bin/bash
+# mister-smart-info -- read a USB drive's SMART health with smartctl, run its
+# self-tests, and save a report to share. Never changes drive settings.
+#
+# Part of MiSTer Linux Modernization.
+# https://github.com/mcfbytes/Buildroot_MiSTer
+#
+# This program is free software: you can redistribute it and/or modify it under
+# the terms of the GNU General Public License as published by the Free Software
+# Foundation, either version 3 of the License, or (at your option) any later
+# version. Distributed WITHOUT ANY WARRANTY; see <https://www.gnu.org/licenses/>.
+#
+# Scripts/smart_drive_info.sh is its launcher. USB bridge notes: docs/smart-drive-info.md.
+
+set -uo pipefail
+
+readonly SMARTCTL="/usr/sbin/smartctl"
+readonly DIALOG="/usr/bin/dialog"
+readonly REPORT_DIR="/media/fat/logs/smart"
+# Menus time out to "back"; viewers do not.
+readonly PROMPT_TIMEOUT=600
+# Some bridges never answer a passthrough they do not know; give up instead of hanging.
+readonly PROBE_TIMEOUT=20
+readonly CMD_TIMEOUT=90
+# -d auto first, then the USB bridges smartctl knows, NVMe ones first.
+readonly FALLBACK_TYPES="sntjmicron sntasmedia sntrealtek sat"
+
+declare -A DTYPE=() KIND=() TRIED=()
+TMP=""
+
+say()  { echo "$*"; }
+warn() { echo "$*" >&2; }
+die()  { echo "" >&2; echo "ERROR: $*" >&2; exit 1; }
+rule() { echo "======================================================================"; }
+cls()  { clear 2>/dev/null || printf '\033[2J\033[H'; }
+
+usage() {
+	cat <<'EOF'
+mister-smart-info -- SMART health of USB drives (smartctl)
+
+  mister-smart-info               menu (gamepad friendly)
+  mister-smart-info status        health and identity of every USB drive
+  mister-smart-info report [sdX]  save a full smartctl -x report per drive
+                                  to /media/fat/logs/smart/
+
+SD cards have no SMART. USB drives report it only if their USB bridge
+passes SMART commands through; see docs/smart-drive-info.md.
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# Drives
+# ---------------------------------------------------------------------------
+# SCSI-disk nodes with media present; empty card-reader slots report size 0.
+disks() {
+	local d
+	for d in /sys/block/sd*; do
+		[ -e "$d" ] || continue
+		[ "$(cat "$d/size" 2>/dev/null || echo 0)" -gt 0 ] && echo "${d##*/}"
+	done
+}
+
+has_sd_card() {
+	local d
+	for d in /sys/block/mmcblk*; do
+		[ -e "$d" ] && return 0
+	done
+	return 1
+}
+
+# The USB device directory above a block device, empty when it is not on USB.
+usb_dir() {
+	local p
+	p="$(readlink -f "/sys/block/$1/device" 2>/dev/null)" || return 0
+	while [ -n "$p" ] && [ "$p" != "/" ]; do
+		if [ -r "$p/idVendor" ] && [ -r "$p/idProduct" ]; then
+			echo "$p"
+			return 0
+		fi
+		p="${p%/*}"
+	done
+}
+
+usb_id() {
+	local u
+	u="$(usb_dir "$1")"
+	[ -n "$u" ] && echo "$(cat "$u/idVendor"):$(cat "$u/idProduct")"
+}
+
+usb_desc() {
+	local u
+	u="$(usb_dir "$1")"
+	[ -n "$u" ] || { echo "not on USB"; return; }
+	echo "USB $(cat "$u/idVendor"):$(cat "$u/idProduct") $(cat "$u/manufacturer" 2>/dev/null) $(cat "$u/product" 2>/dev/null), $(cat "$u/speed" 2>/dev/null) Mbit/s" |
+		tr -s ' '
+}
+
+# The passthrough a known bridge needs, from its USB ID (smartctl's drivedb knows most).
+bridge_hint() {
+	case "$(usb_id "$1")" in
+		152d:0583) echo "sntjmicron" ;;
+		174c:2362) echo "sntasmedia" ;;
+		0bda:9210|0bda:9220) echo "sntrealtek" ;;
+	esac
+}
+
+disk_label() {
+	local n="$1" model size
+	model="$(sed 's/[[:space:]]*$//; s/[[:space:]]\{2,\}/ /g' "/sys/block/$n/device/model" 2>/dev/null)"
+	size="$(awk -v s="$(cat "/sys/block/$n/size")" 'BEGIN {
+		b = s * 512
+		if (b >= 1e12) printf "%.1f TB", b / 1e12; else printf "%.0f GB", b / 1e9 }')"
+	echo "${model:-unknown model} ($size)"
+}
+
+# ---------------------------------------------------------------------------
+# smartctl
+# ---------------------------------------------------------------------------
+# rc bit 0 = bad command line, bit 1 = device would not open or answer.
+probe_type() {
+	local n="$1" t="$2" out rc=0
+	out="$(timeout "$PROBE_TIMEOUT" "$SMARTCTL" -d "$t" -i "/dev/$n" 2>&1)" || rc=$?
+	[ "$rc" -eq 124 ] && return 2
+	[ $((rc & 3)) -eq 0 ] || return 1
+	if grep -q '^Model Number:' <<<"$out"; then
+		echo nvme
+	elif grep -Eq '^(Device Model|Model Family):' <<<"$out"; then
+		echo ata
+	else
+		return 1
+	fi
+}
+
+# Find a -d type that returns ATA or NVMe data; remembers the result for this run.
+probe() {
+	local n="$1" t kind rc tried=""
+	[ -n "${DTYPE[$n]+x}" ] && return 0
+	for t in auto $(bridge_hint "$n") $FALLBACK_TYPES; do
+		case " $tried " in *" $t "*) continue ;; esac
+		rc=0
+		kind="$(probe_type "$n" "$t")" || rc=$?
+		if [ "$rc" -eq 0 ]; then
+			tried="$tried $t"
+			DTYPE[$n]="$t"; KIND[$n]="$kind"; TRIED[$n]="${tried# }"
+			return 0
+		fi
+		[ "$rc" -eq 2 ] && t="$t(no answer)"
+		tried="$tried $t"
+	done
+	DTYPE[$n]=""; KIND[$n]="none"; TRIED[$n]="${tried# }"
+	return 1
+}
+
+# sc NAME TIMEOUT ARGS... -- smartctl on the drive with its chosen -d type.
+sc() {
+	local n="$1" to="$2"
+	shift 2
+	timeout "$to" "$SMARTCTL" -d "${DTYPE[$n]:-auto}" "$@" "/dev/$n" 2>&1
+}
+
+# What smartctl's exit status bits 3-7 say about the drive.
+explain_rc() {
+	local rc="$1"
+	[ "$rc" -eq 124 ] && { echo "smartctl got no answer in time: the drive or its USB bridge did not respond."; return; }
+	[ $((rc & 8)) -ne 0 ] && echo "SMART STATUS: THE DRIVE REPORTS IT IS FAILING. Back up its data now."
+	[ $((rc & 16)) -ne 0 ] && echo "A pre-failure attribute is at or below its threshold."
+	[ $((rc & 32)) -ne 0 ] && echo "An attribute was at or below its threshold in the past."
+	[ $((rc & 64)) -ne 0 ] && echo "The drive's error log contains errors."
+	[ $((rc & 128)) -ne 0 ] && echo "The self-test log contains errors."
+	[ $((rc & 4)) -ne 0 ] && echo "Some command to the drive failed (often: the USB bridge does not pass it)."
+	return 0
+}
+
+# The ATA or NVMe figures people look for first, picked out of -A output.
+key_figures() {
+	awk '
+		/^ *(5|9|12|187|188|194|196|197|198|199) [A-Za-z_]/ { printf "  %-28s %s\n", $2, $10; next }
+		/^(Critical Warning|Temperature|Available Spare|Percentage Used|Data Units Written|Power On Hours|Unsafe Shutdowns|Media and Data Integrity Errors|Error Information Log Entries):/ {
+			k = $0; sub(/:.*/, "", k); v = $0; sub(/^[^:]*: */, "", v); printf "  %-34s %s\n", k, v }'
+}
+
+# ---------------------------------------------------------------------------
+# Text
+# ---------------------------------------------------------------------------
+explain() {
+	cat <<'EOF'
+SMART is the health record a drive keeps about itself: temperature,
+hours powered on, wear, bad sectors and its own self-test results.
+
+  * SD cards have no SMART. The MiSTer's SD card cannot be checked
+    here; use Scripts > check_storage.sh for its file system.
+  * USB drives report SMART only if their USB bridge passes it on.
+    This tool tries the usual ways (SATA, and the JMicron JMS583,
+    ASMedia ASM2362 and Realtek RTL9210 NVMe bridges) and says so
+    when none works.
+  * Self-tests run inside the drive and change nothing on it.
+    Through a USB bridge, NVMe self-tests are often refused;
+    reading health still works.
+
+Nothing here changes a drive's settings or data.
+EOF
+}
+
+no_drive_text() {
+	echo "No USB drive was found."
+	echo ""
+	if has_sd_card; then
+		echo "The SD card (mmcblk0) is present, but SD cards have no SMART,"
+		echo "so there is nothing to read from it."
+		echo ""
+	fi
+	echo "Plug in a USB drive (or check the M.2 drive is seated), wait a few"
+	echo "seconds, then ${1:-run this again}."
+}
+
+drive_state_text() {
+	local n="$1"
+	echo "/dev/$n: $(disk_label "$n")"
+	usb_desc "$n"
+	if [ -n "${DTYPE[$n]}" ]; then
+		echo "SMART read as ${KIND[$n]^^} with smartctl -d ${DTYPE[$n]}"
+	else
+		echo "NO SMART DATA through this USB bridge (tried: ${TRIED[$n]})."
+		echo "The bridge does not pass SMART commands; try another type,"
+		echo "or save a report to share."
+	fi
+}
+
+# ---------------------------------------------------------------------------
+# Report
+# ---------------------------------------------------------------------------
+# save_report NAME -- prints the file it wrote.
+save_report() {
+	local n="$1" model file
+	probe "$n"
+	model="$(cat "/sys/block/$n/device/model" 2>/dev/null | tr -cs 'A-Za-z0-9._-' '_' | sed 's/^_*//; s/_*$//')"
+	mkdir -p "$REPORT_DIR" || return 1
+	file="$REPORT_DIR/smart_${n}_${model:-drive}_$(date +%Y%m%d-%H%M%S).txt"
+	{
+		say "mister-smart-info report"
+		say "Date:    $(date)"
+		say "Image:   $(cat /MiSTer.version 2>/dev/null) kernel $(uname -r)"
+		say "Drive:   /dev/$n $(disk_label "$n")"
+		say "Bus:     $(usb_desc "$n")"
+		say "Type:    -d ${DTYPE[$n]:-none} (${KIND[$n]}); tried: ${TRIED[$n]}"
+		say ""
+		rule
+		say "smartctl --scan-open"
+		rule
+		timeout "$PROBE_TIMEOUT" "$SMARTCTL" --scan-open 2>&1
+		say ""
+		rule
+		say "smartctl -d ${DTYPE[$n]:-auto} -x /dev/$n"
+		rule
+		local rc=0
+		sc "$n" "$CMD_TIMEOUT" -x || rc=$?
+		say ""
+		say "smartctl exit status: $rc"
+		explain_rc "$rc"
+		say ""
+		rule
+		say "USB topology (lsusb -t)"
+		rule
+		lsusb -t 2>&1 || true
+	} >"$file" 2>&1 || return 1
+	sync
+	echo "$file"
+}
+
+# ---------------------------------------------------------------------------
+# Non-interactive verbs
+# ---------------------------------------------------------------------------
+do_status() {
+	local n rc found=0
+	for n in $(disks); do
+		found=1
+		probe "$n"
+		rule
+		drive_state_text "$n"
+		rule
+		if [ -n "${DTYPE[$n]}" ]; then
+			rc=0
+			sc "$n" "$CMD_TIMEOUT" -H -i || rc=$?
+			explain_rc "$rc"
+		fi
+		say ""
+	done
+	[ "$found" -eq 1 ] || no_drive_text
+}
+
+do_report() {
+	local n f found=0
+	# shellcheck disable=SC2046 # one drive name per word
+	[ "$#" -gt 0 ] || set -- $(disks)
+	for n in "$@"; do
+		n="${n#/dev/}"
+		[ -e "/sys/block/$n" ] || die "no such drive: $n"
+		found=1
+		f="$(save_report "$n")" || die "could not write a report to $REPORT_DIR"
+		say "Saved $f"
+	done
+	[ "$found" -eq 1 ] || no_drive_text
+}
+
+# ---------------------------------------------------------------------------
+# Menu
+# ---------------------------------------------------------------------------
+# menu TITLE TEXT TAG ITEM... -- prints the chosen tag; fails on Back/Esc/timeout.
+menu() {
+	local title="$1" text="$2"
+	shift 2
+	"$DIALOG" --clear --title " $title " --timeout "$PROMPT_TIMEOUT" \
+		--cr-wrap --no-collapse --no-tags --cancel-label "Back" \
+		--menu "$text" 0 0 0 "$@" 3>&1 1>&2 2>&3
+}
+
+msg() {
+	"$DIALOG" --clear --title " $1 " --cr-wrap --no-collapse --msgbox "$2" 0 0
+}
+
+busy() {
+	"$DIALOG" --title " $1 " --infobox "$2" 5 60
+}
+
+# view TITLE NAME ARGS... -- run smartctl and page its output.
+view() {
+	local title="$1" n="$2" rc=0
+	shift 2
+	busy "$title" "Reading /dev/$n ..."
+	{
+		sc "$n" "$CMD_TIMEOUT" "$@" || rc=$?
+		echo ""
+		echo "smartctl exit status: $rc"
+		explain_rc "$rc"
+	} >"$TMP" 2>&1
+	show "$title" "$TMP"
+}
+
+show() {
+	"$DIALOG" --clear --title " $1 (up/down to scroll) " --exit-label "Back" --textbox "$2" 0 0
+}
+
+view_health() {
+	local n="$1" rc=0 out
+	busy "Health" "Reading /dev/$n ..."
+	out="$(sc "$n" "$CMD_TIMEOUT" -H -A)" || rc=$?
+	{
+		grep -E 'overall-health|SMART Health Status|result:' <<<"$out" || echo "No overall health verdict was returned."
+		explain_rc "$rc"
+		echo ""
+		echo "Key figures:"
+		key_figures <<<"$out"
+		echo ""
+		rule
+		echo "$out"
+	} >"$TMP"
+	show "Health of /dev/$n" "$TMP"
+}
+
+view_selftest() {
+	local n="$1" rc=0
+	busy "Self-tests" "Reading /dev/$n ..."
+	{
+		if [ "${KIND[$n]}" = "ata" ]; then
+			sc "$n" "$CMD_TIMEOUT" -c | awk '/^Self-test execution status/ { p = 1 } /^Total time to complete/ { p = 0 } p'
+			echo ""
+		fi
+		sc "$n" "$CMD_TIMEOUT" -l selftest || rc=$?
+		echo ""
+		echo "smartctl exit status: $rc"
+		explain_rc "$rc"
+	} >"$TMP" 2>&1
+	show "Self-test progress and log" "$TMP"
+}
+
+# Minutes the drive itself recommends for a test (ATA); empty when it does not say.
+test_minutes() {
+	local n="$1" which="$2"
+	sc "$n" "$PROBE_TIMEOUT" -c | awk -v w="$which" '
+		$0 ~ w " self-test routine" { f = 1; next }
+		f && /polling time/ { gsub(/[^0-9]/, " "); split($0, a, " "); print a[1]; exit }'
+}
+
+start_test() {
+	local n="$1" which="$2" mins text out rc=0
+	busy "Self-test" "Asking /dev/$n how long a $which test takes ..."
+	if [ "$which" = "short" ]; then
+		mins="$(test_minutes "$n" Short)"
+		text="A SHORT self-test checks the drive's electronics and a sample of\nits surface. It takes about ${mins:-2} minutes."
+	else
+		mins="$(test_minutes "$n" Extended)"
+		text="A LONG (extended) self-test reads the whole drive. It takes about\n${mins:-60 or more} minutes, depending on size. Keep the drive powered and\nconnected: an enclosure that sleeps or loses power stops the test."
+	fi
+	text="$text\n\nThe test runs inside the drive. Nothing on it is changed or erased,\nand you can keep using it meanwhile (a little slower).\n\nCheck on it with \"Self-test progress and log\"."
+	[ "${KIND[$n]}" = "nvme" ] && text="$text\n\nNVMe through a USB bridge: many bridges (often the JMicron\nJMS583) refuse NVMe self-tests. If so, this tool says so."
+
+	"$DIALOG" --clear --defaultno --title " Start a $which self-test on /dev/$n? " \
+		--cr-wrap --no-collapse --yesno "$text" 0 0 || return 0
+
+	busy "Self-test" "Starting the $which self-test on /dev/$n ..."
+	out="$(sc "$n" 30 -t "$which")" || rc=$?
+	if [ $((rc & 7)) -eq 0 ] && grep -qiE 'test has begun|testing has begun' <<<"$out"; then
+		msg "Self-test started" "The $which self-test is running inside the drive.\n\nCheck on it with \"Self-test progress and log\".\nThe drive reports the result in its self-test log when done."
+	else
+		{
+			echo "The drive or its USB bridge did not start the $which self-test."
+			[ "${KIND[$n]}" = "nvme" ] && echo "This is common for NVMe drives behind USB bridges such as the JMS583."
+			echo "Health and the other readings still work."
+			echo ""
+			explain_rc "$rc"
+			echo "smartctl said:"
+			echo "$out" | tail -n 15
+		} >"$TMP"
+		show "Self-test not started" "$TMP"
+	fi
+}
+
+abort_test() {
+	local n="$1" out rc=0
+	"$DIALOG" --clear --defaultno --title " Abort the self-test? " --cr-wrap \
+		--yesno "Stop a self-test running on /dev/$n?\nNothing else changes." 0 0 || return 0
+	out="$(sc "$n" 30 -X)" || rc=$?
+	printf '%s\n\nsmartctl exit status: %s\n' "$out" "$rc" >"$TMP"
+	show "Abort self-test" "$TMP"
+}
+
+pick_type() {
+	local n="$1" t kind rc=0 cur
+	cur="${DTYPE[$n]:-none}"
+	t="$(menu "Read /dev/$n through" "Now: -d $cur\n\nPick how smartctl talks to the drive through its USB bridge." \
+		auto "auto: let smartctl decide (its drive database)" \
+		sntjmicron "sntjmicron: NVMe behind JMicron JMS583/JMS581" \
+		sntasmedia "sntasmedia: NVMe behind ASMedia ASM2362/ASM2364" \
+		sntrealtek "sntrealtek: NVMe behind Realtek RTL9210/RTL9220" \
+		sat "sat: SATA drive behind a SATA bridge" \
+		sat,12 "sat,12: SATA bridge, 12-byte commands" \
+		usbjmicron "usbjmicron: older JMicron SATA bridges" \
+		usbcypress "usbcypress: Cypress SATA bridges")" || return 0
+	busy "Testing" "Trying smartctl -d $t on /dev/$n ..."
+	kind="$(probe_type "$n" "$t")" || rc=$?
+	if [ "$rc" -eq 0 ]; then
+		DTYPE[$n]="$t"; KIND[$n]="$kind"
+		msg "Found SMART data" "-d $t returned ${kind^^} data. Using it for /dev/$n."
+	else
+		[ "$rc" -eq 2 ] && t="$t (no answer within ${PROBE_TIMEOUT}s)"
+		msg "No SMART data" "-d $t returned no SMART data.\nStill using: -d $cur"
+	fi
+}
+
+drive_menu() {
+	local n="$1" choice f
+	local -a items
+	busy "Checking /dev/$n" "Finding how to read SMART through the USB bridge ...\nThis can take up to a minute."
+	probe "$n"
+	while :; do
+		if [ -n "${DTYPE[$n]}" ]; then
+			items=(health "Health summary" info "Drive identity" all "All SMART data"
+				errors "Error log" tests "Self-test progress and log"
+				short "Start a short self-test" long "Start a long self-test"
+				abort "Abort a running self-test" type "Read through another bridge type"
+				save "Save a full report to the SD card")
+		else
+			items=(raw "What the drive reports without SMART" type "Read through another bridge type"
+				save "Save a report to the SD card (for sharing)")
+		fi
+		choice="$(menu "/dev/$n" "$(drive_state_text "$n")" "${items[@]}")" || return 0
+		case "$choice" in
+			health) view_health "$n" ;;
+			info)   view "Identity of /dev/$n" "$n" -i ;;
+			all)    view "All SMART data, /dev/$n" "$n" -a ;;
+			errors) view "Error log, /dev/$n" "$n" -l error ;;
+			tests)  view_selftest "$n" ;;
+			short)  start_test "$n" short ;;
+			long)   start_test "$n" long ;;
+			abort)  abort_test "$n" ;;
+			type)   pick_type "$n" ;;
+			raw)    view "/dev/$n without SMART" "$n" -i ;;
+			save)
+				busy "Saving" "Writing the report ..."
+				if f="$(save_report "$n")"; then
+					msg "Report saved" "Saved to:\n$f\n\nShare that file (over the network, or with the SD card in a PC)."
+				else
+					msg "Not saved" "Could not write to $REPORT_DIR."
+				fi ;;
+		esac
+	done
+}
+
+do_menu() {
+	local n choice text
+	local -a items
+
+	if [ ! -x "$DIALOG" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
+		do_status
+		return 0
+	fi
+	TMP="$(mktemp /tmp/mister-smart-info.XXXXXX)" || die "cannot create a temporary file."
+	trap 'rm -f "$TMP"' EXIT
+
+	msg "Drive health (SMART)" "$(explain)" || { cls; return 0; }
+	while :; do
+		items=()
+		for n in $(disks); do
+			items+=("$n" "$n  $(disk_label "$n")")
+		done
+		if [ "${#items[@]}" -gt 0 ]; then
+			text="Pick a drive."
+		else
+			text="$(no_drive_text 'pick "Look for drives again"')"
+		fi
+		items+=(rescan "Look for drives again" help "About SMART and USB drives")
+		choice="$(menu "Drive health (SMART)" "$text" "${items[@]}")" || break
+		case "$choice" in
+			rescan) ;;
+			help)   msg "About SMART" "$(explain)" ;;
+			*)      drive_menu "$choice" ;;
+		esac
+	done
+	cls
+}
+
+# ---------------------------------------------------------------------------
+MODE="menu"
+case "${1:-}" in
+	-h|--help) usage; exit 0 ;;
+	status|report) MODE="$1"; shift ;;
+	"") ;;
+	*) warn "mister-smart-info: unknown argument: $1"; usage >&2; exit 2 ;;
+esac
+
+[ -x "$SMARTCTL" ] || die "$SMARTCTL is missing. This image should ship it (BR2_PACKAGE_SMARTMONTOOLS); update the Linux image."
+[ "$(id -u)" -eq 0 ] || die "must run as root."
+
+case "$MODE" in
+	status) do_status ;;
+	report) do_report "$@" ;;
+	menu)   do_menu ;;
+esac

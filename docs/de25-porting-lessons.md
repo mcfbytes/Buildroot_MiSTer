@@ -1,0 +1,560 @@
+# Porting a core to the DE25-Nano: what bit us, and how we found it
+
+> A copy of this file is in Template_MiSTer, branch `de25-framework`, as
+> [docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md).
+> The two are kept identical apart from their links.
+
+This is a brief for the next port, written from five: NES, PSX, SNES, N64 and MemTest, moved from the DE10-Nano
+(Cyclone V, Quartus 17.0.2) to the DE25-Nano (Agilex 5, Quartus Prime Pro 26.3) between 2026-12-02 and 2026-12-19.
+It covers what went wrong in practice and the method that found each fault. The rules themselves live elsewhere,
+and this page links to them rather than repeating them:
+
+- [DE25.md, "What a core must do"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-a-core-must-do): the porting contract (PLL, project, macros, RAM
+  style, initial values, nets, `CONF_STR`), and the SDRAM, DDR and `DDRAM2` sections.
+- [de25/README.md, "Porting a core"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md#4-porting-a-core) and ["Traps"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md#5-traps):
+  the builder's steps and what `lint-a5.sh` checks.
+- [DE25_PLL.md, "For a porter"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#6-for-a-porter): choosing clocks, counters and sites.
+- [DE25-VIDEO-INTERFACE.md, "Rules for core ports"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md#9-rules-for-core-ports): route A.
+- In Buildroot_MiSTer:
+  [de25-synthesis-differences.md](de25-synthesis-differences.md)
+  (the VHDL sign-loss class),
+  [de25-psx-sdram-port.md](de25-psx-sdram-port.md),
+  [de25-core-clocks.md](de25-core-clocks.md),
+  [de25-bench-methods.md](de25-bench-methods.md),
+  [de25-addon-sdram.md](de25-addon-sdram.md) and
+  [de25-sdcard.md](de25-sdcard.md).
+
+Evidence marks: **BOARD** (seen on one DE25-Nano at room temperature), **COMPILE** (a Quartus report), **SIM** (a
+bench), **NOT SHOWN** (neither). Commits are short SHAs in the named repository: Template (this one), and the
+mcfbytes forks NES_MiSTer, PSX_MiSTer, SNES_MiSTer, N64_MiSTer and MemTest_MiSTer.
+
+## Contents
+
+1. [The porting checklist](#1-the-porting-checklist)
+2. [Quartus Prime Pro against Quartus 17](#2-quartus-prime-pro-against-quartus-17)
+3. [What differs on the board](#3-what-differs-on-the-board)
+4. [The debugging method that worked](#4-the-debugging-method-that-worked)
+5. [What the host must do](#5-what-the-host-must-do)
+6. [The five cores](#6-the-five-cores)
+
+## In short
+
+- **Most faults were silent.** Quartus Prime Pro built SNES without its coprocessors (undriven nets) and without the
+  DSP-1 (a `std_logic` generic read as `'X'`), with no error. The build's own reports showed both. Read
+  `<rev>.fwdref.txt`, the synthesis report's parameter tables and the ALM count of every first fit.
+- **The board's SDRAM is stricter than the DE10's.** The 1.8 V IS42VM16320G refused two command sequences the
+  DE10's 3.3 V modules accept: NES's one-clock tRCD and N64's write into a precharging bank. No clock phase fixes
+  either. Check the controller's command timing against the datasheet before any phase sweep.
+- **Prove the DE10 build unchanged at every edit.** Guard DE25 text under `MISTER_DE25`, keep the DE10 text under
+  `ifndef`, and run the core's `de10_same` check. Where a rewrite must be unconditional, show that Quartus 17
+  builds the same logic from it.
+- **On the board, read before guessing.** Shell status words, a debug word on the core's own overlay, one A/B
+  build that moves one memory path, and `devmem` inside the DDR aperture found the N64 fault in one night.
+
+## 1. The porting checklist
+
+In order. Each step names where its rule is written and what went wrong when a port skipped it.
+
+1. **Branch and ignore the build output.** Branch from the core's latest upstream release. Before the first build,
+   add Quartus Prime Pro's directories to `.gitignore` (`/gen/ /dni/ /qdb/ /tmp-clearbox/ /.quartus-run/`). The NES
+   port committed 191 generated files by accident (NES 1e995b4, removed in NES ae771a7).
+2. **Import the framework.** Copy `sys/`, `de25/`, `docs/` and `tb/` from Template `de25-framework`. Keep the
+   core's own files out of every later sync: `de25/core_mhz` (or `core_up`), `de25/files_de25.qip`,
+   `de25/rtl/pll.sv` and `de25/sdc_disposition`. Run `de25/tools/fetch-baseline.sh` once per tree. The baseline is
+   gitignored, so a fresh worktree needs it again.
+3. **Write the revision.** Copy `Template_DE25.qpf` and `.qsf` as `<core>_DE25.*`
+   ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-a-core-must-do), "The project"). Then:
+   - Keep `VERILOG_INPUT_VERSION SYSTEMVERILOG_2005` (section 2.11).
+   - Copy `VHDL_INPUT_VERSION` from the DE10 qsf. N64 and PSX set `VHDL_2008`; SNES and NES set none (section 2.10).
+   - Leave `ALLOW_POWER_UP_DONT_CARE` off, as `Template_DE25.qsf` has it, even where the DE10 qsf turns it on (N64).
+   - Carry every DE10 macro that changes behaviour. The Menu's DE25 qsf lacked `MENU_CORE=1`, so the scaler fetched
+     1080p in 256-byte bursts: about 290 MB/s against the 498 MB/s it needs. The result was a bar at the right edge
+     and shimmer (BOARD, Menu c993028).
+   - A core that zeroes a RAM in a loop needs `VERILOG_CONSTANT_LOOP_LIMIT` (section 2.2).
+   - Write `de25/files_de25.qip` flat. Quartus Prime Pro does not name a VHDL library after a qip, so give each
+     file its `-library`, as N64's `mem` files have.
+4. **Keep the `emu` port list the framework's.** Include `sys/emu_ports.vh`; `port-check.py` (b) compares a core
+   that does not.
+5. **Plan the clocks.** Follow route A ([DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md#9-rules-for-core-ports)).
+   Core clocks come from `CLK_50M` (pin BF23), which nothing trims. No core clock may come from `pll_pix`, V16 or
+   anything the shell retunes.
+   - List the DE10 PLL's outputs and every `pll_cfg` retune, then search counters with `de25/tools/pll-search.py`
+     ([DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#6-for-a-porter)).
+   - Up to four outputs that divide one VCO go in `de25/core_mhz`. A fifth output at the core's site fails the fit
+     (Error 175006).
+   - A clock that one PLL cannot reach within tens of ppm takes the project's one cascade: `de25/core_up` for core
+     clocks (PSX) or `de25/vid_casc` for a video clock (N64).
+   - A second fixed rate (PAL) is `de25/vid_alt_mhz` behind `de25_clkmux`; a third is `de25/vid_alt2_mhz` behind
+     `de25_clkmux4`. A run-time retune that is a convenience (fast-forward, MemTest's frequency steps) is dropped
+     and the core's notes say so.
+   - Pass every `locked` through two flops into the domain that uses it. MemTest's first fit failed setup by
+     2.973 ns on the raw path (MemTest a4aa6da); PSX does the same before its SDRAM init.
+   - State each clock as wanted, made and ppm in the commit (section 3.3 lists ours).
+6. **Place every PLL** ([DE25_PLL.md, "The sites"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#11-the-sites)):
+   - Give each IOPLL a `set_location_assignment`. Never use bank 3A: PSX's unassigned PAL PLL landed there and
+     changed the HPS IO hash (COMPILE).
+   - A PLL at an HVIO site takes `PLL_REFCLK` and `PLL_REFRST`, never `CLK_50M`. On `CLK_50M`, PSX's video PLL never
+     locked and ran free near 20 MHz, and the core ran at 37 % speed (BOARD, Template 01aaf07).
+   - Both ends of a cascade sit at IO96B sites.
+   - Clock gates are scarce: `IOPLL_X121_Y6_N846` and `IOPLL_X106_Y2_N346` share one (Error 175001).
+   - A PLL beside the SDRAM pads moved their timing. NES and SNES keep `pll_ddr` at `IOPLL_X121_Y6_N846`, because
+     at the Template's `IOPLL_X121_Y31_N846` the SDRAM output pads came out 0.08 to 0.28 ns later (COMPILE, NES
+     b3526aa).
+7. **Replace the RAMs.** Cyclone V megafunctions have no Agilex 5 model, and the family has no true dual-port RAM on
+   two clocks. Each port wrote a `*_ram_a5` form per instance shape. Each form is benched against Intel's
+   `altera_mf` models and checked by a script that maps every instance to a form (PSX 731c320, SNES 5137246,
+   N64 b9226d8). Shapes that needed a design of their own:
+   - **N64's CPU data cache** writes on `clk_2x` and reads and writes on `clk_93`. A phase-indexed write relay
+     carries the fill writes into a single-clock RAM (N64 6d6c780). That relay was the one new cross-clock path,
+     and fit 3's timing failure (section 3.4).
+   - **Old data on a true dual-port M20K** is refused (messages 16338, 23309, 23865). SNES builds it as late writes
+     with forwarding (`snes_a5_tdp`, `OLD=1`).
+   - **A byte-enabled true dual-port, or one with a live clock enable**, is not inferred (Info 276007). PSX's first
+     synthesis built 8 RAMs as about 37K ALUTs of registers (PSX 731c320).
+8. **Port the SDRAM controller** ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-stays-the-same),
+   "SDRAM"; Buildroot's [checklist](de25-psx-sdram-port.md#checklist-for-porting-a-mister-cores-sdram-controller-to-this-board)).
+   - `altddio_out` becomes the `de25_sdram_clk` forwarder, with the phase as `F@Pps` in `core_mhz`.
+   - `SDRAM_DQ` becomes a wire driven by an output register and an enable register: Quartus Prime Pro refuses the
+     `inout reg` (PSX 1abe287).
+   - Never leave the SDRAM ports floating (`'Z`). `~'Z` resolves to 0, so `SDRAM_nCS2` is stuck low (Template
+     fa8967e).
+   - Then section 3.1: count tRCD, check the precharge rules, check how a request crosses into the controller's
+     clock, and sweep the phase with the core's own controller.
+9. **Place the DDR traffic.** `DDRAM` is HPS memory behind the one F2SDRAM port, which the scaler shares and has
+   priority on ([DE25.md, "DDR and the framebuffer"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#ddr-and-the-framebuffer)).
+   - A core with heavy DDR traffic moves it to `DDRAM2`, the fabric-side LPDDR4
+     ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#a-second-ddr-port-ddram2-the-fabric-side-lpddr4)).
+   - `de25_ddram_split` keeps every region the host writes or reads in `DDRAM`: savestate slots, ROM fastload, IPL.
+     PSX moved its video RAM and N64 its RDRAM.
+   - N64 also queues port-A writes in a 1024-entry FIFO, so a held write never holds `DDRAM2` (N64 8d112c0).
+10. **Edit the shared text under guards.** Move initial values out of `always` blocks (Warning 16754) and declare
+    nets before their first use (section 2.5). Put the DE25 text under `` `ifdef MISTER_DE25 `` and keep the DE10
+    text under `` `ifndef ``, then run the core's `de10_same` check (section 2.13).
+11. **Run the gates** ([de25/README.md, "Build"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md#64-build)). `de25/tools/build.sh` stops on most
+    of these:
+    - Before the compile: `port-check.py --pre` (SDC disposition, `emu` ports, PLL paths) and
+      `lint-a5.sh --strict`.
+    - After ipgen: every PLL reads "Able to implement PLL with user settings".
+    - Reports step:
+      - any Warning 16788 not listed in `de25/tools/fwdref16788.allow` fails the build;
+      - `<rev>.powerup.txt` lists the initial values synthesis ignored;
+      - `port-check.py --post` checks the SDC patterns and placed PLLs;
+      - `lint-a5.sh` checks (P) sites, (T) the `HDMI_TX_CLK` phase and (U) the video PLL inputs.
+    - The HPS IO hash is parsed from the image and must be `DF9589F2…` at `0x6A374`; any other value means a pin or
+      PLL moved.
+    - Failed timing does not stop the build: it exits 3. Read the timing summary yourself.
+    - Run at most two DE25 builds on one machine (`DE25_BUILD_SLOTS`, default 2). More than that once exhausted
+      the build host's memory.
+12. **Read the first fit before the board.** Compare the ALM count with the estimate. SNES fit 1 used 26,263 ALMs
+    (56 %) against an estimate near 40,300: every coprocessor had been swept (section 2.5). Read the parameter
+    table of each VHDL entity instantiated from Verilog (section 2.6).
+13. **Ship.** The image and its manifest go to `_Console/<CORE>_YYYYMMDD.rbf` and `.json`, with one base name. A
+    Buildroot release adds them to `package/de25-cores`
+    ([de25-sdcard.md](de25-sdcard.md)). The core's
+    README gets a DE25 section: clocks with ppm, memory, what is missing against the DE10, and board runs with
+    dates.
+
+## 2. Quartus Prime Pro against Quartus 17
+
+Each trap below built on Quartus 17 and failed, or built different logic, on Quartus Prime Pro 26.3.
+
+| # | Trap | ID | Seen in |
+|---|---|---|---|
+| 2.1 | `output reg` driven by a port; procedural assignment to a net | Error 13458; 13386 | SNES, Template, NES |
+| 2.2 | loop over 5,000 iterations | Error 13356 | SNES, PSX |
+| 2.3 | `case` without `others` | Error 13630 | SNES, NES |
+| 2.4 | unequal widths in VHDL `and`/`or` | Error 13825 | SNES (twice) |
+| 2.5 | a net used before its declaration | Warnings 16746, 16788, 16749 | SNES, PSX, NES, Template |
+| 2.6 | a Verilog value for a VHDL `std_logic` generic | none (parameter table shows `X`) | SNES, N64 |
+| 2.7 | sliced or converted formals in a port map | Error 17821 | N64 |
+| 2.8 | an IOPLL whose outputs are all unused | Error 19252 | N64 |
+| 2.9 | SDC and PLL-path patterns | `port-check.py` | N64 |
+| 2.10 | VHDL input version | none | (rule) |
+| 2.11 | Verilog input version | Error 16959 | Template |
+| 2.12 | the rest, in one table | various | all |
+
+### 2.1 `output reg` driven by a port (13458)
+
+```verilog
+module main(output reg [63:0] SNI_JOY, ...);   // SNES rtl/main.v
+  sni sni(.sni_joy(SNI_JOY), ...);             // only a port drives it
+```
+
+Quartus Prime Pro refuses a `reg` that only a submodule port drives. The fix makes it a plain `output` under
+`MISTER_DE25` (SNES 467041f; guarded in SNES bd61e96 after `snes_de10_same` caught the unguarded first form). The
+mirror case, a net assigned in an `always` block, is Error 13386. It was found in Template `sys/ddr_svc.sv`
+(`ram_bcnt`, Template 57cea17) and in NES's `ppu.sv`, `video.sv` and mappers (NES 1e995b4). The fix is
+`output reg`, or `logic` in SystemVerilog. **DE10 proof:** guarded, and `de10_same` passes.
+
+### 2.2 Loops over 5,000 iterations (13356)
+
+SNES's `snes_ram_a5` zeroes its array in an `initial` loop of `2**AW` iterations. Quartus Prime Pro stops at 5,000.
+The fix is `set_global_assignment -name VERILOG_CONSTANT_LOOP_LIMIT 2000000` in the DE25 qsf (SNES 467041f), as PSX
+already had. **DE10 proof:** a DE25 qsf line; the DE10 never reads it.
+
+### 2.3 `case` without `others` (13630)
+
+```vhdl
+case HVIRQ_EN is              -- 2 bits; SNES rtl/CPU.vhd:568
+  when "00" => ...; when "01" => ...; when "10" => ...;
+  when "11" => ...;           -- Pro: 'Others' clause is needed
+end case;
+```
+
+std_logic has nine values, so `"00"` to `"11"` do not cover the type. The fix turns the last arm into
+`when others =>` (SNES 074a442, `rtl/CPU.vhd:572`). NES's VM2413 needed `when others => null;` in five places
+(NES 1e995b4). **DE10 proof:** the edit is unconditional. `"11"` is the only synthesisable value left, so the logic
+is the same. No Quartus 17 build of the edited SNES has run (section 2.13).
+
+### 2.4 Unequal widths in VHDL `and` and `or` (13825)
+
+```vhdl
+ROM_ADDR <= CART_ADDR and ROM_MASK(22 downto 0);       -- 22 bits and 23: SNES CX4Map.vhd:137
+DATA_RAM_ADDR_A or x"40"                               -- 11 bits or 8: SNES DSPn.vhd:513
+```
+
+Quartus 17 accepts both. What it builds was read from a test entity synthesised by Quartus 17.0.2:
+
+- For the `and`, it pairs the bits from the right, leaves the mask's bit 22 unused and ties the result's bit 22
+  to 0 (Warning 13410).
+- For the `or`, it zero-extends the literal.
+
+Each fix writes exactly that: `'0' & (CART_ADDR and ROM_MASK(21 downto 0))` (SNES 074a442) and
+`DATA_RAM_ADDR_A or ("000" & x"40")` (SNES 7ed91c4). The DSPn line was only reached once the DSP-1 was built
+(section 2.6), so the trap surfaced one fit later than its neighbours. N64 had none: a Verilator `-Wall` pass and a
+width scan of its VHDL found nothing (N64 `de25/ROUTEA-NOTES.md`, "Fit 1"). **DE10 proof:** a Quartus 17
+synthesis of the original expression in a test entity, compared with the rewrite.
+
+### 2.5 Forward references (16746, 16788)
+
+```verilog
+hps_io hps_io(.status_in(cart_download ? ... : ...), ...);    // used here
+...
+wire cart_download = ioctl_download & (...);                  // declared later: SNES.sv
+```
+
+Quartus Prime Pro made an implicit net at the first use and dropped the later declaration's assignment. The net
+was constant 0 ("undriven net set to default value 0", 75,054 objects swept). ROM loads then never reset the core
+or set the cart type, and every coprocessor was optimised away: SNES fit 1 used 26,263 ALMs, 56 %. Inside
+`generate` blocks the effect differs: each block got a net of its own. SNES's six GSU and CX4 savestate nets were
+never written back, and a CX4 save would have waited for ever. The fix declares each net above its first use under
+`MISTER_DE25`, with the DE10 text under `ifndef` (SNES 5a30229).
+
+Not every forward reference breaks. N64 has 15 at module scope that Pro resolved with Warning 16749. The one that
+matters is **16788, a net with no driver**. Since Template c389bd2, `build.sh` fails on any 16788 not listed in
+`de25/tools/fwdref16788.allow`. The list is keyed by file basename and net name, and each line carries the reason it
+is harmless; N64 lists three nets upstream never drives (N64 8c592fe). **DE10 proof:** guarded, and `de10_same`
+passes.
+
+### 2.6 `std_logic` generics set from Verilog (no error)
+
+```verilog
+DSP_LHRomMap #(.USE_DSPn(1'b1)) ...      // VHDL: generic (USE_DSPn : std_logic := '1')
+```
+
+Quartus Prime Pro converts a Verilog value given to a VHDL `std_logic` generic by enumeration position: `'U'` 0,
+`'X'` 1, `'0'` 2, `'1'` 3. So `1'b1` arrives as `'X'`. The synthesis report's parameter table says
+`USE_DSPn ; X`. `DSPn_BLOCK` was not generated, and Super Mario Kart hung on its first screen (BOARD, SNES fit 3).
+A three-instance Pro test design confirmed the mapping: `1'b1` gives `'X'`, `P ? 3 : 2` gives `'1'` or `'0'`, and
+the default gives `'1'`. The fix passes `USE_DSPn ? 3 : 2` under `MISTER_DE25` (SNES 85c3afd, `rtl/main.v:391`).
+
+N64 had two such generics, `use2Xclock` and `DE25_ERRBITS`, both set to `1'b1`. Both became `3` before any build
+used them (N64 79a99f4, `N64.sv:776`). A VHDL `boolean` generic is safe: `1'b0` and `1'b1` are its positions
+for false and true. A Verilog *string* for a boolean is Error 13832 (Template 2d2fdfe, ascal's generics). **Find
+them** by grepping each VHDL entity instantiated from Verilog for `std_logic` generics, then reading the parameter
+table after the first synthesis. **DE10 proof:** guarded. The upstream form (an integer generic) has not been built
+on Quartus 17.
+
+### 2.7 Sliced or converted formals (17821)
+
+```vhdl
+port map (..., unsigned(data_out(35 downto 27)) => corrected_color_TEXSELECT(3), ...);   -- N64 RDP_pipeline.vhd
+```
+
+The message reads "port 'data_out' of width 36 cannot connect to actual of width 9". The fix gives each
+`Shiftreg` output a whole `std_logic_vector` signal, then slices and converts it in concurrent assignments
+(N64 4f0e4e9, `rtl/RDP_pipeline.vhd:443-455`). **DE10 proof:** the edit is unconditional and builds the same
+hardware. The Quartus 17 compile of the N64 port is still owed.
+
+### 2.8 An IOPLL with no outputs (19252)
+
+N64's video selector took `{0, status[79]}` until the T20 merge widened it. Synthesis removed the selector's MPAL
+input as constant, which left the MPAL PLL's only output unused, and the fitter refused the PLL: "None of the output
+clocks of IOPLL ... are connected". The fix builds the PLL only under `N64_DE25_MPAL`, which the qsf sets once the
+select can reach it (N64 1c9d8da, then 3861e03). Any PLL fed by a select that is constant in one build variant needs
+the same guard.
+
+### 2.9 SDC and PLL-path patterns (`port-check.py`)
+
+`port-check.py --post` fails a literal `get_clocks` pattern in a core SDC that matches no clock in the timing
+report. IOPLL clocks are named differently from Cyclone V PLL clocks, so most DE10 patterns fail. A clock that
+exists only in one variant is named through a variable, as N64 did for MPAL's clock until T20 (N64 a234c16).
+Brackets in SDC patterns are literal: `out_clk[0]` names a bus index, not a set (Template a85833f). Every DE10
+`SDC_FILE` needs a line in `de25/sdc_disposition` (`ported as` or `dropped` with a reason). Every PLL location
+target must resolve through the source hierarchy to an IOPLL instance and appear in the fit's PLL usage table
+(Template 18b197e).
+
+### 2.10 `VHDL_2008` against `VHDL_1993`
+
+No port failed on this, so it is a rule rather than an incident. Keep the DE10 qsf's `VHDL_INPUT_VERSION`.
+N64 and PSX set it (N64 uses VHDL-2008 literals such as `32x"0"` in `RDP_pipeline.vhd`); SNES and NES set none,
+and both built and ran without it. Changing it changes what some constructs mean, so the DE10 setting is the one
+the core was tested with.
+
+### 2.11 `SYSTEMVERILOG_2005` (16959)
+
+Quartus Prime Pro reads `.v` files strictly as Verilog-2001, which has no `[N]` array ranges (Error 16959). The
+shared `sys/` text uses them, so `Template_DE25.qsf` sets `VERILOG_INPUT_VERSION SYSTEMVERILOG_2005` (Template
+57cea17), and every DE25 qsf keeps it. A related NES fix: Pro does not carry a package `import` from an earlier
+file, so every file that uses `SSREG_*` names imports `regs_savestates` itself (NES 1e995b4).
+
+### 2.12 The rest
+
+| Trap | ID | Fix | Where |
+|---|---|---|---|
+| initial value inside an `always` block, re-applied every clock | Warning 16754 | declare at module scope under `MISTER_DE25` | [DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-a-core-must-do), "Initial values"; every port |
+| `ramstyle "M10K"` | Error 272006 | `"M20K"` under `MISTER_DE25` | Template d48f890; N64 `RSP_divtable` |
+| the clock gate's `IP_FILE` in a qip; every later line dropped | Error 125091 | `IP_FILE` in the qsf | Template ac8af4a |
+| a generate-scoped net read outside its block | Error 13406 | a module-scope net | Template a35c7fa (`video_mixer`) |
+| a Verilog string for a VHDL boolean generic | Error 13832 | `1'b0`/`1'b1` | Template 2d2fdfe |
+| a fifth output at the core PLL's site | Error 175006 | a second PLL | [DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#1-the-hardware-difference) |
+| no clock-gate site left | Error 175001 | move a PLL or drop a gate | [DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#11-the-sites) |
+| byte-enabled TDP RAM, TDP with a clock enable | Info 276007 | lane or split forms | PSX 731c320 |
+| old-data mixed-port read on a TDP M20K | 16338, 23309, 23865 | late writes with forwarding | SNES 5137246 |
+| `inout reg` on `SDRAM_DQ` | refused | output and enable registers | PSX 1abe287 |
+| `~'Z` on a floating SDRAM port | Warning 13410 | drive the ports | Template fa8967e |
+| `array (ENUM'range)` over an enumeration | refused | `array (ENUM)` | NES 1e995b4 |
+| an integer that can be negative given to a `NATURAL` operand | none: Pro drops the sign bit | vector arithmetic | PSX 6fa3daa; [de25-synthesis-differences.md](de25-synthesis-differences.md) |
+
+The last row is the only class where Pro builds *different logic* from text both tools accept. On PSX it skipped
+polygon scanlines that start left of x = 0 (Symphony of the Night's save room) and halved the lightgun's range
+(BOARD).
+
+### 2.13 How the DE10 build was shown unchanged
+
+Four methods, strongest first:
+
+1. **Guard and compare tokens.** DE25 text goes under `` `ifdef MISTER_DE25 ``, with the DE10 text under
+   `` `ifndef ``. The core's `de10_same` script (from Template `tb/de25/de10_same.sh`) preprocesses every file the
+   DE10 build reads under every macro set, and compares the token stream with the upstream base.
+   - Last runs: SNES 39 checks with 0 deltas, N64 223 checks with 69 allowlisted deltas, PSX 357 checks.
+   - It caught SNES's unguarded `SNI_JOY` edit (SNES bd61e96).
+   - Run it on a clean tree. The build's prep step rewrites the gitignored `build_id.v`, which then fails the
+     comparison (Template d48f890, d9e3de8).
+2. **Synthesise the one expression on both tools.** For an unconditional rewrite, synthesise the old line on
+   Quartus 17 and the new line on both tools, then compare the netlists over every input (PSX 6fa3daa's `fixchk.py`;
+   SNES 074a442 and 7ed91c4 with a test entity).
+3. **Bench the DE25 form against the DE10 form** in lockstep. Examples: each SDRAM controller's every pin over
+   300,000 to 1,000,000 requests (PSX 1abe287, SNES d22e43c), and each RAM form against Intel's models.
+   **Section 3.1 shows the limit:** lockstep with the DE10 text reproduces the DE10's own datasheet violations.
+4. **Argue same hardware.** This is the weakest method, used for `RDP_pipeline`'s formals and SNES's
+   `when others`. NOT SHOWN: a full Quartus 17 compile of the SNES and N64 ports as they ship. NES's legality
+   edits are unguarded and not built on Quartus 17 either.
+
+## 3. What differs on the board
+
+### 3.1 SDRAM
+
+The board's SDRAM is two IS42VM16320G (1.8 V, 64 MB each) wired as MiSTer's 128 MB module
+([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-stays-the-same), "SDRAM").
+
+| Core | What failed or was changed | Fix | Evidence |
+|---|---|---|---|
+| NES | READ one clock after ACTIVE (11.6 ns at 85.9 MHz; the part wants about 18 ns). Corrupt at every phase from 90 to 225 degrees | tRCD 2 clocks; `SDRAM_CLK` 208 degrees (6747 ps); save channel gated clear of the PPU/CPU slots; requests registered one clock (NES 9e1a5cd, a7eee75, 70de53a) | BOARD, NES-controller tester 2026-12-07; DE10 builds keep 1 clock |
+| PSX | a request that met a busy controller was kept only when a one-cycle pulse met `clk3xIndex`; on the DE25's PLL they never met, so the first BIOS fetch was lost (black screen) | the request taken by its edge in the DE10's cycle and latched; CL2 at the DE10's 4/5/2-cycle cost (PSX 1abe287) | BOARD; 9.84 ns at CL2 is under the part's 10 ns rating, and MemTest at that setting ran 131 passes |
+| SNES | nothing: the DE10's controller already has tRCD 2 and CL2 | 6747 ps | BOARD, SNES-controller tester clean at 180, 208 and 225 degrees, 2026-12-18 |
+| N64 | each 32-bit write is two WRITEs to one bank, the first with A10 (auto precharge), so the second lands in a precharging bank. The DE10's modules take it; this chip drops it, and every high half stayed stale | under `MISTER_DE25` no A10 on the first beat, one idle clock more after the second (N64 23a8759, `rtl/sdram.sv:297-316`) | BOARD, 2026-12-19: SM64 and MK64 play |
+
+What generalises:
+
+- **Count the command timing before sweeping a phase.** Check ACTIVE to READ/WRITE (tRCD), and READ or WRITE to a
+  bank with auto precharge pending. A lost command shows as a whole wrong word or half-word. A phase at a window
+  edge corrupts bits or a byte lane.
+- **Bench against the datasheet, not the DE10 text.** N64's DE10 controller writes into its own precharge about
+  54,000 times in a 200,000-request run. A lockstep bench passed it. `tb/de25/n64_sdram.sh` now checks a chip model's
+  tRCD and precharge rules, with planted faults for each half of the fix.
+- **Sweep with the core's own controller under the core's traffic.** A MemTest tester wraps the controller verbatim
+  (MemTest branches `de25-memtest-nesctl`, `-snesctl`, `-n64ctl`). One build per phase, three minutes or more each.
+  MemTest's own controller passing proves nothing about another controller's command timing.
+- **Measured clean windows** (BOARD, CL2):
+
+  | Controller | Clock | Clean | Failed |
+  |---|---|---|---|
+  | MemTest | 85.909 MHz | 135, 180, 208, 225 degrees | 90 degrees at once |
+  | NES, tRCD 2 | 85.909 MHz | 180, 208, 225 degrees | tRCD 1: all of 90 to 225 |
+  | SNES | 85.909 MHz | 180, 208, 225 degrees (20 min at 208) | none tried |
+  | PSX, MemTest | 101.6 MHz | 180 degrees (4921 ps) | not swept |
+
+  The edges past 135 and 225 degrees were not searched.
+- **N64's phase is NOT SHOWN on the board.** Its 11500 ps at 62.5 MHz comes from simulation and STA. The five-phase
+  tester images (MemTest 24e3fe7) and the tester at N64's fixed controller (MemTest 131f182) have not run.
+- **SNES retention and refresh** (BOARD): data held through 1 s without refresh and was lost after 4 s. SNES
+  traffic gave 5035 refreshes per 64 ms.
+- **The add-on SDRAM module on GPIO** is a different part on 3.3 V pins. Its windows, and the chip-2 fault that
+  only a power cycle cleared, are in
+  [de25-addon-sdram.md](de25-addon-sdram.md). Don't
+  carry its windows over to the on-board chips.
+
+### 3.2 Memory paths and the host's view
+
+- **The DDR aperture.** A core address maps to the CPU address + `0x8000_0000`. `ddr_axi4` reaches only core
+  `[0x1E00_0000, 0x4000_0000)`, CPU `[0x9E00_0000, 0xC000_0000)`. Outside it a write is dropped and a read returns
+  zeros ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#ddr-and-the-framebuffer)). Main writes every load address through that translation. N64's
+  cart fastload at core `0x3200_0000` is CPU `0xB200_0000`.
+- **`DDRAM2` is not in the aperture.** The host reaches it only through the slow bridge window (33 MB/s writing,
+  17 MB/s reading), and only in a build with `MISTER_DE25_DDRAM2_CPU`. Keep the host's regions in `DDRAM`.
+- **Calibration.** `DDRAM2` calibrates at every core load, in 1.19 s. The shell holds the core in reset until then,
+  and the host waits for `SHELL_STAT` bit 3 (ready) or bit 4 (failed) before a cart load.
+- **The scaler shares `DDRAM`'s port** and has priority. A core with a framebuffer of its own, or the Menu at 1080p,
+  needs the scaler's burst size right (the Menu's `MENU_CORE`, section 1).
+- More: Buildroot's
+  [de25-memory-interfaces.md](de25-memory-interfaces.md).
+
+### 3.3 Clocks
+
+The IOPLLs are Integer-N: 50 MHz × M ÷ (N × C), fixed at compile time
+([DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#1-the-hardware-difference)). What each port made, computed from the counters:
+
+| Core | Core clocks | Video clock | Not built |
+|---|---|---|---|
+| NES | 85.909091 MHz, the DE10's rate | from the core clock | the PAL clock retune |
+| SNES | 85.909091 / 21.477273 MHz, +0.13 ppm | from the core clock | PAL retune |
+| PSX | 33.868802 MHz ×1, ×2, ×3, +0.05 ppm (`core_up`; BOARD: within 0.01 ppm of the counters) | NTSC +0.13 ppm; PAL +32 ppm (second PLL, selector) | fast-forward |
+| N64 | 62.5, 93.75, 125 MHz, exact | NTSC 48.681973 MHz, +3.18 ppm (`vid_casc` from `clk_1x`); PAL 49.655172 MHz, −27.34 ppm; MPAL 48.627451 MHz, −17.91 ppm (built after T20) | — |
+| MemTest | one fixed clock per build | 27 MHz | frequency steps |
+
+- **A cascade costs uncertainty.** N64's first video cascade took the core PLL's `clk_93` as its reference. Fit 3
+  then gave every `clk_93` transfer 0.740 ns of clock uncertainty, against 0.060 ns for the other core pairs. The
+  data-cache relay's 2.667 ns `clk_93` to `clk_2x` window failed by 0.626 ns. "No seed closes that." Moving the
+  cascade's reference to `clk_1x` gave the same +3.18 ppm, and fit 4 met timing (N64 dff4d38).
+- **The selector stops the clock** for a moment at a switch, as the DE10's PLL lost lock at a retune. A region change
+  in the middle of a game is NOT SHOWN.
+- **An unlocked IOPLL still makes a clock.** It runs free, so the core runs slowly and reports nothing. Route every
+  `locked` to something readable (N64's error bit 31 covers four locks).
+
+### 3.4 Fit and timing
+
+The device has 46,800 ALMs, 358 M20K, 188 DSP blocks and 11 IOPLLs (the DE10 has 41,910 ALMs). The shell and the
+link take about 10K ALMs; `DDRAM2` takes 1,930 more.
+
+| Core | ALMs | M20K | DSP | PLLs | Worst setup slack, core clock | `hdmi_tx_clk` setup slack |
+|---|---|---|---|---|---|---|
+| SNES (release) | 45,540 (97 %) | 290 | 49 | 5 | +0.421 ns | +0.019 ns |
+| N64 (release) | 44,060 (94 %) | 212 | 82 | 8 | +0.826 ns | +0.169 ns |
+| PSX (r2, with `DDRAM2`) | 44,236 (95 %) | 317 | — | — | — | +0.083 ns |
+| NES (route A) | 38,284 (82 %) | — | — | — | — | — |
+| MemTest | 9,739 (21 %) | — | — | — | — | — |
+
+(COMPILE. A dash: not read for this page.)
+
+- **The HDMI output path is the tightest** in every big core. It is the shell's, and the framework constrains its
+  phase window (lint (T)). A core that pushes the fit can push it negative.
+- **Levers**, in the order N64's spec pulls them:
+  1. `CONF_STR_BRAM(1)` on `hps_io`;
+  2. `MISTER_DISABLE_ADAPTIVE`, `_VGA_SCALER`, `_DOWNSCALE`;
+  3. fewer OCRAM and LW tiers;
+  4. core overlays behind generics;
+  5. the `MISTER_DISABLE_SPI_*` arms the tiers replace;
+  6. last, the core's own memory layout.
+  
+  PSX ships some of these.
+- **Seeds.** No DE25 qsf sets `SEED`; every shipped image is the default seed. Both timing failures came from a real
+  path, and each was fixed at its cause:
+  - SNES fit 2 failed by −1.110 ns from `rbuf`, the DQ input register, into the 65C816s. A multicycle on `rbuf`
+    alone matches the DE10's `set_max_delay` (SNES 1e6815a, `SNES_DE25.sdc:33-38`).
+  - N64 fit 3 was the cascade reference above.
+  
+  One PSX probe variant tried seed 2. Read the 20 worst paths per clock before trying a seed.
+- **Debug variants may miss timing.** N64's first debug build missed hold by 0.09 ns and was still a usable bench
+  image. Never ship one.
+
+## 4. The debugging method that worked
+
+The N64 run of 2026-12-18 and 19 shows the method end to end. Fit 4 loaded and gave a black picture, FPS 00 and
+no error bits. Six steps found the cause:
+
+1. **Read the shell's status first.** Read-only words, safe on a running core: `SHELL_STAT` (released,
+   calibrated, `ddr_idle`), `DDR_STAT`, `CRAM_STAT`, the lock bits. N64 read calibrated, released, RUN set. So the
+   stall was inside the core, not in the shell or the memory.
+2. **Put a debug word on the core's own overlay.** `N64_DE25_DBGSTAT` (N64 56fa8e9, 89027d5, fb70170) forces the
+   error overlay on and shows one 32-bit word. The OSD's two overlay options pick the view:
+   - a status word with the reset, copy, DDR mux and savestate state machines;
+   - the CPU PC, live;
+   - the first error exception's EPC;
+   - a rotation of tagged words: the first PI reads of cart bytes 0 and 0x40 from SDRAM, the ROM copy's first word
+     written, read counts and an XOR.
+   
+   First-event latches are never cleared, so the word holds the first fault since load. Take two screenshots a few
+   seconds apart: a field that holds still is the wait that never ends. The macro stays commented out in the qsf;
+   the release path keeps the original logic, and the new generics default off. The words are listed in
+   N64 `de25/ROUTEA-NOTES.md`, "Debug status word".
+3. **Move one memory path in an A/B build.** With `MISTER_DE25_DDRAM2` off, RDRAM sits in HPS DDR (port A). The
+   first-crash EPC was the same, `0x7C43C76A`. Because RDRAM was now inside the aperture, `devmem` could read it,
+   and it was all zeros, even where the boot code always writes. So the CPU crashed before IPL3 copied anything,
+   whichever memory held RDRAM. That pointed at the cart path through SDRAM.
+4. **Compare the core's reads with the source.** The rotation showed PI's first read of cart byte 0 as
+   `0x0DFF3780`, where `devmem 0xB2000000` (the fastload copy in DDR) read `0x40123780`. The low half was right and
+   the high half wrong. The ROM copy had written `0x4012` correctly, and the copy's DDR side was complete. A whole
+   half-word lost on write: a command fault, not a phase fault (section 3.1).
+5. **Fix, bench, release.** The fix went in under `MISTER_DE25`. The bench gained the datasheet checks, with planted
+   faults. Then the release build ran without the debug macro.
+6. **Check the host.** One remaining black screen was Main's: it dropped `boot.rom` when `boot1.rom` was present
+   (section 5).
+
+The tools behind those steps:
+
+- **`devmem` only inside the DDR aperture**, CPU `0x9E00_0000` to `0xBFFF_FFFF`, written as full 8-digit literals.
+  A fabric window read during a core load, or a mistyped address, raises an asynchronous SError and panics the
+  kernel ([de25-bench-methods.md](de25-bench-methods.md#1-rules-first)).
+  Bulk reads of the scaler's buffers go through `/dev/mister/scaler` with a program that maps once.
+- **Controller testers.** Run the core's real controller, at the core's clock and phase, under traffic shaped like
+  the core's (section 3.1). The N64 tester's fill now copies the cart ROM copy's write pattern (MemTest 131f182).
+  Run the tester before the first core image goes on the board.
+- **Clock meters** (`MISTER_DE25_PROBE`): count each clock against BF23. Trust a reading only when a second,
+  independent number agrees. The first PSX meter reported 96 MHz for a clock that ran at 19.85 MHz.
+- **Main's own records.** `strace` on Main shows which files a load opened. Main's log holds refusal records with a
+  source line. The N64 start-file fault was found from one.
+
+Pitfalls that cost time:
+
+- **Screenshots can be stale or differ from the HDMI picture.** A screenshot that seemed to show Main loading the
+  wrong core for an MGL was most likely an old frame. Confirm with the person watching the HDMI output, or with
+  `strace`.
+- **`load_core` resets the OSD status** unless it was saved. Overlay settings for a debug view have to be saved,
+  or set again after every load.
+- **Main re-executes `/media/fat/MiSTer` at every core switch.** A test binary started beside it lasts until the
+  first core load. Install it as `/media/fat/MiSTer`, keep the old one under another name, and check
+  `sha256sum /proc/<pid>/exe`.
+- **A core image needs its manifest beside it**, with the same base name. Without it Main leaves the core dark and
+  reloads the Menu.
+- **Count the loads.** Main can load again on its own, and a reading taken across two loads describes neither.
+- **The `build_id.v` leftover** from a build breaks the `de10_same` and off-state checks. Run them on a clean tree.
+
+## 5. What the host must do
+
+- **Send a core's start files in order, one at a time.** N64 loads `boot.rom` (the PIF ROM, index 0) and then
+  `boot1.rom` (index 0x40). Main up to v0.7.7 sent them together and dropped `boot.rom` on this board, which left a
+  black screen. The fix is in Main after v0.7.7, and the N64 release needs it.
+- **Support files on the card**, as on the DE10; the repository never carries them:
+  - N64: `games/N64/boot.rom`, `boot1.rom` and `N64-database.txt`; after T20, MPAL's PIF ROM `boot2.rom` (index 0x80).
+  - PSX: its BIOS in `games/PSX`.
+- **Translate every DDR address** as section 3.2 says. Never run a DE10 host path that writes raw physical
+  addresses (N64 `de25/HOST.md`, H0 and H1).
+- **Wait for `DDRAM2` calibration** before a cart load, and report bit 4 (failed) to the user.
+- **Pair the image and the flash.** The manifest carries the image's sha256 and HPS IO hash. A core built against
+  another hash is refused.
+- **Route A's pixel clock** follows the `0x20` frames of a Main that sends route A's PLL words. With an older Main the
+  picture stays at 148.5 MHz ([DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md#2-what-the-host-sends-the-0x20-frame)).
+
+## 6. The five cores
+
+| Core | DE25 release | What it needed beyond the framework | Fit | Board status |
+|---|---|---|---|---|
+| NES | `de25-nes-20261216` (route A); first `de25-nes-20261208` | tRCD 2 at 208 degrees, ch2 gate, registered requests (3.1); Pro legality edits, unguarded (2.3, 2.5, 2.11, 2.12); `pll_ddr` kept off the SDRAM pads (section 1, step 6) | 38,284 ALMs (82 %) | BOARD: SMB1 and SMB3 2026-12-04; Castlevania past the first boss on the tRCD build; fresh-card test 2026-12-08; route A plays |
+| PSX | `de25-psx-20261206`; route-A branch `de25-psx-routea-close` | NATURAL sign-loss rewrites (2.12); RAM forms incl. lane and split forms (section 1, step 7); SDRAM request edge, CL2 (3.1); video RAM in `DDRAM2`; PAL second PLL; `core_up` cascade | 44,236 ALMs (95 %), r2 | BOARD: Symphony of the Night with savestates and memory card 2026-12-06; FMV and save on a fresh card 2026-12-08. Route-A build: clocks counted, no game played yet |
+| SNES | `de25-snes-20261218` (7ed91c4) | 13458, 13356, 13630, two 13825s, eight undriven nets, the DSP-1's `std_logic` generic (2.1-2.6); `rbuf` multicycle (3.4); SDRAM unchanged | 45,540 ALMs (97 %) | BOARD 2026-12-18: Super Mario World, Super Mario RPG (SA-1), Star Fox (GSU), Mega Man X2 (CX4), Super Mario Kart (DSP-1). PAL NOT SHOWN |
+| N64 | `de25-n64-20261219` (23a8759) | RAM forms with the data-cache relay; RDRAM in `DDRAM2` with split and posted writes; VCLK cascade, PAL and MPAL PLLs; 17821, 19252, two `std_logic` generics (2.6-2.8); the SDRAM precharge fix (3.1); the Main start-file fix (5) | 44,060 ALMs (94 %) | BOARD 2026-12-19: Super Mario 64 and Mario Kart 64 played. NOT SHOWN: PAL, MPAL and the T20 merge (3861e03), 64DD, savestates, the SDRAM phase sweep |
+| MemTest | `de25-memtest-20261206` (CL2, the PSX setting) | a fixed clock per build (no `pll_cfg`); `MEMTEST_CL`; `locked` synchronised; testers wrapping NES, SNES and N64 controllers | 9,739 ALMs (21 %) | BOARD: 243 passes over 128 MB; 131 passes at PSX's 101.6 MHz CL2 |
+
+Each core's port notes carry the detail: N64 and SNES `de25/SPEC.md`, `de25/WAVE1-NOTES.md` and
+`de25/ROUTEA-NOTES.md`; PSX's and NES's commit messages and README DE25 sections.

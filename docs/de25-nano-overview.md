@@ -167,6 +167,8 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | [`de25-dts-rationale.md`](de25-dts-rationale.md) | every device-tree node and why |
 | [`de25-kernel-config.md`](de25-kernel-config.md) | the kernel configuration |
 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) | the reconfiguration path through the kernel; §12 is what was measured |
+| [`de25-porting-lessons.md`](de25-porting-lessons.md) | porting a core: the checklist, the Quartus Prime Pro traps, the board faults the NES, PSX, SNES, N64 and MemTest ports hit, and how each was found |
+| [`de25-framework-docs.md`](de25-framework-docs.md) | the framework's own documents (porting guide, PLLs, route A, LW bridge, OCRAM mailbox), in Template_MiSTer |
 | [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) | porting a core's SDRAM controller to the board's 1.8 V SDRAM: the PSX core's case, CL limits, the bench method |
 | [`de25-core-clocks.md`](de25-core-clocks.md) | a core's clocks and PLL sites; the PSX video PLL that never locked, why, and the rule for a port |
 | [`de25-si5332-overview.md`](de25-si5332-overview.md), [`de25-si5332.md`](de25-si5332.md), [`de25-clocks-inventory.md`](de25-clocks-inventory.md) | the board's Si5332 clock chip, reachable and trimmable from the fabric: the plain-words story, the register detail and board results, every clock and option |

@@ -542,6 +542,8 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 | [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) | Where it stands, and the map of the other DE25 documents |
 | [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) | How the board boots, step by step |
 | [`docs/de25-sdcard.md`](docs/de25-sdcard.md) | The card: layout, build, first boot |
+| [`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md) | Porting a core: the checklist, the Quartus Prime Pro traps, the board faults and how they were found |
+| [`docs/de25-framework-docs.md`](docs/de25-framework-docs.md) | The framework's own documents, in Template_MiSTer |
 | [`docs/user/de25-first-boot.md`](docs/user/de25-first-boot.md) | For users (draft): what a card's first boot does |
 | [`docs/user/de25-recovery.md`](docs/user/de25-recovery.md) | For users (draft): restoring the board's flash from a PC |
 

@@ -537,7 +537,7 @@ Pitfalls that cost time:
 
 - **Send a core's start files in order, one at a time.** N64 loads `boot.rom` (the PIF ROM, index 0) and then
   `boot1.rom` (index 0x40). Main up to v0.7.7 sent them together and dropped `boot.rom` on this board, which left a
-  black screen. The fix is in Main after v0.7.7, and the N64 release needs it.
+  black screen. The fix is in Main v0.7.8, and the N64 release needs it.
 - **Support files on the card**, as on the DE10; the repository never carries them:
   - N64: `games/N64/boot.rom`, `boot1.rom` and `N64-database.txt`; after T20, MPAL's PIF ROM `boot2.rom` (index 0x80).
   - PSX: its BIOS in `games/PSX`.

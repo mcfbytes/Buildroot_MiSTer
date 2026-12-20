@@ -147,7 +147,7 @@ to GitHub); if that is not a trade you want, use the read-first form above.
 | `linux/7za` | Replaced: 7-Zip 26 instead of the 2016 p7zip |
 | `downloader.ini` | One key: `[MiSTer] update_linux = false`. Original saved to `linux/.mlm-backup/` |
 | `Scripts/update_linux_modernization.sh` | Installed: updates this image from now on |
-| `Scripts/check_storage.sh`, `Scripts/pair_logitech.sh`, `Scripts/usb_full_speed_mode.sh`, `Scripts/cpu_isolation.sh`, `Scripts/security.sh` | Installed: [exFAT check](docs/decisions/0026-user-driven-exfat-fsck.md), [Logitech pairing](docs/logitech-pairing.md), [USB full-speed mode](docs/dwc2-usb-irq.md#switching-it-from-the-scripts-menu), [CPU isolation](docs/cpu-isolation.md) and [password login](docs/user/faq.md#remote-login) launchers |
+| `Scripts/check_storage.sh`, `Scripts/pair_logitech.sh`, `Scripts/usb_full_speed_mode.sh`, `Scripts/cpu_isolation.sh`, `Scripts/security.sh`, `Scripts/smart_drive_info.sh` | Installed: [exFAT check](docs/decisions/0026-user-driven-exfat-fsck.md), [Logitech pairing](docs/logitech-pairing.md), [USB full-speed mode](docs/dwc2-usb-irq.md#switching-it-from-the-scripts-menu), [CPU isolation](docs/cpu-isolation.md), [password login](docs/user/faq.md#remote-login) and [drive health](docs/smart-drive-info.md) launchers |
 
 The rest of `linux/` is rewritten with the same content stock ships, and small files are
 backed up to `linux/.mlm-backup/` first. As with any Linux update, the saved U-Boot
@@ -527,6 +527,7 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 | [`docs/kernel-export.md`](docs/kernel-export.md) | Exporting to a `Linux-Kernel_MiSTer`-style tree |
 | [`docs/dwc2-usb-irq.md`](docs/dwc2-usb-irq.md) | USB host interrupt load and polling fixes |
 | [`docs/cpu-isolation.md`](docs/cpu-isolation.md) | Keeping Linux work off the main program's CPU |
+| [`docs/smart-drive-info.md`](docs/smart-drive-info.md) | `smartctl` and drive health through USB bridges |
 
 | Contracts | |
 |---|---|

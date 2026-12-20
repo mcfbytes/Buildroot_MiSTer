@@ -3421,6 +3421,17 @@ else
 fi
 
 # =============================================================================
+section "Drive health (smartctl, mister-smart-info, docs/smart-drive-info.md)"
+# =============================================================================
+# smartctl only: external.mk drops smartd, its config and the drivedb updater.
+
+require_present "usr/sbin/smartctl" "smartctl (smartmontools)"
+require_present "usr/sbin/mister-smart-info" "mister-smart-info tool"
+require_absent "usr/sbin/smartd" "smartd daemon" "the smartctl-only hook in external.mk did not run"
+require_absent "usr/sbin/update-smart-drivedb" "update-smart-drivedb" "the smartctl-only hook in external.mk did not run"
+require_absent "etc/smartd.conf" "smartd.conf" "the smartctl-only hook in external.mk did not run"
+
+# =============================================================================
 section "Process sandboxing (minijail, docs/minijail.md)"
 # =============================================================================
 

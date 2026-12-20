@@ -196,11 +196,13 @@ jobs:
             fat-payload/Scripts/cpu_isolation.sh
             fat-payload/Scripts/security.sh
             fat-payload/Scripts/sinden_lightgun.sh
+            fat-payload/Scripts/smart_drive_info.sh
             rootfs-overlay/usr/sbin/mister-fsck-exfat
             rootfs-overlay/usr/sbin/mister-pair-logitech
             rootfs-overlay/usr/sbin/mister-usb-full-speed
             rootfs-overlay/usr/sbin/mister-cpu-isolation
             rootfs-overlay/usr/sbin/mister-security
+            rootfs-overlay/usr/sbin/mister-smart-info
           )
           sh_relpaths=(
             rootfs-overlay/usr/lib/mister/security.sh
@@ -276,6 +278,7 @@ jobs:
             fat-payload/Scripts/cpu_isolation.sh
             fat-payload/Scripts/security.sh
             fat-payload/Scripts/sinden_lightgun.sh
+            fat-payload/Scripts/smart_drive_info.sh
             post-build.sh
             post-image.sh
             initramfs-post-build.sh
@@ -288,6 +291,7 @@ jobs:
             rootfs-overlay/usr/sbin/mister-usb-full-speed
             rootfs-overlay/usr/sbin/mister-cpu-isolation
             rootfs-overlay/usr/sbin/mister-security
+            rootfs-overlay/usr/sbin/mister-smart-info
           )
 
           board_files=()

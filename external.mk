@@ -381,3 +381,14 @@ endif # BR2_TARGET_UBOOT_BOARD_DEFCONFIG = socfpga_de10_nano (DE10-Nano)
 ifeq ($(BR2_cortex_a9),y)
 LINUX_CFLAGS += -mtune=cortex-a9
 endif
+
+# smartctl only: no smartd daemon, its config, or the drivedb updater (needs gpg); the drive
+# database is compiled into smartctl. docs/buildroot-config.md §5.48.
+ifeq ($(BR2_PACKAGE_SMARTMONTOOLS),y)
+define MISTER_SMARTMONTOOLS_SMARTCTL_ONLY
+	rm -f $(TARGET_DIR)/usr/sbin/smartd $(TARGET_DIR)/usr/sbin/update-smart-drivedb \
+		$(TARGET_DIR)/etc/smartd.conf $(TARGET_DIR)/etc/smartd_warning.sh
+	rm -rf $(TARGET_DIR)/etc/smartd_warning.d $(TARGET_DIR)/usr/share/smartmontools
+endef
+SMARTMONTOOLS_POST_INSTALL_TARGET_HOOKS += MISTER_SMARTMONTOOLS_SMARTCTL_ONLY
+endif

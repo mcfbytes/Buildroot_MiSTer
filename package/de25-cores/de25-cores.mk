@@ -8,14 +8,15 @@
 # asset holding the two files when a release ships one (docs/de25-sdcard.md). Main lists <folder>/<name>_<date>.rbf as <name> and reads the .json beside it.
 DE25_CORES_LIST = \
 	mcfbytes/MemTest_MiSTer:de25-memtest-20261215:memtest_DE25:_Utility:MemTest_20261215 \
+	mcfbytes/N64_MiSTer:de25-n64-20261219:N64_DE25:_Console:N64_20261219 \
 	mcfbytes/NES_MiSTer:de25-nes-20261216:NES_DE25:_Console:NES_20261216 \
 	mcfbytes/PSX_MiSTer:de25-psx-20261215:PSX_DE25:_Console:PSX_20261215 \
 	mcfbytes/SNES_MiSTer:de25-snes-20261218:SNES_DE25:_Console:SNES_20261218 \
 	MikhailZhukov/ZX-Spectrum_MISTer:de25-v0.1.0:ZX-Spectrum_DE25:_Computer:ZX-Spectrum_20261215:ZX-Spectrum_DE25-20261215.zip
 
-DE25_CORES_VERSION = 20261218
+DE25_CORES_VERSION = 20261219
 DE25_CORES_SOURCE =
-DE25_CORES_LICENSE = GPL-2.0 (PSX), GPL-2.0+ (MemTest), GPL-3.0 (NES), GPL-3.0 (SNES), GPL-3.0+ (ZX-Spectrum), GPL-3.0+ (the DE25 framework)
+DE25_CORES_LICENSE = GPL-2.0 (PSX), GPL-2.0+ (MemTest), GPL-3.0 (N64), GPL-3.0 (NES), GPL-3.0 (SNES), GPL-3.0+ (ZX-Spectrum), GPL-3.0+ (the DE25 framework)
 DE25_CORES_REDISTRIBUTE = YES
 DE25_CORES_INSTALL_TARGET = NO
 DE25_CORES_INSTALL_IMAGES = YES

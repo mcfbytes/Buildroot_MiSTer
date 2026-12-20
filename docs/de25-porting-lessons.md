@@ -348,8 +348,9 @@ Four methods, strongest first:
    300,000 to 1,000,000 requests (PSX 1abe287, SNES d22e43c), and each RAM form against Intel's models.
    **Section 3.1 shows the limit:** lockstep with the DE10 text reproduces the DE10's own datasheet violations.
 4. **Argue same hardware.** This is the weakest method, used for `RDP_pipeline`'s formals and SNES's
-   `when others`. NOT SHOWN: a full Quartus 17 compile of the SNES and N64 ports as they ship. NES's legality
-   edits are unguarded and not built on Quartus 17 either.
+   `when others`. N64 at T20 (83ab517) compiles on Quartus 17 (theypsilon/quartus-lite-c5:17.0.2, 2026-12-19; a
+   compile, not a board run). NOT SHOWN: a Quartus 17 compile of the SNES port as it ships; NES's legality edits are
+   unguarded and not built on Quartus 17 either.
 
 ## 3. What differs on the board
 
@@ -386,8 +387,10 @@ What generalises:
   | PSX, MemTest | 101.6 MHz | 180 degrees (4921 ps) | not swept |
 
   The edges past 135 and 225 degrees were not searched.
-- **N64's phase is NOT SHOWN on the board.** Its 11500 ps at 62.5 MHz comes from simulation and STA. The five-phase
-  tester images (MemTest 24e3fe7) and the tester at N64's fixed controller (MemTest 131f182) have not run.
+- **N64's phase** (BOARD 2026-12-19): a tester running N64's fixed controller (MemTest 131f182) with N64-shaped traffic
+  was clean at 9500, 11500, 13000 and 14500 ps (214-326 degrees of 62.5 MHz) and failed at once at 8000 ps (180
+  degrees), as simulation predicted. N64 keeps 11500 ps, inside a window at least 5 ns wide. 180 degrees, right for
+  NES and PSX, is wrong here: a phase is a board measurement per controller and clock.
 - **SNES retention and refresh** (BOARD): data held through 1 s without refresh and was lost after 4 s. SNES
   traffic gave 5035 refreshes per 64 ms.
 - **The add-on SDRAM module on GPIO** is a different part on 3.3 V pins. Its windows, and the chip-2 fault that
@@ -553,7 +556,7 @@ Pitfalls that cost time:
 | NES | `de25-nes-20261216` (route A); first `de25-nes-20261208` | tRCD 2 at 208 degrees, ch2 gate, registered requests (3.1); Pro legality edits, unguarded (2.3, 2.5, 2.11, 2.12); `pll_ddr` kept off the SDRAM pads (section 1, step 6) | 38,284 ALMs (82 %) | BOARD: SMB1 and SMB3 2026-12-04; Castlevania past the first boss on the tRCD build; fresh-card test 2026-12-08; route A plays |
 | PSX | `de25-psx-20261206`; route-A branch `de25-psx-routea-close` | NATURAL sign-loss rewrites (2.12); RAM forms incl. lane and split forms (section 1, step 7); SDRAM request edge, CL2 (3.1); video RAM in `DDRAM2`; PAL second PLL; `core_up` cascade | 44,236 ALMs (95 %), r2 | BOARD: Symphony of the Night with savestates and memory card 2026-12-06; FMV and save on a fresh card 2026-12-08. Route-A build: clocks counted, no game played yet |
 | SNES | `de25-snes-20261218` (7ed91c4) | 13458, 13356, 13630, two 13825s, eight undriven nets, the DSP-1's `std_logic` generic (2.1-2.6); `rbuf` multicycle (3.4); SDRAM unchanged | 45,540 ALMs (97 %) | BOARD 2026-12-18: Super Mario World, Super Mario RPG (SA-1), Star Fox (GSU), Mega Man X2 (CX4), Super Mario Kart (DSP-1). PAL NOT SHOWN |
-| N64 | `de25-n64-20261219` (23a8759) | RAM forms with the data-cache relay; RDRAM in `DDRAM2` with split and posted writes; VCLK cascade, PAL and MPAL PLLs; 17821, 19252, two `std_logic` generics (2.6-2.8); the SDRAM precharge fix (3.1); the Main start-file fix (5) | 44,060 ALMs (94 %) | BOARD 2026-12-19: Super Mario 64 and Mario Kart 64 played. NOT SHOWN: PAL, MPAL and the T20 merge (3861e03), 64DD, savestates, the SDRAM phase sweep |
+| N64 | `de25-n64-20261219` (23a8759) | RAM forms with the data-cache relay; RDRAM in `DDRAM2` with split and posted writes; VCLK cascade, PAL and MPAL PLLs; 17821, 19252, two `std_logic` generics (2.6-2.8); the SDRAM precharge fix (3.1); the Main start-file fix (5) | 44,060 ALMs (94 %) | BOARD 2026-12-19: Super Mario 64 and Mario Kart 64 played; SDRAM phase clean 9500-14500 ps. T20 build (83ab517): NTSC and PAL (Super Mario 64, Mario Kart 64 Europe) and MPAL (Shadow Man, South Park, Brazil) boot. NOT SHOWN: 64DD, savestates, Clean HDMI |
 | MemTest | `de25-memtest-20261206` (CL2, the PSX setting) | a fixed clock per build (no `pll_cfg`); `MEMTEST_CL`; `locked` synchronised; testers wrapping NES, SNES and N64 controllers | 9,739 ALMs (21 %) | BOARD: 243 passes over 128 MB; 131 passes at PSX's 101.6 MHz CL2 |
 
 Each core's port notes carry the detail: N64 and SNES `de25/SPEC.md`, `de25/WAVE1-NOTES.md` and

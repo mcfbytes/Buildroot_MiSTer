@@ -158,6 +158,8 @@ matches one. Verified: applies at -F0 to pristine 7.2.3, 12/12 hunks;
 compiles for arm (the RT config) and arm64 (the DE25 config); the
 aarch64 QEMU `symlink` case passes hot+cold with the cluster-leak
 tripwire and fsck-clean.]
+Forward-port: 7.4-rc3 for the DE25-Nano, 2026-11-17: .symlink takes a const struct mnt_idmap *.
+Shared with the 7.4 RT series since 2026-12-21 (linux-patches-beta).
 ---
 
 diff --git a/fs/exfat/dir.c b/fs/exfat/dir.c
@@ -422,7 +424,7 @@ diff --git a/fs/exfat/namei.c b/fs/exfat/namei.c
 + * out-of-tree Samsung exfat driver that MiSTer's stock kernel shipped;
 + * cards written by either driver are interchangeable.
 + */
-+static int exfat_symlink(struct mnt_idmap *idmap, struct inode *dir,
++static int exfat_symlink(const struct mnt_idmap *idmap, struct inode *dir,
 +			 struct dentry *dentry, const char *symname)
 +{
 +	/* the entry-creation prologue mirrors exfat_create(); keep in sync */

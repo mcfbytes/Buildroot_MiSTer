@@ -4,14 +4,14 @@
 # kernel-build time (BR2_PACKAGE_LINUX_RT_CONFIG_FRAGMENT_FILES defaults here).
 # See docs/rt-beta-kernel.md.
 #
-# The base linux.config reconciles cleanly to 7.2 and 7.3 via `olddefconfig`
+# The base linux.config reconciles cleanly to 7.2, 7.3 and 7.4 via `olddefconfig`
 # (verified: every MiSTer-critical symbol survives), so this fragment carries ONLY the
 # deltas that make this the RT/beta kernel: PREEMPT_RT itself and
 # pstore/ramoops so a board that dies on this kernel can say what it was doing.
 
 # --- PREEMPT_RT: the point of the variant ------------------------------------
-# A fully-preemptible real-time kernel. On Linux 7.3, arch/arm selects
-# ARCH_SUPPORTS_RT in-tree (arch/arm/Kconfig:46), and EXPERT=y is inherited from
+# A fully-preemptible real-time kernel. On Linux 7.4, arch/arm selects
+# ARCH_SUPPORTS_RT in-tree (arch/arm/Kconfig:45), and EXPERT=y is inherited from
 # linux.config, so PREEMPT_RT is directly selectable — there is NO out-of-tree
 # RT patch to carry. (RT for 32-bit ARM merged into mainline in Linux 7.1.)
 CONFIG_PREEMPT_RT=y

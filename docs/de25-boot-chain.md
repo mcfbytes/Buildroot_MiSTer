@@ -26,7 +26,7 @@ step. JTAG is the recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), n
 
 | Link | State |
 |---|---|
-| Kernel | 7.4-rc5 (local pin) |
+| Kernel | 7.4 (local pin since 2026-12-21; the board runs to 2026-12-09 were on 7.4-rc5) |
 | TF-A | v2.16.0 with our patch 0002 (FPGA service path, ADR 0034). The tester confirmed on 2026-12-01 that the BL31 in their loads carried it **[V]** |
 | U-Boot | 2026.07. Our `u-boot.itb` is on the card's hidden FAT p1 (type `0x1c`). The root is `linux/linux.img` on the exFAT p2 |
 | SPL | Before the first-boot write: Terasic's factory SPL (`2025.01-gd0f8813fd6bf`), which loads our `u-boot.itb` by name: 10 of 10 cold boots **[V]**. After it: the SPL inside Altera's 26.3 image, which loads our `u-boot.itb` on every boot **[V, owner's board, 2026-12-04]**; the tester's own 25.1.1 GHRD SPL did too **[V]**. Our own SPL is deferred (ADR 0035 gate B6) |

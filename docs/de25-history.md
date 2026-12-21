@@ -1383,6 +1383,10 @@ From [`de25-kernel-config.md`](de25-kernel-config.md).
   `/dev/fb0` and `/dev/mister`, so the secure default stays. §7's notes that
   `xow-firmware`/xone were absent and the rootfs was 256 MiB are history: the image carries
   xone, rtl8852cu and aic8800, ships 121 modules, and has a 512 MiB rootfs.
+- **2026-12-21, 7.4.** rc7 to final touched nothing DE25-specific. The resolved config gained
+  only a toolchain probe, and all 506 requested lines survived. The hash came from kernel.org's
+  signed manifest again, not TOFU. The seven DE25-local 7.4 patch copies moved to
+  `linux-patches-beta/`, because the DE10's RT kernel moved to 7.4 the same day.
 
 ### Board device tree
 

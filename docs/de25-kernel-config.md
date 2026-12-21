@@ -1,8 +1,8 @@
 # DE25-Nano kernel configuration — the diet, and the shared MiSTer driver set
 
-**Status as of 2026-12-09.** Kernel pin 7.4-rc7 (since 2026-12-14), local-only. The new boot path
-has run on the owner's board since 2026-12-04, first on the rc5 pin; which runs since then used rc6
-is not recorded here. History of how this
+**Status as of 2026-12-21.** Kernel pin 7.4 (since 2026-12-21; 7.4-rc7 from 2026-12-14), local-only.
+The new boot path has run on the owner's board since 2026-12-04, first on the rc5 pin; which runs
+since then used rc6 or rc7 is not recorded here. 7.4 final has not been booted on hardware. History of how this
 configuration came about is in [`de25-history.md`](de25-history.md).
 
 **Files this document describes**
@@ -15,19 +15,21 @@ configuration came about is in [`de25-history.md`](de25-history.md).
 
 The DE10 no-op check script was removed; §6 keeps its method.
 
-> **Kernel pin: 7.4-rc7, local-only.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4-rc7"` in
-> `configs/mister_de25nano_defconfig`. The DE25 follows the 7.4 -rc line for v7.4's SD6HC driver and
+> **Kernel pin: 7.4, local-only.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4"` in
+> `configs/mister_de25nano_defconfig`. The DE25 followed the 7.4 -rc line, and now 7.4 final, for v7.4's SD6HC driver and
 > Agilex 5 service path ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
 > The pin stays hand-managed until a board has run a DE25 build, so it is **not managed by
 > Renovate** and is not tied to the RT kernel's `linux-rt.hash`.
-> `board/mister/de25nano/patches/linux/linux.hash` is a DE25-local file holding one hand-computed
-> sha256 for the cgit `-rc` tarball. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` stays, because
+> `board/mister/de25nano/patches/linux/linux.hash` is a DE25-local file holding one sha256. For a
+> release (7.4 since 2026-12-21) it is transcribed from kernel.org's signed `sha256sums.asc`; for a
+> cgit `-rc` snapshot it was hand-computed TOFU, because no signed manifest exists. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` stays, because
 > `scripts/check-defconfigs.sh` requires both boards to agree on it.
 >
-> To move the pin: edit the version, run `sha256sum dl/linux/linux-<pin>.tar.gz` into that file,
-> and re-run the patch series (`board/mister/de25nano/linux-patches/README.md`, last section).
-> At 7.4-rc7 all 43 patches apply unchanged and every requested config line survives `olddefconfig`
-> (§8).
+> To move the pin: edit the version, put its sha256 from the `gpg --verify`'d
+> `https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc` into that file (an `-rc` pin:
+> `sha256sum dl/linux/linux-<pin>.tar.gz`), and re-run the patch series
+> (`board/mister/de25nano/linux-patches/README.md`, last section). At 7.4 all 44 patches apply at
+> zero fuzz and every requested config line survives `olddefconfig` (§8).
 
 ## 1. Why this is a MiSTer kernel and not a distro kernel
 

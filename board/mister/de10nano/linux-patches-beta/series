@@ -1,5 +1,5 @@
-# series — the linux-patches/ subset applied to the 7.x beta kernel (7.3 since
-# 2026-10-19; 7.2.y before).
+# series — the linux-patches/ subset applied to the 7.x beta kernel (7.4 since
+# 2026-12-21; 7.3.y from 2026-10-19, 7.2.y before).
 # Buildroot's apply-patches.sh honors this file: only patches listed here
 # are applied, in order. Entries are symlinks to the shared
 # board/mister/de10nano/linux-patches/ files (single source of truth).
@@ -144,7 +144,8 @@
 # re-anchored copy — see the NOT-symlink exceptions list just below, which
 # they are not on).
 #
-# NOT-symlink exceptions: six of the shared-patch entries are REAL FILES
+# NOT-symlink exceptions: twelve of the shared-patch entries are REAL FILES
+# (six until the 2026-12-21 move to 7.4; the six added then end this list)
 # re-anchored for 7.x (0046 above is a real file too, but it is a
 # beta-local original, not a re-anchor of anything) —
 # the shared 6.18 patches are deliberately untouched (parity with stock).
@@ -201,6 +202,13 @@
 #     opens the OSD. Any patch adding/removing an EV_KEY or EV_ABS
 #     capability is load-bearing for those index maps — never classify one
 #     as cosmetic on a symbol grep alone.
+#   0014, 0015, 0017, 0033, 0036, 0061 — the DE25's 7.4 copies (context
+#     only: offsets past -F0, btusb.c -> btusb_main.c, new xpad rows), moved
+#     here on 2026-12-21 so both 7.4 kernels share one file; the DE25 links to
+#     them. 0015 replaced its 7.3 copy, and 0031 took the DE25's 7.4 form
+#     (.symlink takes a const struct mnt_idmap *). Added lines are unchanged.
+#   0063-dwc2-ddma-desc-list-bidirectional — 7.4 turned the kcalloc() above
+#     the first hunk into kzalloc_objs(), so that context line moved.
 #
 0001-fbdev-add-MiSTer_fb-driver.patch
 0002-sound-add-MiSTer-audio-spi-and-snd-dummy-MiSTer-model.patch

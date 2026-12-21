@@ -1,8 +1,7 @@
-From 484f681720ca5037042a8d3b89158e6d3af09563 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Aurora <AuroraWright@users.noreply.github.com>
 Date: Mon, 16 Jun 2025 08:02:31 +0200
-Subject: [PATCH 1/1] HID: nintendo: add support for the NSO Famicom
- controllers
+Subject: [PATCH] HID: nintendo: add support for the NSO Famicom controllers
 
 The Nintendo Switch Online Famicom controllers (the reproduction pair sold
 to NSO subscribers) report themselves over Bluetooth with the Joy-Con (R)
@@ -132,15 +131,17 @@ Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
  LIC_PRO conditional (context-only change; the nescon branches this patch
  extends are unchanged). Keep in lockstep with
  ../linux-patches/0015-hid-nintendo-nso-famicom.patch.]
-[7.3.6: the procon context now tests USB_VENDOR_ID_HORI and names
- lic_hori_procon_button_mappings (context only).]
-
+Forward-port: 7.3.4 -> 7.4-rc3 for the DE25-Nano, 2026-11-17 (context only).
+Shared with the 7.4 RT series since 2026-12-21 (linux-patches-beta).
 ---
+ drivers/hid/hid-nintendo.c | 44 ++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 42 insertions(+), 2 deletions(-)
+
 diff --git a/drivers/hid/hid-nintendo.c b/drivers/hid/hid-nintendo.c
-index e7302ec01..8e7f104ed 100644
+index eb3274db8..e4926a6c1 100644
 --- a/drivers/hid/hid-nintendo.c
 +++ b/drivers/hid/hid-nintendo.c
-@@ -317,6 +317,8 @@ enum joycon_ctlr_type {
+@@ -325,6 +325,8 @@ enum joycon_ctlr_type {
  	JOYCON_CTLR_TYPE_JCR  = 0x02,
  	JOYCON_CTLR_TYPE_PRO  = 0x03,
  	JOYCON_CTLR_TYPE_LIC_PRO = 0x06,
@@ -149,7 +150,7 @@ index e7302ec01..8e7f104ed 100644
  	JOYCON_CTLR_TYPE_NESL = 0x09,
  	JOYCON_CTLR_TYPE_NESR = 0x0A,
  	JOYCON_CTLR_TYPE_SNES = 0x0B,
-@@ -463,6 +465,26 @@ static const struct joycon_ctlr_button_mapping nescon_button_mappings[] = {
+@@ -471,6 +473,26 @@ static const struct joycon_ctlr_button_mapping nescon_button_mappings[] = {
  	{ /* sentinel */ },
  };
  
@@ -176,7 +177,7 @@ index e7302ec01..8e7f104ed 100644
  static const struct joycon_ctlr_button_mapping snescon_button_mappings[] = {
  	{ BTN_EAST,	JC_BTN_A,	},
  	{ BTN_SOUTH,	JC_BTN_B,	},
-@@ -744,6 +766,16 @@ static inline bool joycon_type_is_right_nescon(struct joycon_ctlr *ctlr)
+@@ -754,6 +776,16 @@ static inline bool joycon_type_is_right_nescon(struct joycon_ctlr *ctlr)
  	return ctlr->ctlr_type == JOYCON_CTLR_TYPE_NESR;
  }
  
@@ -193,7 +194,7 @@ index e7302ec01..8e7f104ed 100644
  static inline bool joycon_type_is_any_joycon(struct joycon_ctlr *ctlr)
  {
  	return joycon_type_is_left_joycon(ctlr) ||
-@@ -1735,9 +1767,13 @@ static void joycon_parse_report(struct joycon_ctlr *ctlr,
+@@ -1779,9 +1811,13 @@ static void joycon_parse_report(struct joycon_ctlr *ctlr,
  			joycon_report_buttons(ctlr, rep, lic_hori_procon_button_mappings);
  		else
  			joycon_report_buttons(ctlr, rep, procon_button_mappings);
@@ -208,7 +209,7 @@ index e7302ec01..8e7f104ed 100644
  	} else if (joycon_type_is_snescon(ctlr)) {
  		joycon_report_dpad(ctlr, rep);
  		joycon_report_buttons(ctlr, rep, snescon_button_mappings);
-@@ -2184,9 +2220,13 @@ static int joycon_input_create(struct joycon_ctlr *ctlr)
+@@ -2224,9 +2260,13 @@ static int joycon_input_create(struct joycon_ctlr *ctlr)
  			joycon_config_buttons(ctlr->input, lic_hori_procon_button_mappings);
  		else
  			joycon_config_buttons(ctlr->input, procon_button_mappings);
@@ -223,5 +224,3 @@ index e7302ec01..8e7f104ed 100644
  	} else if (joycon_type_is_snescon(ctlr)) {
  		joycon_config_dpad(ctlr->input);
  		joycon_config_buttons(ctlr->input, snescon_button_mappings);
--- 
-2.43.0

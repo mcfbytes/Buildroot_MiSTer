@@ -2512,6 +2512,8 @@ something a boot artifact should depend on. (`scripts/check-config-fragments.sh`
 > **2026-11-17:** the DE25 kernel pin is now a local-only 7.4 -rc pin. Its `linux.hash` is a
 > DE25-local file with one hand-computed sha256, no longer a symlink to `linux-rt.hash`, and
 > Renovate does not manage it ([`de25-kernel-config.md`](de25-kernel-config.md), 2026-11-17 note).
+> **2026-12-21:** the pin is 7.4 final. The file stays DE25-local and hand-managed, but its one
+> sha256 is now transcribed from kernel.org's signed `sha256sums.asc` like the RT pin's.
 
 `BR2_DOWNLOAD_FORCE_CHECK_HASHES` comes from `common` (§2.2).
 `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_MISTER_PATH)/board/mister/de25nano/patches"`
@@ -2986,11 +2988,12 @@ there is nothing to disable; the OOT-WiFi story for RT is in
 ONE allowlisted redefinition in `scripts/check-config-fragments.sh` (§11).
 
 ⚠ Every RT pin from 7.2-rc4 (2026-07-20) through 7.2 final, the 7.2.y releases
-and the current 7.3 line has booted and run MiSTer on real hardware.
+and the 7.3 line has booted and run MiSTer on real hardware. The current 7.4 pin
+(since 2026-12-21) has not.
 Every version bump re-opens that question — the variant is beta precisely
 because the pin moves faster than hardware testing. That is now a slower
 clock than it was: since 2026-08-17 the pin tracks a stable line (7.2.y,
-then 7.3.y from 2026-10-19), not mainline, so the next bump is a point release
+then 7.3.y from 2026-10-19, 7.4.y from 2026-12-21), not mainline, so the next bump is a point release
 rather than the next -rc. See `docs/rt-beta-kernel.md` for status, design, and the open TODOs.
 
 Do not confuse the two fragment layers: `configs/mister_rt.fragment` is
@@ -3045,7 +3048,7 @@ COUPLED to `board/mister/de10nano/patches/linux/linux.hash`: the base stack's
 `BR_NO_CHECK_HASH_FOR` exemption, so the tarball MUST have a sha256 line there
 or the build fails closed at download. Bump the version here -> update that
 line in the same commit (its header says where the value must come from).
-`renovate.json`'s `kernel-rt-7.3` manager (`kernel-rt-7.2` until 2026-10-19) bumps this line and
+`renovate.json`'s `kernel-rt-7.4` manager (`kernel-rt-7.3` until 2026-12-21, `kernel-rt-7.2` until 2026-10-19) bumps this line and
 `scripts/hash-sync-kernel.sh --pin=rt` refreshes the hash (it REFUSES any
 `-rc` value, by design).
 

@@ -1,6 +1,6 @@
 # DE25-Nano kernel patch series — what is here and why
 
-**Base:** mainline Linux **7.4-rc7**, aarch64 (Agilex 5), since 2026-12-14 (7.4-rc6 from 2026-12-07, 7.4-rc5 from 2026-11-30, 7.4-rc4 from 2026-11-23, 7.4-rc3 from 2026-11-17): a local-only pin with no
+**Base:** mainline Linux **7.4**, aarch64 (Agilex 5), since 2026-12-21 (7.4-rc7 from 2026-12-14, 7.4-rc6 from 2026-12-07, 7.4-rc5 from 2026-11-30, 7.4-rc4 from 2026-11-23, 7.4-rc3 from 2026-11-17): a local-only pin with no
 CI artifact ([`docs/de25-kernel-config.md`](../../../../docs/de25-kernel-config.md), 2026-11-17 note). See
 [`docs/de25-implementation-path.md`](../../../../docs/de25-implementation-path.md) §5 for the
 version pin's history.
@@ -9,9 +9,10 @@ version pin's history.
 [`board/mister/de10nano/linux-patches-beta/`](../../de10nano/linux-patches-beta/): every patch
 shared with the DE10 is a **relative symlink** into the DE10 series, so there is exactly one copy
 of each shared patch in the tree and a fix to it lands on both boards at once. Only genuinely
-DE25-specific patches are real files here — plus, since the 7.4 move, **seven 7.4-rebased copies**
-(`0014`, `0015`, `0017`, `0031`, `0033`, `0036`, `0061`) that are real files because the DE10's 6.18 and
-7.3 copies no longer apply at zero fuzz (see "RE-ANCHORED AT 7.4-rc3", "MOVED TO 7.4-rc4", "MOVED TO 7.4-rc5", "MOVED TO 7.4-rc6" and "MOVED TO 7.4-rc7" at the end).
+DE25-specific patches are real files here. The **seven 7.4-rebased copies** (`0014`, `0015`, `0017`,
+`0031`, `0033`, `0036`, `0061`) were real files here from the 7.4-rc3 move until 2026-12-21, when the
+DE10's RT kernel also moved to 7.4. They now live in `linux-patches-beta/` and this directory
+links to them (see "RE-ANCHORED AT 7.4-rc3" through "MOVED TO 7.4" at the end).
 
 **Numbering.** The shared series keeps its DE10 4-digit prefixes (`0010`–`0042`) so
 `support/scripts/apply-patches.sh` applies it in the same order on both boards. DE25-local
@@ -20,9 +21,10 @@ without renumbering.
 
 **Where each symlink points.** Most shared patches are byte-identical between
 `linux-patches/` (the shipped 6.18 series) and `linux-patches-beta/` (the 7.x series), so they
-link to the canonical file in `linux-patches/`. **Six** — `0001`, `0013`, `0015`, `0030`, `0031`, `0037` —
-have a **7.x-re-anchored** copy in `linux-patches-beta/`, and those link to the beta copy, because
-this board is on 7.x. (`0013` joined on 2026-10-19: 7.3 moved its Makefile context.) (`0031` rejoined that list on 2026-09-06 for a real 7.x API delta, not a
+link to the canonical file in `linux-patches/`. **Eleven** — `0001`, `0013`, `0014`, `0015`, `0017`,
+`0030`, `0031`, `0033`, `0036`, `0037`, `0061` — have a **7.x-re-anchored** copy in
+`linux-patches-beta/`, and those link to the beta copy, because this board is on 7.x (six until
+2026-12-21; the five added then are the former DE25-local 7.4 copies). (`0013` joined on 2026-10-19: 7.3 moved its Makefile context.) (`0031` rejoined that list on 2026-09-06 for a real 7.x API delta, not a
 re-anchor — see its row below; this intro said "three" until the Wave-4 audit of 2026-09-11
 caught the omission. `0001` joined on 2026-11-24, when the DE25 started carrying the framebuffer driver: its beta copy is the one that builds on 7.x.)
 
@@ -139,7 +141,7 @@ runs against upstream; and it would not apply at v7.4 anyway.
 | `0070` (2026-11-24) | 1 considered, **1** included, with `0001` |
 | hid `0073` (2026-12-16, fork #125) | 1 considered, **1** included |
 | DE25-local patches | **1**, `0103` (`0101` and `0102` both dropped 2026-11-17) |
-| **Total applied here** | **44** (seven of them DE25-local 7.4 copies, plus `0103`). Buildroot's `apply-patches.sh` on a fresh 7.4-rc7: 44/44, zero fuzz, exit 0 (2026-12-16) |
+| **Total applied here** | **44** (`0103` is DE25-local; the seven 7.4 copies are shared with the RT series since 2026-12-21). Buildroot's `apply-patches.sh` on a fresh 7.4: 44/44, zero fuzz, exit 0 (2026-12-21) |
 
 ## Note for the DE25 DTS
 
@@ -272,3 +274,14 @@ reverts `HAVE_SHARED_GPIOS` for all arm64, so `gpio-shared-proxy` is no longer b
 this overlaps a carried patch. All 506 requested config lines survive `olddefconfig`, and
 `make de25` builds with 108 in-tree modules and a passing `check-sdcard-de25.sh`. Not run on
 hardware.
+
+MOVED TO 7.4 (2026-12-21). All 44 patches apply to a pristine `linux-7.4` with `apply-patches.sh`:
+zero fuzz, exit 0, no patch text changed. The DE10's RT kernel moved to 7.4 the same day, so the
+seven DE25-local 7.4 copies moved to `linux-patches-beta/` (one header line added to each) and are
+symlinks here. rc7 to 7.4 touched no Agilex 5/socfpga DTS, stmmac, `sdhci-cadence`, Stratix 10,
+FPGA or dwc2 code. The DE25-relevant changes are an rtw89 masked-write fix (the value is now shifted
+into the mask) and `merge_config.sh` dropping its unused override/redundancy flags. The hash is now
+transcribed from kernel.org's signed `sha256sums.asc`, not TOFU. The resolved config is unchanged
+apart from one toolchain probe (`CC_OPT_WNO_UNSEQUENCED_VOLATILE`), all 506 requested lines survive,
+and `make de25` builds with 108 in-tree modules plus 12 out-of-tree ones and a passing
+`check-sdcard-de25.sh`. Not run on hardware.

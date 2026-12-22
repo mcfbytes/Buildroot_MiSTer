@@ -5,8 +5,8 @@ bytes and wait, so the answer time is what they feel. This page has the measurem
 we considered, and the plan. The memory paths themselves are in
 [`de25-memory-interfaces.md`](de25-memory-interfaces.md) and [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
 
-Status, 2026-12-22: measured on one board of each kind. The new memory port works on the board in a test core. No
-released core uses it, and it is not in the published framework yet.
+Status, 2026-12-22: measured on one board of each kind. The new memory port works on the board in a test core and in two
+N64 test builds. No released core uses it, and it is not in the published framework yet.
 
 Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E]** estimated.
 
@@ -16,7 +16,8 @@ Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E
 - The new port brings the fabric memory down to **232 ns**, and single writes level with the DE10 [M].
 - It matters for the N64: some scenes lost 7 to 30 % of their frame rate, and read latency alone explains it [M].
 - The DE10 is not the same target as the console. A real N64 loads a cache line more slowly than the DE10 core does.
-  On that measure the new port should be fast enough without a cache [C]. An N64 build has yet to prove it.
+  With the new port and a console's waits, the N64's ordinary CPU reads came within about a cycle of the console, with no
+  cache [M].
 - NES and SNES keep their game memory in SDRAM and are not affected.
 
 ## 2. Measured latency
@@ -85,19 +86,33 @@ latency is the cause. Scenes with time to spare hide it.
 
 Parity with the DE10 therefore needs about 220 ns.
 
+### Frame rates with the new port
+
+The same scenes, method and board with the two test builds described below:
+
+| Scene, frames a second [M] | DE10 | DE25 before | Build A | Build B |
+|---|---|---|---|---|
+| Super Mario 64, Mario's face | 27.7 | 20.0 | 25.2 | 20.7 |
+| F-Zero X, demo race | 59.5 | 57.2 | 59.5 | 59.7 |
+| Perfect Dark, in game (two or three readings) | 15.7 | 12 | 16.7 | 15.0 |
+
+The other five games ran as before. Build B is slower than A in Mario's face because its cache lines load at the console's
+pace. Whether a console also shows about 20 there is not known: no published figure was found.
+
 ### Against a real N64
 
 [nemu64-test](https://github.com/thelemmy/nemu64-test) times single CPU instructions and carries the values its author
 expects from a console. Both boards ran it. CPU cycles of 10.7 ns, median:
 
-| CPU read | Console | DE10 [M] | DE25 [M] | New port, 200 MHz [S] | Best case [S] |
+| CPU read | Console | DE10 [M] | DE25 [M] | Test build A [M] | Test build B [M] |
 |---|---|---|---|---|---|
-| Uncached word | 32 (36 in the bank the video uses) | 33 | 48 | 36 | 32 |
-| Data cache line | 41 to 42 | 34 | 49 | 38.5 | 33.5 |
-| Instruction cache line | 43 to 47, derived from the CPU's manual | 32 | 48 | 39.5 | 35.5 |
+| Uncached word | 32 (36 in the bank the video uses) | 33 | 48 | 33 | 33 |
+| Data cache line | 41 to 42 | 34 | 49 | 34 | 42 |
+| Instruction cache line | 43 to 47, derived from the CPU's manual | 32 | 48 | 34 | 43 |
+| Data line, old one written back first | not published | 68 | 83 | 70 | 74 |
 
-- The simulated columns use the core's real CPU and memory code with the simulated latency. The same model gave 47.5, 49
-  and 51 for today's DE25. The board's memory came out slightly faster than the simulation assumed.
+- Build A is the N64 core with the best-case port. Build B adds a minimum wait for each kind of read, set to the console's
+  figures. Both met timing at the first attempt, with 94 and 95 % of the logic used.
 - The DE10 core uses one minimum wait for every read, so it loads cache lines faster than the console.
 - The console's deadline at the memory port [C] is 216 to 232 ns for a word, about 300 ns for a data line and 330 to 375
   ns for an instruction line. The best case measured 209 and 232 ns.
@@ -112,8 +127,8 @@ an exact comparison between the boards.
 | Video on: average, worst | 35 % faster, 2 % faster | 34 % faster, 2 % faster |
 
 With its reads held to 416 ns, the DE10 gave the same averages and extremes to within 0.01 % [M]. Its CPU reads slowed to
-50 cycles for a word and 52 for a line, much like the DE25's. So read latency does not slow long fills. The DE25's small
-deficit there probably comes from its slower single writes, which the new port brings level with the DE10.
+50 cycles for a word and 52 for a line, much like the DE25's. Test builds A and B gave the released DE25 core's figures
+exactly. So neither read latency nor faster writes change long fills, and the DE25's small deficit there is unexplained.
 
 Small triangles, texture loads and RSP DMA were not measured. The frame-rate loss comes from CPU reads or from those.
 
@@ -177,19 +192,17 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
 
 ## 7. The way forward
 
-1. **N64 test build** with the best-case port. Pass: the CPU timing test at or under the console's figures, and the frame
-   rates of section 4 back at the DE10's. The core already fills 94 % of the logic, so timing is the main risk.
-2. **Decide the N64's target.** With enough speed in hand, the core's minimum waits can follow the console, one for each
-   kind of read, or stay as on the DE10.
-3. **Cache or read-ahead only if step 1 falls short,** after a counter in the core has measured real hit rates.
+1. **N64 test builds:** done. The target is the console, so build B's waits are the candidate.
+2. **Check Mario's face against a real console.** At about 20 frames a second, build B is right. Nearer 30, something else
+   in the core is slower than the console.
+3. **Cache or read-ahead only if step 2 shows a need,** after a counter in the core has measured real hit rates.
 4. **Minimig and PSX** on the new port, each compared with the DE10 before and after.
 5. **ao486 and Saturn** need their studies revised with these figures before any port starts.
 
 ## 8. What is not known yet
 
-- Whether the best-case port meets timing in a full core, and its behaviour over hours and temperature. It has run for
-  minutes on one board.
+- How the best-case port behaves over hours and temperature. It has run for under an hour on one board.
 - `DDRAM` with the new port under a 1080p scaler load.
-- Console figures for a cache line that must first be written back (DE10 68 cycles, DE25 83), and for RSP DMA.
+- Console figures for a cache line that must first be written back (DE10 68 cycles, build B 74), and for RSP DMA.
 - Real play. The frame rates come from intros and demos.
 - DE10 latency at other core clocks. Only 125 MHz was measured.

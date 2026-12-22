@@ -111,7 +111,11 @@ an exact comparison between the boards.
 | Video off: average, worst | 26 % faster, 2 % slower | 26 % faster, 9 % slower |
 | Video on: average, worst | 35 % faster, 2 % faster | 34 % faster, 2 % faster |
 
-Long spans are not the problem. Small triangles, texture loads and RSP DMA were not measured.
+With its reads held to 416 ns, the DE10 gave the same averages and extremes to within 0.01 % [M]. Its CPU reads slowed to
+50 cycles for a word and 52 for a line, much like the DE25's. So read latency does not slow long fills. The DE25's small
+deficit there probably comes from its slower single writes, which the new port brings level with the DE10.
+
+Small triangles, texture loads and RSP DMA were not measured. The frame-rate loss comes from CPU reads or from those.
 
 ## 5. Every option considered
 

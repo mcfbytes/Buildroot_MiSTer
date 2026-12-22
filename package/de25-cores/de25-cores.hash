@@ -1,4 +1,6 @@
 # Each core release's SHA256SUMS; the tags are in DE25_CORES_LIST.
+sha256  2cdfdfb6705ab3b2b6b7bcaf201f7606a63a247b636ce50f7ab5ab313956a1fe  Minimig_DE25.core.rbf
+sha256  9e589ab59594d4174456130e28ce2c3d0c6afb4160c3f936beda3ac62075d4d8  Minimig_DE25.core.json
 sha256  8fcec6c16f47a72fd8c071e1b6976892fc412f78933df44ed8cf743ab4b9be79  N64_DE25.core.rbf
 sha256  076422c5e24e4d43cecdff23324b9adf14338c945f99f6e70c4da18f58c9886b  N64_DE25.core.json
 sha256  ffa4a5253c09bf2662f5ecef4f7f6b0fbc7709d9ca9e3baa6a0beabc660d8b76  NES_DE25.core.rbf

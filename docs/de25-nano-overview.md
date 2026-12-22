@@ -174,6 +174,7 @@ Linux hangs the service layer instead of failing (ADR 0035 §5).
 | [`de25-si5332-overview.md`](de25-si5332-overview.md), [`de25-si5332.md`](de25-si5332.md), [`de25-clocks-inventory.md`](de25-clocks-inventory.md) | the board's Si5332 clock chip, reachable and trimmable from the fabric: the plain-words story, the register detail and board results, every clock and option |
 | [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | constructs Quartus Prime Pro builds differently from the DE10's Quartus 17, the PSX core's sites, and how to check a core |
 | [`de25-memory-interfaces.md`](de25-memory-interfaces.md) | every memory path a core or Main uses, DE10-Nano beside DE25-Nano: speed, latency, what is shared, and what goes on which port |
+| [`de25-ddr-latency.md`](de25-ddr-latency.md) | DDR latency measured on both boards, its effect on the N64, every fix considered and the plan |
 | [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) | the fabric-side LPDDR4 as a core's RAM: the IP, PLL sites, bench figures, the shell design and its quirks |
 | [`de25-ddram2-publication-plan.md`](de25-ddram2-publication-plan.md) | the order in which the fabric-memory framework and the PSX core reach a test card, the gates, and the owner's decisions |
 | [`de25-bench-methods.md`](de25-bench-methods.md) | measuring a core on the bench: loading a test core, the clock probe, the scaler's frame buffers |

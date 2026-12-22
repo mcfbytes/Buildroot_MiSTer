@@ -36,7 +36,7 @@
 # A kernel bump (manual, or Renovate under P4.7) MUST update this line from the
 # signed manifest for the new version, or the build will fail closed -- which is
 # the intended behaviour.
-sha256  c69bc4aeda5eb41d8b150b2a019b9fdddffb6286c772ff6631a88c1f42c93a04  linux-6.18.69.tar.xz
+sha256  92226180b2aebb92a50e71842f84d94d032ac5bbca38adbb9fd975ddeba4c31c  linux-6.18.70.tar.xz
 
 # The RT / beta kernel's hash is NOT here any more: since ADR 0030 Phase C the
 # variant is package/linux-rt and its tarball hash lives in

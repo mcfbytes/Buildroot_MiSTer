@@ -47,7 +47,7 @@
 # are ALL already native features of dlundqvist/xone -- this fork's own
 # community independently grew equivalent functionality. Full citation:
 # docs/patch-provenance.md §3.5.
-XONE_VERSION = 19b408742c2055144f268bc47ed6544c81c97687
+XONE_VERSION = a8da16a3e1f90266c32b3fc35326a1ffb00ad6fe
 XONE_SITE = $(call github,dlundqvist,xone,$(XONE_VERSION))
 XONE_LICENSE = GPL-2.0+
 # Top-level LICENSE is the FSF's standard GPLv2 text; every source file's own

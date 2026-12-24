@@ -90,7 +90,9 @@
 #      stock's NAME= from "noisy no-op" into a real two-adapter regression.
 #      Not renaming at all is correct under both settings.
 #
-#   b) It is unnecessary on this board's actual USB topology. eudev's net_id
+#   b) It is unnecessary on this board's actual USB topology. (True for eudev
+#      3.2.14. From 3.2.15 the names stay because our own
+#      80-net-name-slot.rules replaces eudev's: docs/wifi-parity.md §16.) eudev's net_id
 #      builtin (output/build/eudev-3.2.14/src/udev/udev-builtin-net_id.c)
 #      only ever populates ID_NET_NAME_ONBOARD/_SLOT/_PATH -- the only
 #      properties /lib/udev/rules.d/80-net-name-slot.rules consults for a

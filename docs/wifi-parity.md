@@ -843,7 +843,8 @@ does on stock. It was left out anyway, for these reasons:
    stock's `NAME=` from "noisy no-op" into a real two-adapter regression.
    Not renaming at all is correct under either setting.
 2. **It is a no-op on this hardware's actual USB topology, so there is
-   nothing to gain by adding it back.** eudev's `net_id` builtin
+   nothing to gain by adding it back.** (Written for eudev 3.2.14; 3.2.15 does
+   rename, see §16.) eudev's `net_id` builtin
    (`output/build/eudev-3.2.14/src/udev/udev-builtin-net_id.c`) only
    populates `ID_NET_NAME_ONBOARD`/`_SLOT`/`_PATH` — the only properties
    `80-net-name-slot.rules` consults — via `names_pci()`, which requires a
@@ -1670,3 +1671,34 @@ image's, de-authorizing and re-authorizing the rig's USB dongle (`7392:b822`,
 and with a DHCP address; the unplug ran `wpa-jail stop` and left no process, pidfile or
 cgroup member. Each interface gets its own jail, so a second adapter starts its own; that
 was not measured, as only one dongle was at hand.
+
+## 16. Ports renamed by eudev 3.2.15 (2026-12-24)
+
+**The betas v2026.12.07, v2026.12.15 and v2026.12.20 did not start Wi-Fi.** The Buildroot 2026.11 upgrade took
+eudev from 3.2.14 to 3.2.15, whose `80-net-name-slot.rules` has one more line:
+
+```
+NAME=="", ENV{ID_NET_NAME_MAC}!="", NAME="$env{ID_NET_NAME_MAC}"
+```
+
+A port with a fixed MAC address gets a name made from it: `wlan0` becomes `wlx<mac>` and `eth0` becomes `enx<mac>`.
+`/etc/network/interfaces`, the hotplug rule, `wifi.sh` and the address display in Main's menu all look for `wlan0` or
+`eth0`. Wired DHCP kept working, because dhcpcd takes any port. The DE25 was not affected: it boots with
+`net.ifnames=0`.
+
+**The fix** is our own `/etc/udev/rules.d/80-net-name-slot.rules` with no rules in it. udev prefers it to the file of the
+same name in `/usr/lib`. Stock has no such file at all, so both images now leave the kernel's names alone.
+`scripts/ci-tests.sh` checks it.
+
+**Shown on a DE10** with a `7392:b822` adapter (`rtw88_8822bu`) on v2026.12.20: the kernel log says `renamed from wlan0`, and
+no `wpa_supplicant` starts. With eudev's file replaced and the adapter reconnected, it stays `wlan0` and joins the network.
+
+**A second fault, found by the same test: an adapter plugged in after boot joined the network but got no address.** With
+its udev plugin loaded, dhcpcd 10.5.2 leaves new ports to that plugin. The privileged process watches the plugin's socket
+through epoll, and an epoll instance is shared across `fork()`. The first helper it forks for a lease calls `dev_stop()`
+before it opens an epoll of its own, which also removes the socket from the parent's. From the first lease on, no new
+port is noticed. A port present when dhcpcd starts is not affected.
+
+`nodev` in `/etc/dhcpcd.conf` turns the plugin off, and dhcpcd then takes new ports from the kernel (netlink). The plugin
+exists to wait for udev's renames, and we have none. On the same DE10, with a wired lease already held, `wlan0` got
+its address after a replug with `nodev`, and never did without it.

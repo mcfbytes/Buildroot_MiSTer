@@ -393,7 +393,7 @@ file, so every file that uses `SSREG_*` names imports `regs_savestates` itself (
 | two drivers on a net: `assign ADC_BUS = 'Z;` beside the module that drives it, SDRAM pins assigned in two places | not shown in Pro | one driver under `MISTER_DE25`. **Which driver Quartus 17 keeps is open** where the two differ: build that line alone in Quartus 17 first | several new ports, READ |
 | `always begin` with no event | not shown | `always @(*)` | READ |
 | `u1 : work.x` without `entity` | not shown that Pro refuses it; the language does not allow it | `u1 : entity work.x` | several new ports, READ |
-| `$readmem` with a bare file name | none: the ROM is built empty | `SEARCH_PATH` in the DE25 `.qsf`, then read the RAM summary | READ |
+| `$readmem` with a bare file name | Info 25395 names each file it reads | none needed if the file lies beside the source file: Pro finds it there, and also from the project directory. For any other place add a `SEARCH_PATH`. Then look for the file in the RAM summary | Minimig's `fx68k` (COMPILE) |
 | a frequency the PLL cannot make | none that stops the build: it makes the nearest | read the PLL table | the framework's PLL guide |
 | `array (ENUM'range)` over an enumeration | refused | `array (ENUM)` | NES 1e995b4 |
 | an integer that can be negative given to a `NATURAL` operand | none: Pro drops the sign bit | vector arithmetic | PSX 6fa3daa; [de25-synthesis-differences.md](de25-synthesis-differences.md) |

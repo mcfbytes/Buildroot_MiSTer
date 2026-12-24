@@ -1,16 +1,24 @@
 # DE25-Nano FPGA reconfiguration and the HPS↔FPGA memory contract
 
-**Status as of 2026-12-09.** Sections 1 to 11 are desk research on the kernel path (Linux
-6.18.44 source, read 2026-08-21) plus what a board has measured since. **§12 is the bench
-evidence** (#318, 2026-11-26 to 2026-12-01; the owner's board from 2026-12-04) and wins wherever
-the two differ. The new boot path has run on the owner's board since 2026-12-04: the first-boot
-flash write, U-Boot's load of the Menu core with a picture, Main on the DE25, and runtime loads
-from Linux ([`de25-uboot.md`](de25-uboot.md) §14 and §15). History of this document is in
+This page describes how Linux loads an FPGA core on the DE25-Nano: every step from the file to the
+fabric, what the kernel and the device tree must contain, what was measured, and what is still open.
+
+**New to this?** Start with [`de25-core-loading.md`](de25-core-loading.md). It explains how cores
+reach the fabric on this board, why other ports used the QSPI flash or a reboot, and why we load
+from Linux. This page is the detail behind it.
+
+**Status as of 2026-12-23.** It works, on two boards. U-Boot loads the Menu core at every boot and
+Linux loads every other core. Sections 1 to 11 trace the kernel path in source (Linux 6.18.44, read
+2026-08-21, with the differences at 7.4). **§12 is the bench evidence** (#318, 2026-11-26 to
+2026-12-01; the owner's board from 2026-12-04) and wins wherever the two differ. The main open item
+is the check before a load (§12.7). History of this document is in
 [`de25-history.md`](de25-history.md).
 
-**New to this?** [`de25-core-loading.md`](de25-core-loading.md) explains, as a guide and a log,
-how cores reach the fabric on this board, why other ports used the QSPI flash or a reboot, and
-why we load from Linux.
+Words used throughout: the **SDM** (Secure Device Manager) is the processor inside the chip that owns
+configuration; **BL31** is the part of Trusted Firmware-A (TF-A) that stays resident at EL3, the most
+privileged CPU level; an **SMC** is the call Linux makes to it; the **service layer** is the kernel
+driver that makes those calls (`stratix10-svc`); **LWH2F** and **H2F** are the bridges through which
+the CPU reaches the fabric.
 
 Claims carry tags: **[V]** verified (source line or bench), **[S]** simulated or built only,
 **[P]** planned, **[U]** unverified (the missing thing is named), **[I]** inference.
@@ -18,6 +26,7 @@ Claims carry tags: **[V]** verified (source line or bench), **[S]** simulated or
 Related: [`de25-nano-plan.md`](de25-nano-plan.md) §1, §6, §7;
 [`de25-boot-chain.md`](de25-boot-chain.md) §2 and §5;
 [`de25-fabric-interface.md`](de25-fabric-interface.md) (what a host program needs);
+[`de25-kernel-config.md`](de25-kernel-config.md); [`de25-dts-rationale.md`](de25-dts-rationale.md);
 [ADR 0027](decisions/0027-de25-nano-multi-board-readiness.md),
 [ADR 0034](decisions/0034-de25-fpga-service-path.md),
 [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md),
@@ -26,8 +35,8 @@ Related: [`de25-nano-plan.md`](de25-nano-plan.md) §1, §6, §7;
 **Sources.**
 
 - Mainline **Linux 6.18.44** (then `output/build/linux-6.18.44`), cited as bare `file:line`. Every
-  line number was opened and read. The DE25 kernel is the 7.4-rc5 pin (`output-de25/build/linux-7.4-rc5`);
-  where 7.x differs, the text says so and cites it.
+  line number was opened and read. The DE25 kernel is 7.4;
+  where 7.4 differs, the text says so and cites it (re-read in 7.4 final, 2026-12-23).
 - Carried DE10 patches `board/mister/de10nano/linux-patches{,-beta}/`: `0001` (`MiSTer_fb`), the
   UIO patches `0043`, `0044`, `0045` (`0043`/`0044` are folded into
   `linux-patches/0072-dts-de10nano-MiSTer-fpga-interface.patch`;
@@ -133,9 +142,9 @@ Our loader enters at step 3.
 Linux never parses the bitstream, and every timeout above is a ceiling, not a duration.
 `write_complete` clears `SVC_STATUS_COMPLETED` and `SVC_STATUS_ERROR` and loops on anything else
 **[V `:376-388`]**, so `SVC_STATUS_BUSY` re-sends the status command against a shrinking budget.
-On 6.18.44 that is the mechanism behind the 1 s quantisation in §6.1 row 7. The 7.4-rc5 pin sets
+On 6.18.44 that is the mechanism behind the 1 s quantisation in §6.1 row 7. Linux 7.4 sets
 the request and buffer timeouts to 5000 ms
-**[V `include/linux/firmware/intel/stratix10-svc-client.h:71-72` at 7.4-rc5]**.
+**[V `include/linux/firmware/intel/stratix10-svc-client.h:71-72` at 7.4]**.
 
 ### 2.5 Service layer → EL3 → fabric
 
@@ -149,9 +158,9 @@ it **[V `Documentation/devicetree/bindings/firmware/intel,stratix10-svc.yaml:51-
 
 On 6.18.44 the service thread polls `INTEL_SIP_SMC_FPGA_CONFIG_ISDONE` once per second
 (`FPGA_CONFIG_STATUS_TIMEOUT_SEC 30` **[V `:40`]**, countdown `:283`, `msleep(1000)` `:295`) and
-reports `SVC_STATUS_BUSY` on expiry **[V `:301`]**. The 7.4-rc5 pin keeps the 30 s budget but polls
+reports `SVC_STATUS_BUSY` on expiry **[V `:301`]**. Linux 7.4 keeps the 30 s budget but polls
 every 20 ms for the first second and every 500 ms after that
-(`svc_cmd_poll_status()`, `SVC_POLL_INTERVAL_MS_FAST`/`_SLOW` **[V 7.4-rc5 `stratix10-svc.c:63-71`,
+(`svc_cmd_poll_status()`, `SVC_POLL_INTERVAL_MS_FAST`/`_SLOW` **[V 7.4 `stratix10-svc.c:63-71`,
 `:484-512`]**).
 
 Bridge freeze and thaw happen inside the SDM and TF-A, invisible to Linux. The Agilex region node
@@ -161,8 +170,9 @@ has no `fpga-bridges` property, and no arm64 Intel DTS references `altr,socfpga-
 #### What BL31 does with those addresses on Agilex 5
 
 Read in TF-A v2.15.0 ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §3 has the
-line citations). Our build is TF-A v2.16.0 with patch `0002`; the v2.16.0 behaviour of the
-unpatched code is **[U]**, not re-read.
+line citations). Our build is TF-A v2.16.0 with patches `0002` and `0003`. Unpatched v2.16.0 behaves the
+same way: it keeps the window, the range check and the subtraction
+([`de25-dts-rationale.md`](de25-dts-rationale.md) §4.1).
 
 - **The window.** `FPGA_CONFIG_GET_MEM` answers base `0x80400000`, length `0x1C00000`, inside
   `service_reserved`.
@@ -182,6 +192,11 @@ patch `0002` fixes the range check and the completion address
 ([`de25-uboot.md`](de25-uboot.md) §8). The tester confirmed on 2026-12-01 that the BL31 in their
 loads carried it **[V]**.
 
+Patch `0003` (2026-12-23) is about the same mailbox: it makes temperature and voltage requests from
+Linux end properly, refuses them while a core loads, and asks the SDM up to four times when it
+refuses to *start* a configuration. Before it, polling the sensors could block core loads until a
+power cycle ([`de25-uboot.md`](de25-uboot.md) §8, [`de25-kernel-config.md`](de25-kernel-config.md) §4.1).
+
 ### 2.6 There is no second door for this manager
 
 The manager's sysfs is `name`, `state`, `status`, all read-only **[V `fpga-mgr.c:655-657`]**. The
@@ -195,7 +210,7 @@ kernel-side trigger.
 
 ### 3.1 Agilex 5 in the kernel
 
-| Piece | 6.18.44 | 7.4-rc5 |
+| Piece | 6.18.44 | 7.4 |
 |---|---|---|
 | `/firmware/svc` node in `socfpga_agilex5.dtsi` | no | present, `intel,agilex5-svc`, with `iommus` |
 | `intel,agilex5-svc` in the service driver's match table | no | yes; requires an attached IOMMU domain |
@@ -208,8 +223,8 @@ The 6.18.44 service driver matches `intel,stratix10-svc` and `intel,agilex-svc`
 (`drivers/firmware/stratix10-svc.c:1133-1136`); the manager matches
 `intel,stratix10-soc-fpga-mgr` and `intel,agilex-soc-fpga-mgr` (`drivers/fpga/stratix10-soc.c:448-452`);
 both bindings list the same strings (`intel,stratix10-svc.yaml:33-36`,
-`intel,stratix10-soc-fpga-mgr.yaml:22-25`) **[V]**. The 7.4-rc5 column was re-read in
-`output-de25/build/linux-7.4-rc5` (`stratix10-svc.c:2328-2330`, `stratix10-soc.c:452-453`,
+`intel,stratix10-soc-fpga-mgr.yaml:22-25`) **[V]**. The 7.4 column was re-read in
+7.4 final on 2026-12-23 (`stratix10-svc.c:2327-2329`, `stratix10-soc.c:452-453`,
 `socfpga_agilex5.dtsi:83-87`, `:379`) **[V]**. 6.18.44's `socfpga_agilex5.dtsi` carries only a
 `service_reserved` stub (32 MiB at `0x8000_0000`, `shared-dma-pool`, `no-map`) **[V `:18-29`]**.
 
@@ -217,7 +232,7 @@ Our board DTS authors the `fpga-mgr` child and the `fpga-region`, and sets the s
 compatible to `intel,agilex-svc` (§4.2).
 
 **Upstream series *A5-series* [V].** K. A. Romli (Altera), posted Nov 2025, respun to v6 by
-2025-11-19, with a `Reviewed-by:` from the FPGA maintainer (Xu Yilun). Not in 7.4-rc5 **[V: the
+2025-11-19, with a `Reviewed-by:` from the FPGA maintainer (Xu Yilun). Not in 7.4 **[V: the
 match table and binding above]**:
 
 - the driver change is one line: `{.compatible = "intel,agilex5-soc-fpga-mgr"}` in `s10_of_match`;
@@ -280,8 +295,9 @@ set) exists in mainline. See [`de25-kernel-config.md`](de25-kernel-config.md) §
 `drivers/fpga/Kconfig:153-155`]**. With `OF_OVERLAY=n`, `of_overlay_notifier_register()` is a
 static-inline stub returning 0 **[V `include/linux/of.h:1763`, stub `:1784`]**, so the region driver
 registers at boot and its notifier never fires. Only the overlay route is affected; our loader
-calls `fpga_mgr_load()` directly. `linux.config` keeps the symbol on, and
-`scripts/check-kernel-defconfig-sync.sh` is the place for a sentinel.
+calls `fpga_mgr_load()` directly. `linux.config` keeps the symbol on, and the
+per-bump list in [`de25-kernel-config.md`](de25-kernel-config.md) §10 re-checks it. The script this page
+once named as the place for a check was retired on 2026-09-11 (ADR 0030).
 
 ### 4.2 Device-tree nodes
 
@@ -315,7 +331,7 @@ the 7.x dtsi and adds:
   `arch/arm/boot/dts/intel/socfpga/socfpga.dtsi:90,526-561` **[V]**) has no Agilex analogue and
   must not be transliterated.
 - The two-string `compatible` is free and forward-compatible at runtime. It is not schema-clean:
-  the binding is still a plain `enum` at 7.4-rc5 **[V]**, so `dtbs_check` warns until the `oneOf`
+  the binding is still a plain `enum` at 7.4 **[V]**, so `dtbs_check` warns until the `oneOf`
   binding lands (see
   [`de25-implementation-path.md`](de25-implementation-path.md) §2.5 and §8 Q4).
 - Whoever calls `fpga_mgr_load()` must supply a completion timeout; with zero, `stratix10-soc`
@@ -360,8 +376,9 @@ The per-core timeout belongs on the overlay, not on the base region.
   `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR` commit `8d88fc5`, hash
   `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374`
   ([`de25-quartus.md`](de25-quartus.md) §6). Hash test 1 passed on 2026-11-28. Hash test 2 passed
-  in part on 2026-11-30: a framework core keeps the hash. Separately compiled cores (Menu, NES,
-  PSX, MemTest) load over Altera's stock phase-1 on the owner's board since 2026-12-04 **[V]**.
+  in part on 2026-11-30: a framework core keeps the hash. Separately compiled cores load over
+  Altera's stock phase-1 on the owner's board: Menu since 2026-12-04, NES, PSX and MemTest since
+  2026-12-07, SNES since 2026-12-18, N64 since 2026-12-19 **[V]**.
 - The SDM also refuses a core built for a different SDM firmware version, even with a matching
   hash (`0xf0010056`, **[V]** #318, 2026-12-01). The Quartus Programmer version used for JTAG
   flashing matters because it writes its own SDM firmware (§12).
@@ -411,7 +428,7 @@ or wrongly signed bitstreams, and U-Boot's VAB validates SHA384-signed FIT image
 | 4a | The thread's subject: the system hangs when `core.rbf` is configured a second time or after a warm reboot; the LWH2F bridge is implicated; described as a silicon issue; workaround `bridge enable 0x3b` skips the F2H bridge | community report, adverse | on-silicon evidence against repeated configuration, in U-Boot | **[U]** search-corroborated; **did not reproduce on #318's bench** (§12) |
 | 5 | Driver ceilings: 300 ms request, 720 ms per buffer, 4 × 512 KiB in flight | source | upper bounds, not durations | **[V]** `stratix10-soc.c:19-20`; `stratix10-svc-client.h:68-69` |
 | 6 | *RB-A7* and the *A5-overlay* recipe set `config-complete-timeout-us = 30000000` | analogy (Agilex 7) + ceiling | a 30 s safety ceiling, not a duration | **[U]** |
-| 7 | Service-layer status poll on **6.18.44**: `msleep(1000)` per iteration, 30 s limit, `SVC_STATUS_BUSY` on expiry (which `write_complete` re-sends). The 7.4-rc5 pin polls every 20 ms for 1 s, then every 500 ms (§2.5) | source | on 6.18.44, any configuration not complete at the first poll takes at least 1 s, in 1 s steps; on 7.4-rc5 the step is 500 ms after the first second | **[V]** `stratix10-svc.c:40,283,295,301`; `stratix10-soc.c:376-388`; 7.4-rc5 `stratix10-svc.c:63-71` |
+| 7 | Service-layer status poll on **6.18.44**: `msleep(1000)` per iteration, 30 s limit, `SVC_STATUS_BUSY` on expiry (which `write_complete` re-sends). Linux 7.4 polls every 20 ms for 1 s, then every 500 ms (§2.5) | source | on 6.18.44, any configuration not complete at the first poll takes at least 1 s, in 1 s steps; on 7.4 the step is 500 ms after the first second | **[V]** `stratix10-svc.c:40,283,295,301`; `stratix10-soc.c:376-388`; 7.4 `stratix10-svc.c:63-71` |
 | 8 | DE10 core switch "a few seconds", dominated by SD read and Main reinit | inference | the baseline for comparison; nobody has measured the DE10 split | **[U]** |
 
 A 720 ms per-buffer timeout does not mean a buffer takes 720 ms, and a 30 s completion ceiling
@@ -426,7 +443,7 @@ does not mean a load takes 30 s.
   settle windows ([`de25-boot-chain.md`](de25-boot-chain.md) §7b F5) **[U for our image]**.
 - The split into storage read, copy, SDM write and teardown is not measured; §6.3 does that.
 - How much of the ~2.1 s is the status poll (row 7: 1 s steps on 6.18.44, 500 ms steps after the
-  first second on 7.4-rc5) is not known; §6.3 step 4 separates it **[U]**.
+  first second on 7.4) is not known; §6.3 step 4 separates it **[U]**.
 
 ### 6.3 Remaining measurements (runnable)
 
@@ -464,7 +481,7 @@ done
 # 4. Kernel-side attribution for one run.
 dmesg -c >/dev/null; echo x.core.rbf > /sys/class/misc/de25-fpga-load/load; dmesg | ts
 # 'Requesting full reconfiguration' -> 'RECONFIG_COMPLETED' is the SDM window.
-# A window that sits on the 500 ms poll steps (7.4-rc5, row 7) means the poll dominated.
+# A window that sits on the 500 ms poll steps (7.4, row 7) means the poll dominated.
 
 # 5. Failure-mode checks, one run each.
 #    - a truncated .rbf  -> the error must be diagnosable, not a hang
@@ -538,8 +555,7 @@ kernel DRM path independent of the fabric.
   image). It does not change the verdict.
 
 This answers DP-10's question ([`de25-nano-plan.md`](de25-nano-plan.md) §6): there is no
-HPS-reachable transmitter, so no kernel DRM path independent of the fabric. The plan's DP-10 bullet
-still says "HDMI 2.0" and "[U, D0.1]" **[open edit]**.
+HPS-reachable transmitter, so no kernel DRM path independent of the fabric.
 
 The scan-out block that drives it, and its register map, are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
@@ -596,9 +612,9 @@ A single-instance lock in Main is the matching fix on that side.
   ([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7), and the scan-out block in
   [`de25-fabric-interface.md`](de25-fabric-interface.md). The vsync line and coherency are still
   open (§11 rows 9 and 11).
-- The wording of the DP-9 bullet in [`de25-nano-plan.md`](de25-nano-plan.md) §6 still reads "in
-  place of the carried UIO doorbell patches" **[open edit]**. The runtime signalling, aperture and
-  coherency contract has no DP of its own yet **[open]**.
+- DP-9 in [`de25-nano-plan.md`](de25-nano-plan.md) §6 is the August wording of the decision, before
+  this narrowing. The contract a running core and its host follow is now
+  [`de25-fabric-interface.md`](de25-fabric-interface.md).
 
 ## 9. Weakest links in the evidence
 
@@ -630,7 +646,7 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 | 4 | Does repeated configuration work cleanly? | **Answered for direct `fpga_mgr_load()`:** 30 loads, no hang (§12) **[V]**. The overlay path is untested and unused |
 | 5 | Does a zero completion timeout fail at once? | Open, **[U]** (§6.3 step 5) |
 | 6 | Which loader: `OF_CONFIGFS`, board module, or U-Boot only? | **Decided:** board module plus U-Boot boot load (§3.2) |
-| 7 | A5EB013 `core.rbf` size | GHRD core 1,581,056 B **[V, §12]**. The Menu core's size is not recorded here |
+| 7 | A5EB013 `core.rbf` size | GHRD core 1,581,056 B **[V, §12]**. The Menu core is 1,875,968 B and the largest core on the card, PSX, 4,259,840 B (files of 2026-12-16 and 2026-12-15) **[V]** |
 | 8 | F2H and F2SDRAM window addresses and widths | Open **[U]**: needs the HPS TRM 814346/813752. Blocks full use of §7.3 |
 | 9 | Is fabric access to HPS LPDDR4A coherent by default, or must the master assert CCU/ACE-Lite via AXUSER? | Open **[U]**: TRM, then hardware |
 | 10 | Does the `0045` write-combine floor reproduce on Agilex 5? | Open **[U]**: map the aperture Device-nGnRnE vs Normal-NC and measure |
@@ -639,7 +655,7 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 | 13 | Phase-1 / phase-2 version skew across Quartus and SDM versions | **[V]** #318, 2026-12-01: no tolerance. A 26.3.0 SDM firmware refused a 25.1.1 core (`0xf0010056`) with a matching HPS IO hash. The SDM firmware version is part of a generation (ADR 0036 §7) |
 | 14 | Does the `svc` node need `iommus = <&smmu 10>`? | The binding requires it only for `intel,agilex5-svc`. We inherit it and it is inert with the SMMU disabled **[V]** |
 | 15 | Can the ADV7513's control I2C be muxed onto the HPS bus (*UM* Figure 3-13)? | Open **[U]**; does not change §7.4 |
-| 16 | Silicon revision, the revision-A scratch bit, the SDM remap registers and the SMMU's reset state | Open **[U]**: register reads at the U-Boot prompt (T0, [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §8) |
+| 16 | Silicon revision, the revision-A scratch bit, the SDM remap registers and the SMMU's reset state | **Answered [V]** by test T0 on #318, 2026-11-24: revision B, the bit clear, the remap registers 0, the SMMU off and not aborting ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §8) |
 | 17 | Is there a phase-2 RBF matching the factory QSPI phase-1? | **Answered [V]:** no. The factory image is FPGA-first; a full image and an HPS-first `core.rbf` are both refused (`0xf0040000`), and the HPS IO hash also depends on the Quartus version ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)) |
 
 ## 12. Bench results
@@ -650,7 +666,7 @@ Kconfig table; the firmware search path; the Cyclone V-only content of `0043`/`0
 |---|---|---|---|
 | U-Boot `de25-boot/core.scr` | every boot | loads `/media/fat/menu.rbf` (the install boot: `mister-payload/menu.rbf` on the shipped p2), checks size and the HPS IO hash, runs `fpga load` and `bridge enable`, checks the shell, releases it ([`de25-uboot.md`](de25-uboot.md) §15) | **[V]** on the owner's board, every boot since 2026-12-04, with the picture; the hash is read with `qspiread` on generation 1 |
 | `package/de25-fpga-load` | runtime, from Linux | writes a file name to `/sys/class/misc/de25-fpga-load/load`; loads `/lib/firmware/<name>` (or the staging directory) as a full image | **[V]** on #318's bench, 2026-12-01; on the owner's board under Main since 2026-12-04 |
-| Main (`package/de25-main`) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) and loads other cores through the loader | **[V]** on the owner's board since 2026-12-04 (commits `ed51419`, `0392ec9`); NES played 2026-12-07 |
+| Main (`package/de25-main`) | after boot | adopts the Menu core U-Boot loaded (takes over `RUN` and the scan-out) and loads other cores through the loader | **[V]** on the owner's board since 2026-12-04 (commits `ed51419`, `0392ec9`); see §12.6 |
 
 ### 12.2 #318, 2026-11-26/27
 
@@ -697,18 +713,23 @@ D2.11). The sysfs file is also the userspace test route.
 A 25.1.1 core was refused by SDM firmware that a 26.3.0 Programmer had written. U-Boot reported
 `0xf0010056`, "Bitstream Section Compatibility Update Error". Through Linux, `s10_ops_write()`
 logged `timeout waiting for svc layer buffers`, then `stratix10_svc_done()` blocked in
-`kthread_stop()` for good (D-state). The likely cause, from the 7.4-rc5 source and not yet traced
+`kthread_stop()` for good (D-state). The likely cause, from the 7.4 source and not yet traced
 on a board **[I]**: the service thread is inside `svc_thread_cmd_data_claim()`. That loop
 (`drivers/firmware/stratix10-svc.c:437-466`) keeps polling while BL31 answers OK or BUSY, with no
 overall timeout, and never checks `kthread_should_stop()`. A refused load holds the FPGA manager's
-lock until a reboot, and `completed` never catches up with `generation`. The pre-load check (§12.7
-item 3) is the only clean refusal. The kernel bug is worth reporting upstream once traced.
+lock until a reboot, and `completed` never catches up with `generation`.
+
+A core with the wrong HPS IO hash hung the service layer the same way on 2026-12-02 **[V, #318]**
+([`de25-fabric-interface.md`](de25-fabric-interface.md) §3). A check before the load (§12.7 items 2 and 3) is
+the only clean refusal. Neither case has been tried again since TF-A patch `0003` **[U]**. The loop is
+unchanged in 7.4 final, and is worth reporting upstream once traced.
 
 ### 12.5 Reading the SDM firmware version [source-read, not run]
 
 BL31 answers `INTEL_SIP_SMC_FIRMWARE_VERSION` (`0xC200001F`), a fast SMC. It sends the SDM a
 `CONFIG_STATUS` mailbox command and returns word 1 masked with `0x00FFFFFF`
-(`socfpga_sip_svc.c:660-680`, `socfpga_mailbox.h:227-229`; read in TF-A v2.15.0, v2.16.0 **[U]**).
+(`socfpga_sip_svc.c:660-680`, `socfpga_mailbox.h:227-229`, read in TF-A v2.15.0; v2.16.0 has the same
+call, offset and mask).
 The 7.4 service layer has it as `COMMAND_FIRMWARE_VERSION`, returned in `kaddr1`
 (`stratix10-svc.c:605`, `:785`). No in-tree driver calls it. `de25-fpga-load` could publish it as
 a `firmware_version` attribute, and the pre-load check could compare it with the manifest's
@@ -717,26 +738,38 @@ a `firmware_version` attribute, and the pre-load check could compare it with the
 - how the 24-bit value encodes a release (`25.1.1`, `26.3.0`): read on one board at each version;
 - that the call stays safe while the SDM is refusing or hung.
 
-### 12.6 The owner's board, 2026-12-04 to 2026-12-08
+### 12.6 The owner's board, since 2026-12-04
 
 Generation 1 (Altera's stock 26.3 image) was written over the factory flash by the card's first
 boot. Since then, on every boot, U-Boot loads the Menu core and shows a picture, a plain power-on
-reaches the MiSTer menu, and Main loads other cores through `de25-fpga-load`; NES played on
-2026-12-07 **[V]**. Two findings bear on loading: a second process using a fabric window during a
-load wedges a CPU (§7.5), and polling the SDM hwmon driver wedged the SDM mailbox that loads use,
-so that driver is off (commit `094130d`). The record, with commits, is
-[`de25-core-loading.md`](de25-core-loading.md) §4.8 and §6. Load times on this board are not
-recorded.
+reaches the MiSTer menu, and Main loads other cores through `de25-fpga-load`: NES played on
+2026-12-07, SNES on 2026-12-18 and N64 on 2026-12-19 (commits `c36d311`, `653d20a`, `a9b5394`) **[V]**.
+The record, with commits, is [`de25-core-loading.md`](de25-core-loading.md) §4.8 and §6. The loader
+itself took 2115 to 2125 ms for NES and PSX there (2026-12-04) **[V]**. A whole core switch from
+Main's menu has not been timed.
+
+Two findings bear on loading:
+
+- **A second process using a fabric window during a load wedges a CPU.** The loader refuses such a
+  load (§7.5).
+- **Reading the SDM's sensors used to break loads.** Polling them wedged the mailbox that loads use,
+  so the sensor driver was off from 2026-12-08. TF-A patch `0003` fixed the cause and the driver is
+  on again since 2026-12-23 (commit `155003f`). In the bench test, four readers ran without a pause
+  for 25 minutes while cores loaded: 58 of 58 loads succeeded **[V]**. A sensor read during a load
+  returns `EAGAIN`.
 
 ### 12.7 What is left for core switching
 
 1. **Bridge quiesce.** The DE10 Main stops HPS→fabric traffic around a switch. The DE25 contract
    is in [`de25-fabric-interface.md`](de25-fabric-interface.md) §4: stop the fabric DDR master
-   before a load or reboot. It has not been tried with a master running. The public port needed 3 s
+   before a load or reboot. Main does this, and loads cores routinely on the owner's board **[V]**.
+   A load with a master left running has not been tried **[U]**. The public port needed 3 s
    before and 5 s after ([`de25-reference-implementation.md`](de25-reference-implementation.md));
    whether our `hdskack` path needs a settle is open **[U]**.
 2. **The pairing guard.** A core whose HPS IO hash differs from the phase-1's is refused by the
-   SDM. The loader should check before asking (D2.9 item 2, D2.11), so the error is legible.
-3. **The SDM firmware check.** The loader must also compare the SDM firmware version, because a
-   refusal on that hung the service layer (§12.4).
+   SDM. U-Boot checks the hash at boot. Main checks it before a load by the framework's
+   documentation, but a refusal by Main has not been shown on a board. The kernel module does not
+   check (D2.11).
+3. **The SDM firmware check.** Nothing compares the SDM firmware version yet. It is needed, because
+   a refusal on that hung the service layer (§12.4).
 4. **The timing breakdown** of §6.3, through the loader, including a truncated RBF.

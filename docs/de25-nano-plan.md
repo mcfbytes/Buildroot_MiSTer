@@ -1,34 +1,54 @@
 # DE25-Nano ("MiSTer 2.0") — readiness plan
 
-> **The readiness plan of 2026-08 (banner added 2026-11-28).** Written before any hardware. Its
-> scope is amended by [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed):
-> the goal is now a card that boots MiSTer, and §2's "out of scope, permanently" no longer holds.
-> For the current state read [`de25-nano-overview.md`](de25-nano-overview.md); for live tasks,
-> [`de25-nano-tasks.md`](de25-nano-tasks.md). Dated corrections are marked in the text; the rest
-> is unchanged.
+> **Finished plan, kept as a record.** This is the readiness plan of 2026-08-19, written before
+> anyone here had the board. Its scope was changed by
+> [ADR 0036](decisions/0036-de25-scope-and-base-generations.md): the goal is now a card that boots
+> MiSTer, and §2's "out of scope, permanently" no longer holds. **For the current state read
+> [`de25-nano-overview.md`](de25-nano-overview.md); for open work,
+> [`de25-nano-tasks.md`](de25-nano-tasks.md).**
 
-**Governing decision:** [ADR 0027](decisions/0027-de25-nano-multi-board-readiness.md)
-(same repo, staged, framework-gated). **Task list (ultracode-targeted):**
-[`de25-nano-tasks.md`](de25-nano-tasks.md). **Status:** pre-hardware, pre-framework;
-ADR 0027 **Accepted** 2026-08-19 with owner dispositions on every DP (§6) and the
-bare-developer-OS initial scope (§2). Research snapshot 2026-08-19; every claim below is tagged **[V]** (verified this
-session — repo file, pinned doc, or primary web source) or **[U]** (unverified /
-to-be-established, with the task that pins it).
+**What this covers.** The board as it was understood then, the layer model, the four places where
+this repository assumed a 32-bit DE10-Nano, the update-channel design (still the plan, not built),
+the parity matrix, and the numbered decision points (DP-1 to DP-10) that other documents cite.
 
-This document is the durable home for what we know, what we deliberately do not know
-yet, and what "parity with existing MiSTer" would mean on this board. It is written to
-survive being wrong about the SKU: if "MiSTer 2.0" lands on different Agilex-class
-hardware, §1 and §4 are discarded and everything else transfers.
+**How to read it.** The next section, added 2026-12-23, says what became of the plan. From §1 on the
+text is the original, with dated corrections in italics. **[V]** and **[U]** mean verified and
+unverified *on 2026-08-19*. File names are of that date: the fragment stacks, the `output-rt/` tree
+and several scripts named here were replaced by
+[ADR 0030](decisions/0030-makefile-toward-vanilla-buildroot.md) on 2026-09-11, and the current
+layout is in the README's "Building it yourself". Governing decision:
+[ADR 0027](decisions/0027-de25-nano-multi-board-readiness.md).
 
 ---
 
-> **Layout note (2026-09-11, ADR 0030):** file and target names in this document predate the
-> refactor that replaced the fragment stacks with committed `configs/mister_*_defconfig` files and
-> Kconfig profiles, moved the RT kernel into `package/linux-rt` (`output/build/linux-rt-*`, no
-> `output-rt/`), the stage-1 initramfs into `package/mister-initramfs`, and retired the
-> kernel-variant CI matrix, `scripts/list-kernel-variants.sh`, `check-kernel-defconfig-sync.sh`
-> and `scripts/lib/board-expectations.sh`. Read the paths here as of their date; the current
-> layout is README "Building it yourself" and `docs/ci.md` "The pipeline today".
+## What became of it (2026-12-23)
+
+**The phases.** D0 (research) and D1 (guards) were done in 2026-08 and 09. D2 (bring-up) gave a login
+on 2026-11-24 and the MiSTer menu on 2026-12-04. The gate in front of D3, "an upstream framework
+exists", was lifted by ADR 0036: the framework and the core ports were made in forks
+([`de25-framework-docs.md`](de25-framework-docs.md)). Upstream MiSTer has not adopted the board.
+
+**The big unknowns of §7, answered.** A full load takes about 2.1 s for a 1.58 MB core and needs no
+signed bitstream ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). Core and Linux share the
+HPS's DDR through one FPGA port with a reserved window
+([`de25-memory-interfaces.md`](de25-memory-interfaces.md)).
+
+**The decision points of §6.**
+
+| DP | Outcome |
+|---|---|
+| DP-1 reference image | the card carries Main, the Menu core and cores since 2026-12, and the flash gets Altera's stock image ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), ADR 0036) |
+| DP-2 FIT and verified boot | U-Boot and TF-A ship as a FIT with checksums, unsigned; the kernel is a plain `Image` and device tree. Signing is still tabled |
+| DP-3 A/B rootfs | not built |
+| DP-4 64-bit userland | done |
+| DP-5 crypto extensions | enabled in the kernel, 2026-12-04 (`9e6a675`) |
+| DP-6 real-time and CPU layout | open. The DE10's CPU pinning scripts are not shipped on the DE25 (`ae31331`) |
+| DP-7 KVM | not pursued; the kernel is built without it |
+| DP-8 native update mechanism | open. No DE25 updater exists yet, on either route |
+| DP-9 loading and signalling | cores load through the kernel's FPGA manager from a small module, without overlays; signalling uses `/dev/mister` UIO nodes. Patch `0045` is carried, `0043` and `0044` are not ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §8) |
+| DP-10 display ownership | answered: the HDMI transmitter is wired to the FPGA only, so there is no display path without the fabric ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §7.4) |
+
+---
 
 ## 1. The board, and the delta from DE10-Nano
 
@@ -38,14 +58,14 @@ hardware, §1 and §4 are discarded and everything else transfers.
 | Fabric | 110K LE | 138K LE, ~1.5× faster fabric **[V]** | +25% LE; more BRAM; 188 tensor blocks (irrelevant to cores, relevant to marketing) |
 | HPS | 2× Cortex-A9 @ 800 MHz (ARMv7, 32-bit) | 2× Cortex-A76 + 2× Cortex-A55 (aarch64) **[V]** | big.LITTLE; enormous single-thread uplift for Main + ARM-assisted cores (ao486, PSX CD, N64 RSP-adjacent work) |
 | HPS RAM | 1 GB DDR3, shared with FPGA via bridges | 1 GB LPDDR4 (HPS) + 1 GB LPDDR4 (FPGA), "jointly accessible when required" **[V spec / U semantics]** | The exact bridge/coherency semantics for a MiSTer-style shared framebuffer are **the** load-bearing unknown → task D0.2 |
-| Core scratch RAM | Plug-in SDRAM module (user-supplied) | 128 MB SDRAM on-board, 16-bit **[V]** | Kills the add-on module ecosystem and its config permutations |
-| Video out | HDMI via ADV7513 fed from fabric | "HDMI 2.0 transmitter, up to 1080p" **[V spec / U wiring]** | Transmitter part + whether HPS or fabric drives it: D0.1 |
+| Core scratch RAM | Plug-in SDRAM module (user-supplied) | 128 MB SDRAM on-board, 16-bit **[V]** | Kills the add-on module ecosystem and its config permutations. *2026-12-16: a MiSTer module does work on a GPIO header on the bench ([`de25-addon-sdram.md`](de25-addon-sdram.md))* |
+| Video out | HDMI via ADV7513 fed from fabric | "HDMI 2.0 transmitter, up to 1080p" **[V spec / U wiring]** | Transmitter part + whether HPS or fabric drives it: D0.1. *It is an ADV7513, HDMI 1.4 class, driven by the fabric only* |
 | Analog / add-ons | GPIO → analog IO board etc. | 2× 40-pin GPIO, Arduino headers removed; **not pin-compatible with existing add-ons** (community consensus) **[V]** | The add-on story restarts from zero |
 | Config/boot | BootROM → SPL in raw 0xA2 partition | SDM; QSPI 128 Mbit, ASx4; U-Boot SPL as FSBL → BL31 → U-Boot **[V, #318; corrected 2026-11-28 — this row said "ATF BL2 as FSBL"]** | No 0xA2 anywhere; SD-vs-QSPI split for each artifact: [`de25-boot-chain.md`](de25-boot-chain.md) |
-| FPGA load from Linux | Memory-mapped fpgamgr (Main_MiSTer writes it directly) | `stratix10-soc` FPGA manager → SDM mailbox, DT overlays, RBF **[V]** | Reconfig latency unknown and core-switching-critical: D0.2 |
+| FPGA load from Linux | Memory-mapped fpgamgr (Main_MiSTer writes it directly) | `stratix10-soc` FPGA manager → SDM mailbox, DT overlays, RBF **[V]** | Reconfig latency unknown and core-switching-critical: D0.2. *About 2.1 s; loads go through `package/de25-fpga-load`, not overlays* |
 | Price | ~$135 (was) | $248 ($207 academic) **[V, a 2026-08-19 snapshot; not maintained]** | |
 
-Community/ecosystem status **[V]**: no working MiSTer port exists; the framework
+Community/ecosystem status on 2026-08-19 **[V]**: no working MiSTer port exists; the framework
 maintainers have not adopted the board; forum consensus is "massive undertaking, not
 binary- or pin-compatible." Mainline Linux has carried `socfpga_agilex5` arm64 DTs since
 ~6.6 with active additions through late 2025 (our 6.18 base has them). Mainline U-Boot
@@ -114,13 +134,17 @@ else lives on the SD FAT/rootfs partitions** (`u-boot.itb` = BL31+U-Boot+DTB, fa
 matches the DE10. There is no 0xA2 analogue: the FSBL loads `u-boot.itb` by name from
 FAT. The one new seam is factory-QSPI ↔ SD-payload version skew; v1 recommendation
 (graduates with the DP-1 ADR) is to pin factory QSPI byte-untouched, mirror the DE10
-stock-uboot posture, and freeze the FSBL→`u-boot.itb` contract. Any future QSPI write
+stock-uboot posture, and freeze the FSBL→`u-boot.itb` contract. *(Reversed 2026-11-25 by
+[ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md): the factory flash cannot take
+cores, so the first boot rewrites it once, without RSU protection.)* Any future QSPI write
 is RSU-protected or does not exist; unbrick path is the on-board USB-Blaster III +
 JTAG. Remaining unknowns (SDM-from-SD on this board, factory FSBL compatibility with a
 mainline FIT, RSU sizing, env location, DDR-handoff coupling) are enumerated as Q1–Q6
 in that doc **[U]**.
 
 ### 4.2 Update channel (design fixed by ADR 0027; analysis [V] against the pinned Downloader)
+
+*Not built as of 2026-12-23; still the design. Test cards use `de25-test-YYYYMMDD` tags instead.*
 
 - Per-board GitHub release tags: DE10 keeps bare `YYYYMMDD`; DE25 uses `de25-YYYYMMDD`.
   Both carry a conventionally-named `release_YYYYMMDD.7z` — the filename is never parsed
@@ -137,6 +161,9 @@ in that doc **[U]**.
   entirely and DP-8 (below) opens.
 
 ## 5. Parity matrix
+
+*The plan's estimate of 2026-08-19, not a status. Today's state:
+[`de25-nano-overview.md`](de25-nano-overview.md) §4.*
 
 "Parity" = a DE25 user gets what a DE10 user gets from this project today. Per the
 accepted scope (ADR 0027 Decision 6), early releases target only the OS rows; F-gated
@@ -233,14 +260,17 @@ owner (Sorgelig) — this plan enables testing, it does not preempt adoption.
   in direction** — the DE25 (including any RT variant) adopts the Agilex-native
   idioms: DTS/fpga-region configuration in place of the carried UIO doorbell patches,
   provided D0.2 confirms that is the proper architecture. The beta-series UIO patches
-  (0043–0045) are not ported by default.
+  (0043–0045) are not ported by default. *(Outcome: `0045` is carried; see the table at the top.)*
 - **DP-10 · Display pipeline ownership.** If the HDMI 2.0 transmitter is HPS-reachable
   [U, D0.1], a kernel DRM path for menus/OSD becomes possible independent of the fabric
-  scaler — a real architectural fork from the DE10's everything-through-ascal design.
+  scaler — a real architectural fork from the DE10's everything-through-ascal design. *(Answered: it is not
+  HPS-reachable.)*
   L0's call ultimately, but our recon feeds it. **Disposition: tabled** — pending
   Main_MiSTer changes and community adoption either way.
 
 ## 7. Risks and open unknowns
+
+*As seen on 2026-08-19; the answers are in "What became of it".*
 
 - **The framework never arrives** → sunk cost is bounded to D0/D1 (docs + guards that
   improve the repo anyway). This is the design goal of the gating.
@@ -257,6 +287,8 @@ owner (Sorgelig) — this plan enables testing, it does not preempt adoption.
 
 ## 8. Sequencing
 
+*The original order of work. D0 to D2 are done.*
+
 ```
 D0 recon (anytime, cheap)  ──►  D1 guards (opportunistic, with any touch of the 4 couplings)
         │
@@ -267,5 +299,5 @@ D2 bring-up (L1: toolchain→ATF/U-Boot→kernel/DTS→SD image→FPGA-reconfig 
 D3 parity (L2: patch port, packages, channel, installer, RT eval)  ──►  DP ADRs as reached
 ```
 
-Task-level breakdown, agent sizing, and acceptance criteria:
+The tasks as first written are in [`de25-history.md`](de25-history.md); the live list is
 [`de25-nano-tasks.md`](de25-nano-tasks.md).

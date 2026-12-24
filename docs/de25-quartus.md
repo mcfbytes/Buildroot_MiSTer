@@ -2,10 +2,15 @@
 
 **What this is.** What you need to compile anything for the DE25-Nano's FPGA, and the one rule
 that has no DE10 equivalent: a core loads only on a board whose flash holds the matching base.
-**Status as of 2026-12-02.** The policy in §5 is [ADR 0036](decisions/0036-de25-scope-and-base-generations.md)
-(Proposed). This repo holds no HDL. The flash gets Altera's stock 26.3 image, and the Menu core
-(`package/de25-menu-core`) is built elsewhere against generation 1. None of this has run on a
-board yet.
+**Status, 2026-12-23.** Generation 1 (§5) is in use. The board's flash gets Altera's stock 26.3 image, and the Menu
+core and every core in `package/de25-cores` are built elsewhere against generation 1 and load on the
+owner's board (since 2026-12-04). The policy in §5 is
+[ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed). This repo holds no HDL: the core
+framework is the public Template_MiSTer branch `de25-framework`.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core; its section 2 is
+the list of Quartus Prime Pro traps), [`de25-synthesis-differences.md`](de25-synthesis-differences.md) (VHDL that Pro
+builds differently), [`de25-core-loading.md`](de25-core-loading.md) (why cores load this way).
 
 **Evidence tags:** **[V]** verified here (a build, a file, or #318's bench); **[P]** read in a
 vendor page or a vendor-published file; **[S]** search-snippet grade (Altera's page refused a
@@ -27,7 +32,7 @@ families and cannot target Agilex 5 **[S: [migration guide](https://intel.com/co
 
 Pro's synthesis is stricter than 17.0's, and Cyclone V megafunctions (`altpll` and the like)
 have no Agilex form: they become Agilex IP. A DE10 core needs source work to port, not only a
-recompile **[U: no core has been ported here]**.
+recompile **[V: every port so far, [`de25-porting-lessons.md`](de25-porting-lessons.md) section 2]**.
 
 ## 2. The words
 
@@ -78,10 +83,12 @@ The container is not redistributable by us. Each user builds their own.
 
 | Image | Quartus | Used for |
 |---|---|---|
-| `de25/quartus-pro:26.3.0.114-agilex5` | Pro 26.3.0 Build 114 | **the candidate base generation 1** (§5) |
+| `de25/quartus-pro:26.3.0.114-agilex5` | Pro 26.3.0 Build 114 | **base generation 1** (§5) |
 
-The helper scripts (`quartus-image.sh`, `quartus-run.sh`, `udev-stub.c`, the SHA-1 list) are no
-longer in the tree. `git show 1487d75:fpga/de25-base/tools/<name>` recovers them.
+The helper scripts (`quartus-image.sh`, `quartus-run.sh`, `udev-stub.c`, the SHA-1 list) are in the framework, in
+[`de25/tools/`](https://github.com/mcfbytes/Template_MiSTer/tree/de25-framework/de25/tools), not in this repo. A core build
+does not call them by hand: `de25/tools/build.sh` there runs the whole flow in the container
+([de25/README.md, "Build"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md#64-build)).
 
 **Building the image.** Altera publishes no 26.3 container. `quartus-image.sh <dir>` builds one
 from Altera's four installer files, downloaded while signed in:
@@ -153,12 +160,13 @@ card's first boot ([`de25-uboot.md`](de25-uboot.md) §14). Every boot, U-Boot lo
 and checks its hash against the flash's ([`de25-uboot.md`](de25-uboot.md) §15). The Menu core
 (`package/de25-menu-core`) is built against generation 1.
 
-Generation 1 is a **candidate** until hash test 2 passes:
+Generation 1 has been called a **candidate** until hash test 2 passes. The test's formal close is the owner's call
+(§8); in practice every published core uses generation 1:
 
 | Test | What | Result |
 |---|---|---|
 | 1 | the unmodified baseline, compiled in our container, reproduces Altera's published hashes | **pass [V 2026-11-28]**: HPS IO hash `DF9589F2…` and IO hash `9E82C9A17CF700A994EBE01D191137F59C3CDDB4CA0B7615D929EC4FBFD1DD7D`, both identical to Altera's `ghrd.core.rbf`. Timing met (worst setup slack 3.113 ns, TNS 0) |
-| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. Owed: the baseline plus `de25_hdmi`, and a load over one phase-1 on a board |
+| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. **Since 2026-12-04, on the owner's board [V]:** the Menu, MemTest, NES, PSX, and later SNES, N64 and Minimig cores, each compiled on its own, load over Altera's stock phase-1. The baseline plus `de25_hdmi` was never built as such; the Menu core carries the same scan-out block |
 
 Test 1's steps, for anyone reproducing it:
 
@@ -173,7 +181,7 @@ quartus_pfg -i baseline_a55.core.rbf           # prints both hashes
 Our core came out at 1,822,720 B against Altera's 1,855,488 B: we skipped the Nios V firmware
 hex, which is RAM contents and part of neither hash.
 
-**Why test 2 matters.** Every core loaded on a DE25 so far was split from the same `.sof` as
+**Why test 2 mattered.** Until 2026-12-04 every core loaded on a DE25 had been split from the same `.sof` as
 its phase-1 (#318). Altera documents ways two *different* designs on one Quartus version end up
 with different HPS IO hashes **[S: [HPS IO hash compatibility](https://www.intel.com/content/www/us/en/docs/programmable/813762/25-3/hps-io-hash-compatibility.html), [troubleshooting](https://www.intel.com/content/www/us/en/docs/programmable/813762/25-3/hps-io-hash-mismatch-troubleshooting.html)]**:
 the hash covers the HPS memory bank (3A with one HPS memory interface) and any IP in it, and it
@@ -195,7 +203,8 @@ component exports, not whether fabric logic drives it. A design that exports a d
 
 ## 6. What a core build must do
 
-The core template ([`de25-nano-tasks.md`](de25-nano-tasks.md) D2.14) is to carry these rules:
+The framework carries these rules. One gap, for rule 4: its `build.sh` prints the HPS IO hash but stops on a wrong one
+only when `DE25_EXPECT_HPS_IO_HASH` is set. Set it to generation 1's hash (§5).
 
 1. **Build with the generation's exact Quartus build.** Not a newer patch level.
 2. **Keep the HPS side byte-for-byte:** the HPS and memory-interface IP settings, and every pin
@@ -212,8 +221,10 @@ What the tree checks today:
 | Where | Check |
 |---|---|
 | `package/de25-menu-core/check-core.py`, at build time | the Menu core's SHA-256 against its manifest; the parsed hash offset against the manifest's `hps_io_hash_offset`; the HPS IO hash against the manifest and the flash image's. Any mismatch fails the build |
-| U-Boot's `core.scr`, every boot | the core's HPS IO hash (parsed offset) against the flash's, read with `sdmflash read`. A mismatch skips the load ([`de25-uboot.md`](de25-uboot.md) §15) |
-| The runtime loader (`package/de25-fpga-load`) | none yet (task D2.11, §8) |
+| `package/de25-cores`, at build time | the same script, on every core in the list |
+| U-Boot's `core.scr`, every boot | the core's HPS IO hash (parsed offset) against the flash's, read with `sdmflash read`, or with `qspiread` when the SDM refuses that (generation 1). A mismatch skips the load ([`de25-uboot.md`](de25-uboot.md) §15) |
+| Main, before a runtime load | the core's HPS IO hash against the flash's, by the framework's documentation ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md)) |
+| The kernel's loader (`package/de25-fpga-load`) | none (task D2.11, §8). A file written to it by hand is not checked |
 
 **Where the hash sits in the file.** A `core.rbf` stores its HPS IO hash raw, as 32 bytes in the
 order `quartus_pfg -i` prints, at an offset fixed by the SDM firmware block in front of it. For
@@ -235,7 +246,8 @@ a byte search.
 **Quartus Pro trap: warning 16754.** A variable initialised inside an `always` block is
 re-applied on every clock, not ignored. One host framework's compile lost its HDMI audio to it.
 None of our baseline's reports list it **[V 2026-12-01]**. Check `syn.rpt` for 16754 on every
-base compile.
+base compile. The framework's lint rejects it, and the other traps are in
+[`de25-porting-lessons.md`](de25-porting-lessons.md) section 2.
 
 ## 7. When the version must change
 
@@ -251,8 +263,8 @@ Plan on a new Quartus version meaning a new generation: new phase-1, every core 
 
 | Item | Settles it |
 |---|---|
-| Hash test 2, formally | separately compiled cores (Menu, NES, PSX, MemTest) load over Altera's stock phase-1 on the owner's board since 2026-12-04; the Menu core carries the scan-out block (the `de25_hdmi` register map) and NES and PSX are clearly different fabric, so both legs have a board result **[I]**. Whether that closes the test and generation 1 stops being a candidate is the owner's call |
-| Pairing check in the runtime loader (`package/de25-fpga-load`) | task D2.11. A load the SDM refuses through Linux hangs the stratix10 service layer instead of returning an error |
+| Hash test 2, formally | separately compiled cores (§5) load over Altera's stock phase-1 on the owner's board since 2026-12-04; the Menu core carries the scan-out block (the `de25_hdmi` register map) and NES and PSX are clearly different fabric, so both legs have a board result **[I]**. Whether that closes the test and generation 1 stops being a candidate is the owner's call |
+| Pairing check in the runtime loader (`package/de25-fpga-load`) | task D2.11. A load the SDM refuses through Linux hung the stratix10 service layer instead of returning an error (#318, 2026-12-01 and 12-02; not tried again since) |
 | Whether 26.3 lists `A5EB013BB23` under *final* device support | the 26.3 release notes (683706), read in a browser |
 | Whether the user LEDs sit in the HPS bank (the baseline's `.qsf` puts them on a 1.1 V bank) | the device pin-out |
 | The Quartus licence's clause on distributing output files | the licence text inside the installed Quartus (ADR 0035 gate B7) |

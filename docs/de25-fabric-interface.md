@@ -2,10 +2,17 @@
 
 **What this is.** Everything a MiSTer-style host program (a Main, a test tool) needs to load
 cores into the DE25-Nano's fabric and talk to them. It links to the detailed records instead of
-repeating them. **Status as of 2026-12-09.** The boot-time path (flash write, U-Boot core load,
-picture, Main on the DE25, TF-A v2.16) has run on the owner's board since 2026-12-04, and Main
-loads cores at runtime there. Why cores load this way, with the log:
-[`de25-core-loading.md`](de25-core-loading.md).
+repeating them.
+
+**Status, 2026-12-23.** The boot-time path (flash write, U-Boot core load, picture, Main on the DE25, TF-A v2.16)
+has run on the owner's board since 2026-12-04, and Main loads cores at runtime there. Shells built
+since 2026-12-15 use **route A**: the pixel clock follows the video mode (§6).
+
+**Neighbours:** why cores load this way, with the log: [`de25-core-loading.md`](de25-core-loading.md). Porting a core:
+[`de25-porting-lessons.md`](de25-porting-lessons.md). The shell's full register map is the framework's
+[DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md) and, for the pixel clock,
+[DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md);
+where this page and those differ on a register, those win.
 
 **Evidence tags:** **[V]** verified on DE25 hardware (#318's bench unless noted); **[S]**
 verified in simulation or by building; **[P]** planned, not built; **[U]** unknown; **[I]**
@@ -33,10 +40,10 @@ through `/dev/fb0` and the `/dev/mister` UIO nodes (§5), never `/dev/mem`.
 | Phase-1 in the flash | What loads at runtime |
 |---|---|
 | Terasic's factory image (FPGA-first, every board as shipped, until the card's first boot rewrites it) | **nothing**: a full image is refused (`0xf0040000`), and no HPS-first core matches its hash **[V]** |
-| An HPS-first image (ours: Altera's stock 26.3 `ghrd.hps.jic`; or another HPS-first build, such as the tester's 25.1.1 pair) | a core `.rbf` with the **same HPS IO hash** **[V, for cores split from the same compile as the phase-1]**. A separately compiled core on the same base design and Quartus build: hash test 1 passed 2026-11-28; test 2 passed in part (a framework core keeps the hash, 2026-11-30); the Menu, NES, PSX and MemTest cores, each compiled on its own, load over Altera's stock phase-1 on the owner's board **[V, since 2026-12-04]** ([`de25-quartus.md`](de25-quartus.md) §5) |
+| An HPS-first image (ours: Altera's stock 26.3 `ghrd.hps.jic`; or another HPS-first build, such as the tester's 25.1.1 pair) | a core `.rbf` with the **same HPS IO hash** **[V, for cores split from the same compile as the phase-1]**. A separately compiled core on the same base design and Quartus build: hash test 1 passed 2026-11-28; test 2 passed in part (a framework core keeps the hash, 2026-11-30); the Menu core and every core in `package/de25-cores`, each compiled on its own, load over Altera's stock phase-1 on the owner's board **[V, since 2026-12-04]** ([`de25-quartus.md`](de25-quartus.md) §5) |
 
 So every core a host program offers must be built against one pinned base, a **base generation**
-([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D3). Candidate generation 1:
+([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D3). Generation 1:
 Quartus Prime Pro 26.3.0 Build 114, Altera's `baseline-a55` tag `QPDS26.3_REL_BASELINE_PR`
 (`8d88fc5`), HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F`.
 
@@ -50,7 +57,8 @@ image", not a bare SDM status.
 
 The image ships `de25-fpga-load`, a small kernel module (`package/de25-fpga-load`). It passed
 #318's bench on 2026-12-01: a cold load, a load after a warm reboot, and a missing file
-**[V]**. The pairing check (§4) is not done (D2.11).
+**[V]**, and Main has loaded every core through it on the owner's board since 2026-12-04 **[V]**. The module does not
+check the pairing (§4); a host must (D2.11).
 
 ```
 lsmod | grep de25_fpga_load                            # loaded at boot (modules-load.d)
@@ -95,21 +103,25 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
 - **A load the SDM refuses can hang the stratix10 service layer for good** instead of returning
   an error. Both kinds did on #318's bench **[V]**: an SDM firmware mismatch (`0xf0010056`), and
   an HPS IO hash mismatch (`timeout waiting for svc layer buffers`, 2026-12-02). Hence the
-  pairing check before every load.
-- **Open:** the name must be a bare file in the firmware path, and cores will live in folders
-  on the exFAT volume, so a host copies the core into `/run/fpga` first. The interface a host
-  needs (the bitstream as written data, or a path) is to be decided before a host is written
-  against this one (D2.11).
+  pairing check before every load. Neither has been tried again since.
+- **A busy SDM is retried.** Since 2026-12-23 (TF-A patch `0003`) BL31 asks up to four times, 100 ms apart, when the
+  SDM refuses to start a configuration, and it refuses Linux's sensor requests while one runs. On the owner's board
+  58 of 58 core loads passed with the sensors read without pause **[V]**
+  ([`de25-core-loading.md`](de25-core-loading.md) §4.8).
+- **A window mapped by another process blocks a load.** If any other process has the LW or H2F window mapped, the
+  write returns `-EBUSY` and names the process in the kernel log.
+- **A bare name only.** The name must be a bare file in the firmware path, and cores live in folders on the exFAT
+  volume, so a host copies the core into `/run/fpga` first. Main does.
 
 ## 4. Rules around a load
 
 | Rule | Why | Tag |
 |---|---|---|
 | **Never touch a bridge window while the fabric is empty or being loaded.** That includes every `/dev/mister/*` map into the LW or H2F windows | a read of an unconfigured fabric is a fatal asynchronous SError | [V on the public DE25 port; standing rule] |
-| **Stop all HPS→fabric traffic before a load, and stop the fabric's own DDR masters before a load or a reboot.** For the scan-out block: write `CTRL` 0, wait for `STATUS` bit 2 (idle). For Main's DDR master: the installer runs `boot-core quiesce`, and `/etc/init.d/S13fabric-quiesce` does it at shutdown. Do not rely on reconfiguration to stop a master | a load turns the F2SDRAM bridge off with no drain, and a warm reboot keeps the fabric running while the HPS resets DDR; a burst abandoned mid-flight may hang the HPS until a power cycle | [P: never tried with a master active; the full quiesce contract is open, D2.11] |
+| **Stop all HPS→fabric traffic before a load, and stop the fabric's own DDR masters before a load or a reboot.** For the scan-out block: write `CTRL` 0, wait for `STATUS` bit 2 (idle). For Main's DDR master: the installer runs `boot-core quiesce`, and `/etc/init.d/S13fabric-quiesce` does it at shutdown. Do not rely on reconfiguration to stop a master | a load turns the F2SDRAM bridge off with no drain, and a warm reboot keeps the fabric running while the HPS resets DDR; a burst abandoned mid-flight may hang the HPS until a power cycle | Main stops its DDR master before every core load and reloads cores routinely **[V: owner's board]**. What an unquiesced load does has not been tried, and the full contract is open (D2.11) |
 | **After a failed or refused load, treat the bridges as off** until a later load succeeds | the secure firmware re-enables the bridges only after a successful *full* load; a bridge access before then is an SError. U-Boot's `fpga load` asks for a partial one, so U-Boot runs `bridge enable` itself ([`de25-uboot.md`](de25-uboot.md) §15) | [S: from the firmware source] |
 | **Settle after a load before the first bridge access** | the public DE25 port needed about 3 s before and 5 s after; our bench saw no failure with a plain settle, and the figures for our image are not measured | [U for our image] |
-| **Check the HPS IO hash and the SDM firmware version before loading** | the SDM refuses a mismatched core, and a refusal hangs the kernel's service layer (§3) | [P: D2.9 item 2, D2.11; the hang V on #318's bench] |
+| **Check the HPS IO hash and the SDM firmware version before loading** | the SDM refuses a mismatched core, and a refusal hangs the kernel's service layer (§3) | [the hang V on #318's bench; U-Boot checks the hash at every boot, Main before a load by the framework's documentation (no refusal by Main shown on a board), the module does not (D2.11); nothing compares the SDM version] |
 | **Expect `S2F/LWS2F bridge enable: Timeout hdskack` from BL31 on the first load after a warm reboot** | that load reconfigures a fabric that survived the HPS reset. Later loads in the same session, and a cold boot's, are clean. Every such load reached "operating" in 30 bench loads and the loader run | [V], to be explained |
 | **`firmware request error` is not a stuck fabric** | a name the loader cannot find returns `-ENOENT` and leaves the manager in that state. The fabric is untouched, and the next valid load returns it to "operating" | [V 2026-12-01] |
 | **One writer.** Only one program loads cores and owns the bridges at a time | two writers on the same registers corrupt each other | standing rule |
@@ -128,16 +140,17 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 | Framebuffer | `0xA000_0000` (image at `+0x1000`) | 32 MiB tile | `/dev/fb0` (`MiSTer_fb`) | §6 |
 | Fabric DDR aperture | `0xA000_0000` | 512 MiB | `/dev/mister/ddr-aperture` | core DDRAM; a core's DE10 address plus `0x8000_0000`. Main uses it for its three 8 MiB slots |
 | OCRAM | `0x0` | 504 KiB | `/dev/mister/ocram` | boot stages; BL31's page at `0x7e000` and the handoff page are excluded |
-| Fabric LPDDR4B (planned) | `0x4000_0000` (H2F) | 1 GiB | `/dev/mister/core-ram` (planned) | the fabric-side bank, a core's second DDR port (`DDRAM2`), for cores built with the CPU path to it; §5.1 |
+| Fabric LPDDR4B | `0x4000_0000` (H2F) | 1 GiB | `/dev/mister/h2f-bridge`; a write-combining node `/dev/mister/core-ram` is planned and not in the DTS | the fabric-side bank, a core's second DDR port (`DDRAM2`). The window answers with it only in a core built with `MISTER_DE25_DDRAM2_CPU`; §5.1 |
 
 ### 5.1 The fabric memory path (LPDDR4B) **[V: bench, 2026-12-06, a probe build of the Menu core]**
 
 The board's second 1 GiB LPDDR4 bank (LPDDR4B) has its own memory controller in the fabric. The
-framework's plan is a second core port on it, `DDRAM2`, for a core's gameplay traffic. A core's
-`DDRAM` stays in HPS memory behind the aperture above, with everything Main loads or reads. Main
-may reach the fabric memory through the H2F window for things outside gameplay. This is not
-shipped yet. Design, method and the full results are in
-[`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
+framework offers a second core port on it, `DDRAM2`, for a core's own traffic. A core's
+`DDRAM` stays in HPS memory behind the aperture above, with everything Main loads or reads. The released PSX
+(2026-12-07), N64 (2026-12-19) and Minimig (2026-12-21) cores use it. A core may also be built so that Main reaches
+the fabric memory through the H2F window, for things outside gameplay. Design, method and the full results are in
+[`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md); what one read costs on either port is in
+[`de25-ddr-latency.md`](de25-ddr-latency.md).
 
 How every memory path compares with the DE10-Nano's, and what goes on which port, is in
 [`de25-memory-interfaces.md`](de25-memory-interfaces.md).
@@ -156,8 +169,8 @@ errors. Don't quote the `/dev/mem` figures as the path's ceiling for writes.
 This is the host's view. The one full table (every reserved tile, UIO names, mapping rules) is
 [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §5 and §7; other documents link
 there and do not repeat it. Agilex 5 has no Cyclone V-style GPO/GPI registers in the HPS FPGA
-manager, so the Menu core's shell provides them in its pair page **[P: from the shell's sources;
-not yet run on a board]**:
+manager, so every core's shell provides them in its pair page **[V: Main drives them on the owner's board since
+2026-12-04; the details below are from the shell's sources]**:
 
 - **Shell gate first.** `FABRIC_CTRL` (LW `0x1_0014`) bit 0 is RELEASE: a store of 1 sets it, a
   store of 0 is ignored, and only a shell reset clears it. Until it is set, the core's LW window
@@ -175,14 +188,16 @@ not yet run on a board]**:
 ## 6. Video
 
 A core with video carries the scan-out block at LW `0x1_2000` (CPU `0x2001_2000`). It drives
-HDMI at a fixed 1080p60 and sets up the ADV7513 itself, about 200 ms after the host releases the
-fabric. It shows the core's own picture until software sets `CTRL`, then scans out a linear
+HDMI and sets up the ADV7513 itself, about 200 ms after the host releases the
+fabric. After a load the output is 1080p60. On a route-A shell (`SHELL_CAPS` bit 7) Main then sets the pixel clock
+for the chosen mode, up to 148.5 MHz: 720p60 and 1080p60 were read back locked on the board, 2026-12-16 **[V]**. On an
+older shell it stays 1080p60, and Main (v0.7.7 and later) keeps to it. It shows the core's own picture until software sets `CTRL`, then scans out a linear
 XRGB8888 framebuffer in HPS DDR. The Menu core's block (in the framework repository's
 `sys/de25/`) implements this register map; its pixel path feeds the framebuffer through the
 core's scaler, so a smaller framebuffer gets the largest aspect-preserving fit, which may be
 fractional, centred: 640×480 shows as 1440×1080. The scaler's filter is off while the block
 owns it; whether that gives nearest-neighbour is unverified. Main shows only 1920×1080
-framebuffers today **[P: from the shell's sources; not yet run on a board]**.
+framebuffers today **[from the shell's sources; the 1080p case V on the owner's board]**.
 
 **Register map** (word offsets from the block's base):
 
@@ -196,8 +211,8 @@ framebuffers today **[P: from the shell's sources; not yet run on a board]**.
 | 5 | `WIDTH` | RW | `640` | pixels, 1–1920 |
 | 6 | `HEIGHT` | RW | `480` | lines, 1–1080 |
 | 7 | `STRIDE` | RW | `2560` | bytes per line; bits 7:0 read as 0. Must be ≥ `WIDTH`×4 |
-| 8 | `HDMI_CTL` | RW | `0x60` | bit 16: re-run the ADV7513 init |
-| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 reserved, read as 0 on the Menu core; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error (an AXI error, or a read outside the DDR window); 0 sticky underrun, which no build sets: the scaler has no underrun output, so a late fetch is not reported here |
+| 8 | `HDMI_CTL` | RW | `0x60` | 7:0 the ADV7513's input clock delay; bit 16: re-run the ADV7513 init |
+| 9 | `STATUS` | RO, W1C bits 1:0 | | 31:16 frame count; 9 fan controller NACKed; 8 ADV7513 init NACKed; 7 ADV7513 init done; 6:4 reserved, read as 0 on the Menu core; 3 settings accepted (the reader is fetching); 2 idle (off at the last frame boundary and no fetch running); 1 sticky read error (an AXI error, or a read outside the DDR window); 0 sticky underrun, which no build sets: the scaler has no underrun output, so a late fetch is not reported here |
 | 10 | `HDMI_ST` | RO | | the ADV7513 side's state |
 | 11–15 | — | — | `0` | read as 0; writes are ignored. A bench build made with `MISTER_DE25_PROBE` puts its clock meters here ([`de25-bench-methods.md`](de25-bench-methods.md) §3) |
 | 16–19 | — | — | `0` | read as 0; writes are ignored. The same bench macro puts the scaler's read timing here ([`de25-bench-methods.md`](de25-bench-methods.md) §3.4) |
@@ -234,7 +249,7 @@ prebuilt Main then moves `BASE` to `/dev/fb0` at `0xA000_1000`.
 - **Stop the reader before a core load or a reboot:** write `CTRL` 0 and wait for `STATUS` bit 2
   (idle), at most two frames (34 ms). A load turns the F2SDRAM bridge off with no drain, and a
   warm reboot keeps the fabric running while the HPS resets DDR; an abandoned burst may hang the
-  HPS until a power cycle. Neither has been tried with the reader running.
+  HPS until a power cycle. What happens without the stop has not been tried.
 
 **How large a framebuffer the reader can fetch** **[V: bench, 2026-12-04, the Menu core]**. The
 framebuffer is read through the core's scaler: 128-bit words at 100 MHz, in bursts whose length
@@ -243,7 +258,7 @@ is fixed when the core is built.
 | Build | Burst | Measured | 1920×1080 at 60 Hz (498 MB/s) |
 |---|---|---|---|
 | the Menu core (`MENU_CORE` in its qsf) | 2048 B | bursts 128 clocks long, first word after at most 1.8 µs | clean: a 1-pixel test pattern is steady |
-| a core without `MENU_CORE`: every other core today (measured on the Menu core before its qsf set the macro) | 256 B | two bursts in flight, first word after about 1.5 µs: about 290 MB/s | too slow: the right end of each line arrives late |
+| a core without `MENU_CORE` (measured on the Menu core before its qsf set the macro) | 256 B | two bursts in flight, first word after about 1.5 µs: about 290 MB/s | too slow: the right end of each line arrives late |
 
 - The symptom of a fetch that is too slow is a vertical bar of stale pixels near the right edge
   (x about 1880) and shimmer on 1-pixel patterns. It looks like an HDMI link fault and is not
@@ -272,13 +287,28 @@ is fixed when the core is built.
   "Deinterlacing" option; weave is its default), the scaler reads the framebuffer's lines in
   bob's pattern, a different half of the rows in each field. This is upstream's behaviour.
 
-**The shell and the LW map.** A host program's core carries a shell, and the Menu core's is the
-one U-Boot checks. Map **[U: from the shell's design; not confirmed on a board]**: `0x1_0000`–`0x1_0FFF`
+**The shell and the LW map.** Every core carries a shell, and the Menu core's is the
+one U-Boot checks. Map **[from the shell's design; the pages U-Boot and Main use are V]**: `0x1_0000`–`0x1_0FFF`
 its shell page (ID, status, control, a bridge-clock tick counter at `0x1_0018`),
 `0x1_1000`–`0x1_1FFF` kept for its growth, `0x1_2000`–`0x1_2FFF` the scan-out block,
+`0x1_3000`–`0x1_3FFF` the pixel-clock page (route A only),
 `0x4_0000`–`0xB_FFFF` a core directory. Every LW address answers OKAY; nothing outside the shell
 page answers with data until the host releases the core. A base design keeps `0x1_0000`
 answering too, so a host can probe after any load.
+
+`SHELL_CAPS` (LW `0x1_0008`) says what a shell has. Test the bit before using the feature:
+
+| Bit | Meaning |
+|---|---|
+| 0 | the GPO/GPI pair |
+| 1 | the DDR master |
+| 2 | the scan-out block at `0x1_2000` |
+| 3 | audio |
+| 4 | the scan-out block's ADV7513 words |
+| 5 | the fabric-side memory, `DDRAM2` |
+| 6 | the CPU window to that memory |
+| 7 | the pixel-clock page at `0x1_3000` (route A) |
+| 8 | the Si5332 clock-chip support behind `vsync_adjust=2` |
 
 U-Boot identifies the shell before it touches the block: magic `0x41355348`, generation
 `0x10002`, capabilities with bits 0-4 set (`0x1F`; route-A shells also set bits 7 and 8), and a tick counter within 2 % of 50 MHz over 100 ms. It then
@@ -313,10 +343,10 @@ write the flash again; U-Boot only reads it, with `qspiread` **[V, owner's board
 
 | Item | Where it is tracked |
 |---|---|
-| The quiesce and settle contract around a load | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
-| The HPS-IO-hash pairing check: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. A hash-mismatched load through this loader is untested | D2.9 item 2, D2.11; the owner's bench |
+| The quiesce and settle contract around a load, written down and tested without the quiesce | D2.11 in [`de25-nano-tasks.md`](de25-nano-tasks.md) |
+| The HPS-IO-hash pairing check in the kernel module, and an SDM-version check anywhere: a core's hash is 32 bytes at a per-generation offset (`0x6A374` for 26.3.0 Build 114, [`de25-quartus.md`](de25-quartus.md) §6); the running phase-1's comes from the generation manifest. Seen so far: a mismatched load through Linux hung the service layer (§3) | D2.9 item 2, D2.11; the owner's bench |
 | A vsync interrupt line for the scan-out block | the core's shell; none yet |
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
-| The loader's interface for cores outside `/lib/firmware` | D2.11 |
+| The write-combining node for the fabric memory, `/dev/mister/core-ram` | here; no released core needs it |
 | One video contract (§6) | ADR 0036 §5, D2.14 |
 | Hash test 2's formal close: separately compiled cores already load on the owner's board; whether generation 1 stops being a *candidate* is the owner's call | [`de25-quartus.md`](de25-quartus.md) §5, [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §4 |

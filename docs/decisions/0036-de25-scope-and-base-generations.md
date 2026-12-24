@@ -6,6 +6,11 @@
 stock `ghrd.hps.jic`, unmodified; the boot core is the Menu core, from its own repository; the
 picture comes from U-Boot loading it. So this repo holds no HDL, and the RTL pipeline (D2.13)
 builds no phase-1. [`de25-base-image.md`](../de25-base-image.md) records the retirement.
+**Status note, 2026-12-23:** still Proposed, but in use. D1's goal is met on the owner's board by test
+cards; D4's release conditions are not all met (the power-cut campaign, the measured window and the
+recovery rehearsal are open). Generation 1 is still a candidate, and cores built against it are
+published as pre-releases, ahead of D3 rule 7. The manifest of §7 shipped with two differences,
+noted there. Current state: [`de25-nano-overview.md`](../de25-nano-overview.md).
 **Amends:** [ADR 0027](0027-de25-nano-multi-board-readiness.md) Decision 6 and
 [`de25-nano-plan.md`](../de25-nano-plan.md) §2 (the layer model's "out of scope, permanently");
 [ADR 0029](0029-de25-implementation-path.md) **D1** and **D2**. **Extends**
@@ -233,3 +238,8 @@ that was loaded. Before any, the boot core's, but only if all three hold:
    so nothing is read from it.
 
 Item 3 is not built yet; until it is, the boot-core manifest is not used.
+
+*2026-12-23, as built:* the boot core's manifest is `/media/fat/menu.json`, beside `menu.rbf`, not
+`/etc/de25/boot-core.json`. A core's manifest has the core's file name with `.json`. U-Boot passes
+`de25.boot_core=loaded` or `skipped`, not the core's SHA-256
+([`de25-uboot.md`](../de25-uboot.md) §15).

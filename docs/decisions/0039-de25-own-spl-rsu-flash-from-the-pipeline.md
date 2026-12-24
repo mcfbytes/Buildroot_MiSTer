@@ -1,6 +1,8 @@
 # ADR 0039 — DE25-Nano: our own SPL in an RSU flash, built by the release pipeline
 
 **Status:** Proposed (2026-12-17). Gates R1 and R2 ran on the bench the same day (§6).
+*2026-12-23:* still proposed. Nothing of it is in the tree: cards write generation 1 and end the flash
+update with a power cycle, and gates R3 to R7 have not run.
 **Amends:** [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold). This keeps its RSU
 layout and gates, and adds two things it lacked: our own SPL, and a way to build the flash image in
 CI without a Quartus compile.

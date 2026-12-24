@@ -1,6 +1,37 @@
 # DE25-Nano kernel patch portability — all 40 patches, two verdicts each
 
-> **Historical record (banner added 2026-11-28).** The 2026-08 desk audit of the DE10 patch series. What the DE25 carries today is [`board/mister/de25nano/linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md). The text below is unchanged.
+> **Historical record: a finished desk audit of 2026-08-21.** It asked which of the DE10-Nano's kernel
+> patches would work on the DE25-Nano (64-bit ARM, Agilex 5). The live list of what the DE25 carries,
+> with the reason for each patch, is
+> [`linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md). Read this page for
+> the reasoning: the arm64 traps in §4 and §5.3 apply to anyone porting MiSTer kernel code.
+
+**What happened next** (checked against the tree 2026-12-23):
+
+- **The verdict held.** The shared patches build and are carried, as links to the DE10's files, so
+  there is one copy of each. The directory layout proposed in §3 was not adopted.
+- **`0001` (the framebuffer) is carried** since 2026-11-24, with the DE25-only patch `0103` for the two
+  arm64 faults §4.1 found. `/dev/fb0` works on hardware: Main draws through it.
+- **`0031` (exFAT symlinks) was judged portable and was not**, for a reason this audit did not look for:
+  7.x changed the exFAT write path, and the 6.18 form crashed on the first `ln -s`. It has its own 7.x copy.
+- **`0045` (UIO write-combining) is carried** since 2026-11-17; `0043` and `0044` were replaced by the
+  DE25's own `/dev/mister` device-tree nodes.
+- **`0002` (audio) is still not carried** (§4.4; §7 rows 8 and 11).
+- **`0040` and `0041` were retired** on 2026-09-12, fixed in userspace instead.
+- **The open questions of §7:**
+
+| Row | Answer |
+|---|---|
+| 1, `f2h_irq` numbers | 64 lines at SPI `17 + N`, from documents; no board has confirmed a line **[U]** |
+| 2, shared DRAM window | settled: [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7 |
+| 3, coherency | still open **[U]** |
+| 5, SDM drivers | the stock `agilex` strings work, with TF-A patch `0002` **[V]** |
+| 6, clock driver | `clk-agilex5.c` is in mainline from v6.19; the DE25 is on 7.4 |
+| 9, `/dev/fb0` | yes, needed and carried |
+| 10, split `0045` | not split; the whole patch is shared by both boards |
+| 12, DP-9 wording | the contract is now [`de25-fabric-interface.md`](de25-fabric-interface.md) |
+
+The rest of the page is the audit as written, with a few dated notes.
 
 **Status:** **desk audit, 2026-08-21. No hardware. Nothing built, nothing rebased, no file
 moved.** This is task **D0.3** of [`de25-history.md`](de25-history.md) §D0.3, produced as
@@ -12,15 +43,18 @@ relevant lines read — the patch, the provenance record, or `output/build/linux
 *source-reading* claim only: **nothing in this document has been compiled for aarch64 and
 nothing has been run on Agilex 5 silicon.**
 
-**DE25-local patches, as of 2026-11-17.** This audit covers the DE10's series. The DE25 has
-also carried two patches of its own, which are not rows in §2:
+**DE25-local patches, as of 2026-12-23.** This audit covers the DE10's series. The DE25 has
+also carried patches of its own, which are not rows in §2:
 
 | Patch | State | Why |
 |---|---|---|
-| `0101-mmc-sdhci-cadence-agilex5-40-bit-dma-mask` | carried, **optional** | Not needed to boot: with the SMMU disabled the mask changes nothing. Kept for an SMMU-on leg and for its binding hunk. No longer an upstream candidate — Linux v7.4 adds `altr,agilex5-sd6hc` with the same 40-bit mask. |
-| `0102-firmware-stratix10-svc-match-agilex5-svc` | **dropped** | Replaced by one line in the board DTS (`compatible = "intel,agilex-svc"`). Its premise was contradicted by TF-A's source, and v7.4 gives the string SMMU-required semantics. |
+| `0101-mmc-sdhci-cadence-agilex5-40-bit-dma-mask` | dropped 2026-11-17 | Linux v7.4 has `altr,agilex5-sd6hc` with the same 40-bit mask. |
+| `0102-firmware-stratix10-svc-match-agilex5-svc` | dropped 2026-11-17 | Replaced by one line in the board DTS (`compatible = "intel,agilex-svc"`). Its premise was contradicted by TF-A's source, and v7.4 gives the string SMMU-required semantics. |
+| `0103-fbdev-MiSTer_fb-arm64-portability` | carried | The arm64 fixes for `0001` and `0070` (§4.1). |
+| `0104-hwmon-socfpga-agilex5-table-under-agilex-svc` | carried | The right SDM sensor list under our service node's name. |
+| `0105-hwmon-socfpga-quiet-while-fpga-loads` | carried | No log lines when a sensor is read during a core load. |
 
-So no DE25-specific kernel patch is load-bearing. The record is
+None of them is needed to boot or to load a core. The record is
 [`board/mister/de25nano/linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md);
 the reasoning, and the list of vendor changes deliberately not carried, is
 [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §4 and §6.

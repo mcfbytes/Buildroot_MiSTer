@@ -1,6 +1,27 @@
 # DE25-Nano reference implementation — analysis of a working third-party board
 
-> **Historical record (banner added 2026-11-28).** What a third-party DE25 port's sources showed in 2026-08. Several of its warnings did not reproduce on #318's bench ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). For the current state read [`de25-nano-overview.md`](de25-nano-overview.md). The text below is unchanged.
+> **Historical record: a finished source study of 2026-08-22.** It records what a third-party
+> DE25-Nano port's kernel and U-Boot sources contained. It does not describe this repo's image.
+> Read instead: [`de25-nano-overview.md`](de25-nano-overview.md) (where things stand),
+> [`de25-core-loading.md`](de25-core-loading.md) (how cores load here, and why other ports did it
+> differently), [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12 (measurements).
+
+**What our own boards have since shown** (checked 2026-12-23). "Here" is a warning or question in this
+study.
+
+| Here | On our image |
+|---|---|
+| Repeated core loads run into an SDM "budget" and fail | Not seen. 20 loads in a row, and one after each of 10 warm reboots, all worked (#318, 2026-11-26) **[V]** |
+| Touching the fabric too soon after a load hangs a CPU | The rule stands. A second process using a window during a load wedged a CPU here too **[V]**, so the loader refuses to load while another process has one mapped |
+| A load needs a 3 s quiet time first | Not measured for our image. Main stops its own DDR traffic before a load instead ([`de25-fabric-interface.md`](de25-fabric-interface.md) §4) |
+| Mainline lacks the `agilex5` match strings | We name the service node `intel,agilex-svc` and patch BL31; the kernel driver is unpatched ([ADR 0034](decisions/0034-de25-fpga-service-path.md)) |
+| Leaving the SMMU on makes missing stream IDs fault | It ships disabled |
+| The SD card must stay at 25 MHz | It runs at 50 MHz, on Linux 7.4's SD6HC driver **[V]** |
+| Every DE25-Nano gets the same MAC address | Ours gets its own, written once by the installer |
+| QSPI flash slots hold the cores | Cores are files on the card. The flash is written once, at first boot ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)) |
+
+The rest is the study as written, with dated notes. §4 lists choices as they looked then; they were
+settled in ADRs 0029 and 0034 to 0036. §6 is a finished to-do list.
 
 **Status: COMPLETE, closed out 2026-08-22.** *(Was: SALVAGED PARTIAL, 2026-08-21.)*
 
@@ -31,7 +52,7 @@ this document was to feed now lives in
 decision-bearing document; this file remains the **record of what the reference repos contain**.
 
 **Notes added 2026-11-17**, from the vendor-kernel comparison
-([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md)). The body below is unchanged.
+([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md)).
 
 - **Provenance.** This file records "the PORT" as it stood in August 2026. It was not re-read
   for the 2026-11-17 study. That study read a different source, the public DE25 port, which runs Terasic's 6.12.11 vendor kernel with the
@@ -178,7 +199,7 @@ The port's does, and it also carries altr,smmu_enable_quirk on both the svc node
 
 Corroborated as no. The port's DTS has no display, DRM, HDMI or I2C-transmitter node whatsoever; Linux's only display device is MiSTer_fb writing a DRAM region the fabric scaler reads. The port also enables exactly one HPS I2C bus with no children, which means the DE10's ADV7513-on-/dev/i2c-0..2 discovery contract cannot work on this board.
 
-*Source:* `full read of the PORT tree, .../socfpga_agilex5_de25_nano.dts; /mnt/source/Buildroot_MiSTer/docs/de25-fpga-reconfig.md:696-727`
+*Source:* `full read of the PORT tree, .../socfpga_agilex5_de25_nano.dts; docs/de25-fpga-reconfig.md:696-727`
 
 
 ### From Leg 2 — Kernel Deltas
@@ -220,7 +241,7 @@ No clean success-path number obtained. Working path (reboot) measured at ~35s. F
 
 Not as shipped, for two independent reasons, and the port fixed both. (i) DT: mainline 6.18.44's socfpga_agilex5.dtsi instantiates no svc, fpga-mgr or fpga-region node at all — only the svcbuffer reserved-memory. The port authored all three: a firmware/svc node with compatible 'intel,agilex5-svc' (method smc, memory-region svcbuffer, iommus <&smmu 10>, altr,smmu_enable_quirk, GIC_SPI 0), a child fpga-mgr 'intel,agilex5-soc-fpga-mgr', and a top-level fpga-region with fpga-mgr = <&fpga_mgr>. (ii) Drivers: neither stratix10-svc.c nor stratix10-soc.c matches an agilex5 string in 6.18.44 — the port's two-line patch adds one entry to each match table. The port's commit message records that both were required together: fixing only the fpga-mgr left the mailbox failing with "couldn't get service channel (fpga)", because the SVC node binds at __init before its children can be created. HW-confirmed on the board: /sys/class/fpga_manager/fpga0 and /sys/class/fpga_region/region0 exist and 'of-fpga-region fpga-region: FPGA Region probed' appears in dmesg — the port's words, 'the first time this has worked on this board'. Both match tables have no per-compatible .data, so the third entry is functionally free. NOTE: this is the fix an already-posted Altera series does upstream with 'intel,agilex-soc-fpga-mgr' as the declared DT fallback (our §3.1) — the port did not use the fallback route, the port added the strings.
 
-*Source:* `the PORT tree's commit; arch/arm64/boot/dts/intel/socfpga_agilex5.dtsi:213-244 (added by an earlier PORT tree commit); diff vs /mnt/source/Buildroot_MiSTer/output/build/linux-6.18.44/drivers/{firmware/stratix10-svc.c,fpga/stratix10-soc.c} and .../dts/intel/socfpga_agilex5.dtsi`
+*Source:* `the PORT tree's commit; arch/arm64/boot/dts/intel/socfpga_agilex5.dtsi:213-244 (added by an earlier PORT tree commit); diff vs output/build/linux-6.18.44/drivers/{firmware/stratix10-svc.c,fpga/stratix10-soc.c} and .../dts/intel/socfpga_agilex5.dtsi`
 
 **[V] U2 — Is there a usable DT-overlay path for reconfiguration?**
 
@@ -290,7 +311,7 @@ whichever posture we choose.
 
 ### Mainline 6.18's Agilex 5 DTSI has no SD/MMC controller node and no SMMU node. A board DTS that references &mmc or &smmu is a dtc compile error; without an mmc node the board cannot boot from SD at all.
 
-- **Evidence:** grep -i 'mmc|sd4hc|smmu|iommu' over /mnt/source/Buildroot_MiSTer/output/build/linux-6.18.44/arch/arm64/boot/dts/intel/socfpga_agilex5.dtsi returns nothing; the same nodes appear as + hunks in the port's fork at :384 and :461
+- **Evidence:** grep -i 'mmc|sd4hc|smmu|iommu' over output/build/linux-6.18.44/arch/arm64/boot/dts/intel/socfpga_agilex5.dtsi returns nothing; the same nodes appear as + hunks in the port's fork at :384 and :461
 - **The port's fix:** Back-ported mmc0@10808000 ('intel,agilex5-sd4hc','cdns,sd4hc', iommus=<&smmu 5>, dma-coherent) and smmu: iommu@16000000 ('arm,smmu-v3') from Terasic's 6.12.11-LTS tree into the dtsi.
 - **Applies to us:** Unavoidably. Any DE25 port we do needs these nodes from somewhere. The only open choice is which file they live in and whether we try to upstream them.
 
@@ -671,7 +692,7 @@ read any evaluative wording with that in mind.
 
 ### HPS Ethernet MAC address
 
-- **The port's approach:** A single fixed MAC (CE:24:6F:BD:E3:59) baked into a NetworkManager cloned-mac-address profile shipped inside the released rootfs image -- identical on every board flashed from that image.
+- **The port's approach:** A single fixed MAC address baked into a NetworkManager cloned-mac-address profile shipped inside the released rootfs image -- identical on every board flashed from that image.
 - **Our plan:** No DE25-specific mechanism designed yet; the DE10 precedent (ADR-adjacent, the first-boot installer, `board/mister/de10nano/initramfs-overlay/usr/libexec/mister-installer/install`) generates one random locally-administered MAC per physical card at flash time and injects it via U-Boot's fdt_fixup_ethernet()/aliases mechanism, giving each card a distinct address; the project's stated philosophy (ADR 0015, per-device SSH host keys) explicitly rejects shipping identical per-device identifiers.
 - **What forced the port's choice:** The port's stated reason (comment in the .nmconnection file) is purely pragmatic: get a deterministic DHCP lease for a single development board without touching U-Boot env/QSPI at all, given the HPS has no fused MAC and CONFIG_NET_RANDOM_ETHADDR randomizes it every cold boot.
 - **Cost of the port's way:** Every board flashed from the port's released rootfs image collides on the same MAC and the same DHCP lease if two are ever on the same network -- fine for one dev unit, not viable as a multi-user distribution default.

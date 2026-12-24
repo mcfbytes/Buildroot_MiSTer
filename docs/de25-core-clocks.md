@@ -1,16 +1,19 @@
 # DE25-Nano: a core's clocks, and the PLL that never locked
 
-**Status as of 2026-12-06.** Bench notes from the PSX port. One fault is explained, fixed and
-confirmed on the bench (the PSX core's video clock). One observation is not explained (§6).
-§7 (clock accuracy and a PAL clock) was added on 2026-12-06. Its PAL clock (§7.3) is built and
-ran on the board that day; its closer core clock (§7.2) was built, ran on the board and was
-chosen for the release the same day.
-Sources: the
-core framework's `de25/README.md` ("Clocks and resets") in the fork `mcfbytes/PSX_MiSTer`, and
-the bench readings quoted here.
+**Status, 2026-12-23.** Two things are here. §2 is **the clocks a core gets now**, on route A. The rest is the bench
+record behind them: the PSX video PLL that never locked (found and fixed 2026-12-05, §4 and §5), one observation that
+is still not explained (§6), and how close the clocks can get (§7). §3 to §7 use the PLL layout of 2026-12-06,
+before route A, and say so where it matters.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core); the framework's
+[DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md) (how to choose counters
+and sites) and [DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md)
+(route A, the authority on it); [`de25-si5332-overview.md`](de25-si5332-overview.md) (the clock chip).
 
 ## 1. Short version
 
+- **Rule for a port:** core clocks come from the fixed 50 MHz pin, BF23. A PLL at a bank-6 (HVIO) site takes
+  `PLL_REFCLK`, never `CLK_50M`. Read every PLL's `locked`.
 - The PSX core ran at 37% speed on the DE25-Nano: slow BIOS, slow games, stretched sound.
 - The cause was one PLL. The core's video clock comes from a second IOPLL, and that IOPLL never
   locked. It ran free near 20 MHz in place of 53.7 MHz.
@@ -30,23 +33,29 @@ A core on this board is two stages ([`de25-fabric-interface.md`](de25-fabric-int
 The shell runs from user-mode entry. Everything else, the core included, has no clock edge until
 the host has measured the board clock and written the release.
 
+**Route A** is the framework's clock plan since 2026-12-10, in every release of the project's own cores since 2026-12-15 (the pinned
+ZX-Spectrum build is a third party's and still has a fixed 148.5 MHz output). The board's clock
+chip gives the FPGA two 50 MHz pins. **BF23** is fixed and feeds everything whose rate matters. **V16** can be trimmed
+while it runs, and feeds only the HDMI pixel-clock PLL. So a video mode change or a trim never moves a core's clock.
+
 | Clock | Source | Runs from |
 |---|---|---|
-| `clk_br` | the board's 50 MHz pin through a gate | user-mode entry, and through a warm reboot |
-| `CLK_50M` (the core's port) | the same pin through a second gate | the release |
+| `clk_br` | BF23 through a gate | user-mode entry, and through a warm reboot |
+| `CLK_50M` (the core's port) | BF23 through a second gate | the release |
 | `clk_ddr` 100 MHz | `pll_ddr`, reference `clk_br` | user-mode entry (its gated copy from the release) |
-| `clk_hdmi` 148.5 MHz | `pll_pix`, reference `CLK_50M` | the release |
-| `clk_audio` 24.576 MHz | `pll_audio`, reference `CLK_50M` | the release |
-| the core's clocks | the core's `pll`, reference `CLK_50M` | the release |
-| `PLL_REFCLK`, `PLL_REFRST` (the core's ports, new) | `clk_br` and `pll_ddr`'s reset | user-mode entry |
+| `clk_hdmi`, up to 148.5 MHz | `pll_pix`, reference V16, ungated | power-up of the fabric; the host sets its rate per video mode |
+| `clk_audio` 24.576 MHz | `pll_audio`, reference `CLK_50M`; with the fabric memory, `clk_br` | the release |
+| the core's clocks | the core's `pll`, reference `CLK_50M`, or `pll_up` for a cascade | the release |
+| `PLL_REFCLK`, `PLL_REFRST` (the core's ports) | `clk_br` and `pll_ddr`'s reset | user-mode entry |
 
-Every PLL is an integer-N IOPLL generated for the 50 MHz reference. None has a reconfiguration
-port.
+Every PLL is an integer-N IOPLL. Only `pll_pix` has a reconfiguration port. Before route A every PLL ran from V16,
+and `pll_pix` was fixed at 148.5 MHz.
 
 ## 3. Where the PLLs sit
 
-From the PSX build's fit report. The device has eleven IOPLLs; six are in use, one of them the
-HPS memory interface's.
+From the fit report of the PSX build of 2026-12-05, before the fabric memory and before route A. The device has
+eleven IOPLLs; six were in use, one of them the HPS memory interface's. **The sites in use today** are in the
+framework's [DE25_PLL.md, "The sites"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#11-the-sites).
 
 | PLL | Site | Type | M / N | VCO |
 |---|---|---|---|---|
@@ -65,7 +74,7 @@ Limits that shape a port:
   cascading.
 - **Integer-N from 50 MHz.** One PLL gives the PSX clocks as 33.854167 / 67.708333 /
   101.5625 MHz, the DE10's 1:2:3 ratios exactly and 432 ppm slow. The release takes a second
-  PLL stage and is 11.2 ppm slow (§7.2). The video clock is 50 × 189 / 4 / 44 =
+  PLL stage and is 0.05 ppm fast (§7.2). The video clock is 50 × 189 / 4 / 44 =
   53.693182 MHz, the DE10's NTSC clock to 0.2 ppm.
 
 ## 4. The fault
@@ -172,7 +181,7 @@ before; the framework's `tb/de25/de10_same.sh` checks that.
 well. A project with the fabric-side LPDDR4 moves `pll_audio` to an HVIO site, and the first such
 builds left it on `CLK_50M`: no HDMI audio and no transmitter set-up, behind a picture that
 looked right ([`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md), PLL sites). The framework's lint
-now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO site.
+checks every PLL's site and reference after a fit.
 
 ## 6. Open
 
@@ -184,45 +193,47 @@ now fails a fit with `pll_pix`, or `pll_audio` without that memory, at an HVIO s
   bitstream, and a deliberate double load request produced one load. Not reproduced and not
   explained. Altera's rule (§4.4) covers these three PLLs as well: they work on a late reference
   without being promised to. Moving them to `PLL_REFCLK` with gated outputs would put every PLL
-  inside the rule; the SDRAM clock's phase against a gated core clock must then be measured again.
+  inside the rule; the SDRAM clock's phase against a gated core clock must then be measured again. Route A put `pll_pix` on V16,
+  which runs from power-on; the core `pll` and `pll_audio` still start late in a core without the fabric memory.
 - **No fast-forward.** The DE10 retunes the video PLL at run time (53.693 MHz NTSC, 53.203 MHz
-  PAL, 85 MHz while fast-forward is held). The DE25's PLLs are fixed, so each rate is a PLL of
+  PAL, 85 MHz while fast-forward is held). The DE25's PLLs are fixed, so each rate of a core's clock is a PLL of
   its own behind a glitch-free selector. NTSC and PAL are built (§7.3, on the board
   2026-12-06). The 85 MHz rate is not: it would take a third PLL (one bank-6 site is left) and
   a third selector input, for a convenience that is not part of running a game correctly. The
   owner asked for PAL before the release, not for this. A reconfigurable HVIO IOPLL was the
   other candidate; it needs an explicit recalibration after each change and was not tried.
-- **The core clocks were 432 ppm slow from one PLL.** The release is 11.2 ppm slow, by a
+- **Closed 2026-12-15: the core clocks.** They were 432 ppm slow from one PLL. The release is 0.05 ppm fast, by a
   second PLL stage. §7.2 has what that costs.
-- **The HDMI output is a fixed 60.000 Hz.** The core's 59.9 fields a second do not divide into
-  it, so a frame repeats now and then. The DE10 hides this by tuning its pixel clock to the
-  core. The DE25's Si5332 clock chip can be trimmed from the fabric, a counterpart not yet in
-  the framework ([`de25-si5332-overview.md`](de25-si5332-overview.md)).
+- **Closed 2026-12-15: the fixed 60.000 Hz HDMI output.** A core's 59.9 fields a second do not divide into it, so a
+  frame repeated now and then. On route A Main sets the pixel clock per mode, and with `vsync_adjust=2` the fabric trims V16
+  until the output follows the core. PSX followed its own frame rate on the board on 2026-12-15
+  ([`de25-si5332-overview.md`](de25-si5332-overview.md)). Not recorded yet: a long session, and more than one board.
 - **MemTest's video PLL** sits at the same bank 6F site on `CLK_50M` (27 MHz, counters 297 / 5)
   and failed the same way: the scaler got 22.8 frames a second from it. The memory test does not
   use that clock, so its results stand. With the same fix the scaler gets 59.8 frames a second
   **[V: one load, 2026-12-05]**.
-- **Lock is not reported to the host.** Only a probe build shows it. A status bit per PLL in the
-  shell would have shortened this hunt by a day.
+- **A core PLL's lock is not reported to the host.** Route A's pixel-clock page reports `pll_pix`'s. For the others only a
+  probe build, or a word of the core's own, shows it. A status bit per PLL would have shortened this hunt by a day.
 
 ## 7. How close the clocks can get
 
 Worked out on 2026-12-06 for two questions: the core clocks' 432 ppm, and a PAL video clock.
-The PAL clock (§7.3) and the closer core clock (§7.2) are both in the PSX release build and ran
-on the board.
+The PAL clock (§7.3) and the closer core clock (§7.2) are both in the PSX releases and ran
+on the board. For a new core use `de25/tools/pll-search.py` in the framework, which does this search. **In use today:** §7.2's last form
+(`pll_up` on BF23, +0.049 ppm) and §7.3's PAL PLL. Everything before "Route A" in §7.2 is the way there.
 
 ### 7.1 The limits
 
 From the IP generator's own checker for this device, with its advanced parameters on: the phase
 detector takes 10 to 325 MHz, the VCO runs from 600 to 3200 MHz, and M is 4 to 320. The search
 below tried every legal M, N and output counter. For the core clocks the first output counter
-must divide by 6, so that 1x, 2x and 3x are exact. The search script is not in a repository.
+must divide by 6, so that 1x, 2x and 3x are exact. The framework's `pll-search.py` came later.
 
 ### 7.2 The core clocks, target 33.8688 MHz
 
 | Reference | Counters M / N / C | Error | Cost |
 |---|---|---|---|
-| 50 MHz (today) | 195 / 4 / 72 | -432 ppm | none; the next best single PLL is +593 ppm |
+| 50 MHz, one PLL | 195 / 4 / 72 | -432 ppm | none; the next best single PLL is +593 ppm |
 | the fabric memory's 166.6667 MHz pin | 239 / 14 / 84 | +91 ppm | not tried; only a core that builds the memory has it |
 | the NTSC video PLL's spare output, 2362.5 / 71 = 33.2746 MHz | 171 / 2 / 84 | +1.1 ppm | no new PLL, no framework change |
 | `pll_ddr`'s spare output, 3200 / 137 = 23.3577 MHz | 87 / 1 / 60 | -5.5 ppm | a new reference port in the framework |
@@ -238,7 +249,7 @@ What a cascade changes besides the frequency:
 - The first PLL's jitter reaches the SDRAM clock. The SDRAM margin has to be checked again.
 - MemTest tests at the core's clock, so it needs the same cascade to stay the same setting.
 - `make-ip.sh` generates every PLL for one reference frequency. It needs one per PLL.
-- The core PLL's reference starts when the first PLL locks. Today it starts at the release (§6).
+- The core PLL's reference starts when the first PLL locks. With one PLL it starts at the release (§6).
 
 For scale: 432 ppm is 0.043%, about 1.6 seconds an hour, or about 245 CPU cycles in each frame
 of about 565,000. An oscillator's own tolerance is usually tens of ppm.
@@ -311,18 +322,16 @@ and ports as before, so the Menu and other cores do not change.
 the Night with picture and sound, and a savestate round trip works. The owner then chose this
 form for the release: PSX `r4` and MemTest `r2`.
 
-Still not known: the core PLL's lock history on a reference that arrives over a global clock
-line. The probe variant of the trial, which would read it, missed `HDMI_TX_CLK` setup by about
-0.1 ns in two fits, through 0.25 ns less skew on the pixel clock's network, and has not run.
-A PAL disc, the memory card and a long session are also still to run on `r4`.
+The lock words were not read on `r4`: its probe variant missed `HDMI_TX_CLK` setup by about 0.1 ns in two fits. They
+were read on the route-A build below.
 
 **Route A, 2026-12-10: the upstream moves off `pll_pix`.** On route A the framework retunes
 `pll_pix` per video mode and trims V16, so option A's cascade is refused there. The first
 table's last row replaces it: a first-stage PLL of the framework's own, `pll_up`, on BF23, which
-nothing moves. The file is `de25/core_up` (fork `mcfbytes/Template_MiSTer`, local branch
-`de25-framework-routea-up`, not pushed; its `docs/DE25_PLL.md` §2.4 is the reference).
+nothing moves. The file is `de25/core_up`; the reference is the framework's
+[DE25_PLL.md §2.4](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#24-a-closer-core-clock-de25core_up).
 
-- The PSX line is `297 5 57 39 1 60 30 20 20@4921ps`: 50 MHz x 297 / 5 / 57 = 52.105263 MHz from
+- The first PSX line was `297 5 57 39 1 60 30 20 20@4921ps`: 50 MHz x 297 / 5 / 57 = 52.105263 MHz from
   `pll_up`, then `r4`'s core PLL unchanged. The fit report gives the same 33,868,420, 67,736,841
   and 101,605,262 Hz and the same 4921 ps as `r4`'s.
 - Sites, with the fabric memory: `pll_up` at `IOPLL_X63_Y0_N0` (where `pll_pix` was), the core
@@ -330,7 +339,7 @@ nothing moves. The file is `de25/core_up` (fork `mcfbytes/Template_MiSTer`, loca
   `IOPLL_X1_Y3_N346`. Nine of eleven PLLs. One cascade per project is the limit.
 - The video, audio and `pll_ddr` PLLs keep their counters and take BF23 in place of V16. Both
   pins are outputs of one chip on one crystal, so no clock changes against `r4`.
-- Fit, PSX local branch `de25-psx-routea` (0f40329, not pushed), with the Si5332 block:
+- Fit of that line (a bench build, 0f40329, not published), with the Si5332 block:
 
 | | `r4` | route A |
 |---|---|---|
@@ -340,12 +349,12 @@ nothing moves. The file is `de25/core_up` (fork `mcfbytes/Template_MiSTer`, loca
 | `SDRAM_CLK`, PLL output to pin | 6.820 ns | 6.776 ns |
 | HPS IO hash | | the same |
 
-- **A second image for comparison**, PSX local branch `de25-psx-routea-close` (ce03a4e, not
-  pushed). The upstream's VCO is free now, so closer counter sets exist. The one built is
+- **The released image** (`de25-psx-20261215`, built from ce03a4e) was the second one built, for comparison. The
+  upstream's VCO is free now, so closer counter sets exist. The one built is
   `249 4 110 79 1 66 33 22 22@4921ps`: 28.295455 MHz from `pll_up`, then 33.868802, 67.737603
   and 101.606405 MHz, +0.049 ppm against the DE10. Nothing else differs from the route A image.
 
-| | `r4` and route A | the comparison image |
+| | `r4` and the first route-A image | the released image |
 |---|---|---|
 | Core clocks against the DE10 | -11.189 ppm | +0.049 ppm |
 | Upstream PLL: PFD, VCO | 10 MHz, 2970 MHz | 12.5 MHz, 3112.5 MHz |
@@ -360,19 +369,18 @@ nothing moves. The file is `de25/core_up` (fork `mcfbytes/Template_MiSTer`, loca
   PLL compares at 11.66 MHz with M 122, against 28.3 MHz and 79 here. Every closer set has an
   odd counter on the 2x clock (33 here); the timing analyser gives that clock a 50 % duty cycle
   and the same minimum pulse width slack as before.
-- The uncertainty row is the tool's model, not a measurement. The owner decides which image
-  ships.
-- **MemTest** takes the same step, local branch `de25-memtest-routea` (64847bd, not pushed):
-  `de25/core_up` `297 5 57 39 1 20 20@4921ps`. Its SDRAM clock stays 101.605263 MHz at 4921 ps
-  with CAS latency 2, the released build's counters (that build took the 52.105263 MHz from
-  `pll_pix`). It has no fabric memory, so `pll_up` sits at `IOPLL_X63_Y0_N84` and `pll_ddr`
+- The uncertainty row is the tool's model, not a measurement.
+- **MemTest** takes the same step. Its bench build (64847bd) used the first line's counters; the release
+  (`de25-memtest-20261215`, d1fec66) uses the released PSX image's, 101.606405 MHz with CAS latency 2. The figures
+  that follow are the bench build's. It has no fabric memory, so `pll_up` sits at `IOPLL_X63_Y0_N84` and `pll_ddr`
   keeps the site the Template ran on a board. 12,488 ALMs, 7 of 11 PLLs, timing met (SDRAM
   clock domain +3.764 ns setup), `SDRAM_CLK` 6.795 ns from PLL output to pin.
 
-The route A PSX image has run on the owner's board, 2026-12-10, at a fixed 1080p output: every
-PLL locked, none lost, and the core's NTSC frame counted against BF23 at 59.8173 Hz, the rate
-its `clk_vid` gives (within about 2 ppm). The other two images have not run. Still to show:
-`pll_up` and the core PLL lock from every start, play, and each clock counted against BF23.
+**On the board.** The first route-A image ran on 2026-12-10 at a fixed 1080p output: every PLL locked, none lost, and
+the core's NTSC frame counted against BF23 at 59.8173 Hz, the rate its `clk_vid` gives (within about 2 ppm). The
+released image ran on 2026-12-15: every PLL locked, and `clk_1x` counted against BF23 at 33.868802 MHz, within 0.01 ppm
+of the counters. MemTest's release ran 28 minutes, 263 passes, without an error. Not recorded: the cascade's lock over
+a long session, and the jitter of the cascaded clock.
 
 ### 7.3 A PAL video clock, target 53.203425 MHz
 
@@ -386,7 +394,7 @@ its `clk_vid` gives (within about 2 ppm). The other two images have not run. Sti
 `pll_ddr` / 137 is the one output that serves both the core clocks (-5.5 ppm) and PAL
 (+2.7 ppm). The NTSC video PLL has one spare output, so it can serve one of the two.
 
-**Trial fit, 2026-12-06.** The PSX release candidate plus a second fixed video PLL from 50 MHz
+**Trial fit, 2026-12-06** (one bank-6 site was then still free; on route A `pll_ddr` has it). The PSX release candidate plus a second fixed video PLL from 50 MHz
 (+32 ppm) and Altera's clock-control IP as a glitch-free two-input selector, switched by the
 core's region flag.
 

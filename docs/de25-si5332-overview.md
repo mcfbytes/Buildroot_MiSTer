@@ -1,19 +1,32 @@
 # The DE25-Nano's clock chip can be steered: a plain-words overview
 
-> Canonical copy: [`docs/DE25-SI5332-OVERVIEW.md`](https://github.com/mcfbytes/Template_MiSTer/blob/de25-i2c-probe/docs/DE25-SI5332-OVERVIEW.md) on Template_MiSTer's `de25-i2c-probe` branch, where the probe RTL and tools also live ([`probe/i2c/`](https://github.com/mcfbytes/Template_MiSTer/tree/de25-i2c-probe/probe/i2c)).
+> Written on 2026-12-09 on Template_MiSTer's `de25-i2c-probe` branch, where the probe RTL and tools live
+> ([`probe/i2c/`](https://github.com/mcfbytes/Template_MiSTer/tree/de25-i2c-probe/probe/i2c)). This copy is the
+> maintained one: it has the state after the probe work.
 
 This page is the front door. It explains, without assuming you know the jargon, what we found on the DE25-Nano's
 clock chip, why it matters for MiSTer, what is proven and what is not. Every claim here is backed by one of the
 detail documents listed at [the end](#11-where-to-read-more); words in **bold** are in the
 [glossary](#10-glossary).
 
-**Status, 2026-12-09.** Proven on one DE25-Nano, at room temperature: the chip is reachable from the FPGA, we
+**Status, 2026-12-23: found, built and released.** The framework uses the finding. Since 2026-12-15 the released cores
+and, since 2026-12-16, the Menu give the HDMI pixel clock an input of its own ("route A"). With `vsync_adjust=2` the FPGA
+trims that input until the screen follows the game. PSX did so on the owner's board on 2026-12-15. The current
+design is in the framework's [DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md), which is the authority on it. This page
+explains how the chip was found and why it matters.
+
+**What it rests on.** One DE25-Nano, at room temperature: the chip is reachable from the FPGA, we
 know its settings, and we moved one of the board's 50 MHz clocks up and down by up to 1000 **ppm** while the board
-ran, with nothing disturbed. That board's box label reads "DE25-Nano (0C)"; the owner believes it is revision C
-(INFERRED; Terasic's revision document does not cover a C). One Rev A board from a tester showed nothing at `0x6A`
-on this bus (unwired, or a different address: not yet known), so the framework must check the chip's identity and
-trim only where it answers. Not built yet: the framework and software changes that turn this into smoother,
-lower-lag HDMI video.
+ran, with nothing disturbed (2026-12-09). That board's box label reads "DE25-Nano (0C)"; the owner believes it is
+revision C (INFERRED; Terasic's revision document does not cover a C). Two other boards did not answer at
+`0x6A` on this bus. On #318's board (box label "(0B)") the chip is fitted, its marking was read, but an address scan
+on 2026-12-16 found no device at any address on `CAM_I2C`, while the bus is pulled up. The second is a tester's Rev A
+board: no scan is recorded there, so whether the chip is unwired or at another address is not known. So the framework checks the chip's identity and
+trims only where it answers. Elsewhere `vsync_adjust=2` behaves like `=1`.
+
+**Neighbours:** [de25-si5332.md](de25-si5332.md) (the chip in detail),
+[de25-clocks-inventory.md](de25-clocks-inventory.md) (every clock on the board),
+[de25-core-clocks.md](de25-core-clocks.md) (a core's own clocks).
 
 ## 1. The short version
 
@@ -22,12 +35,12 @@ lower-lag HDMI video.
 - On the DE10-Nano the FPGA itself can fine-tune that clock. On the DE25-Nano the FPGA cannot: its clock
   multipliers only do whole-number ratios, and they stop the clock each time they change.
 - The DE25-Nano has a separate chip on the board that makes its clocks, a Skyworks **Si5332**. That chip *can* be
-  fine-tuned. Until now everyone, we included, believed nothing on the board could talk to it.
+  fine-tuned. Until December 2026 everyone, we included, believed nothing on the board could talk to it.
 - **It can be reached.** The chip sits on a pair of FPGA pins that the board manual labels for the camera connector
   (`CAM_I2C`). We read it, decoded all of its settings, and then trimmed one board clock live, in steps as small as
   0.005 ppm, with a hardware guard that makes a harmful write impossible.
 - That clock can feed the HDMI pixel clock. So the DE10's method, steering the clock a hair at a time while the
-  picture runs, has a counterpart on the DE25 after all. The pieces that use it still have to be built.
+  picture runs, has a counterpart on the DE25 after all. The framework now uses it.
 
 ## 2. Why MiSTer cares about one clock
 
@@ -118,7 +131,7 @@ points that the chip's manual leaves unclear or gets wrong.
 
 The decode gave the key fact. The chip has two fractional dividers, called **MultiSynth**s. One is busy making the
 USB clocks. The other drives exactly one output: the 50 MHz clock on FPGA pin **V16**, the clock the whole MiSTer
-framework runs on today. Nothing else on the board depends on that divider.
+framework ran on at the time. Nothing else on the board depends on that divider.
 
 **Step 4: a harmless write.** The chip has four "scratch" registers that do nothing: they exist so software can
 test that it is able to write. We wrote test patterns to them, read them back, and restored them. We also asked the
@@ -161,20 +174,20 @@ manual. A fourth probe listened on 96 otherwise idle FPGA pins. Neither output r
 - **So `vsync_adjust=2` has a route on the DE25.** A loop like the DE10's can write a new trim every frame instead
   of a new PLL fraction.
 
-What it does **not** mean yet: no DE25 core has smoother video today. In the test, *everything* in the FPGA ran
-from V16, so the game and the picture sped up and slowed down together. The trim becomes useful only when the
-pixel clock is the one thing on V16.
+In that test, *everything* in the FPGA ran from V16, so the game and the picture sped up and slowed down together. The
+trim became useful when the pixel clock was the one thing left on V16. That is route A.
 
-## 7. What still has to happen
+## 7. What was built from it, and what is left
 
-| piece | what it is | state |
+| piece | what it is | state, 2026-12-23 |
 |---|---|---|
-| **The pin swap** ("route A") | Change the framework so that only the HDMI pixel PLL uses V16. Everything else (the core, the memory port, audio, the bridge) moves to BF23, the fixed 50 MHz pin | compiles and meets timing; never run on a board |
-| **New pixel-PLL counters** ("A1") | Today's pixel PLL uses whole numbers that sit exactly at a lower limit of the chip, so V16 may not be trimmed downwards within the FPGA's published limits. Different whole numbers fix that | compiles; never run on a board |
-| **The loop** | Hardware or software that compares the game's frame timing with the screen's and writes a new trim each frame | not built |
-| **The host Main's part** | A trim stays in the chip until power-off. A core that expects exactly 50 MHz on V16 must get 50 MHz. So **the host Main** must put V16 back to nominal before it loads any core, and at shutdown | not built (the trim probe restores nominal itself each time it loads) |
-| **Changing video mode by moving V16 a long way** | One proposal changes resolution by moving V16 by tens of percent instead of reprogramming the FPGA's PLL. That is a different and much bigger step than anything tested: we tested 0.1 % | an idea on paper; needs the owner's approval and a wider guard |
-| **More boards** | Everything above was seen on one board | owed |
+| **The pin swap** ("route A") | Only the HDMI pixel PLL uses V16. Everything else (the core, the memory port, audio, the bridge) runs on BF23, the fixed 50 MHz pin | **done**: in the framework and in the Menu, NES, PSX, SNES, N64, Minimig and MemTest releases since 2026-12-15 |
+| **The pixel clock per video mode** | The pixel PLL's whole numbers are rewritten when the mode changes, and V16 makes up the small remainder. V16 stays near 50 MHz. (The other proposals, "A1" and moving V16 by tens of percent, were not taken) | **done**: 720p60 and 1080p60 read back locked on the board, 2026-12-16 |
+| **The loop** | Hardware in the FPGA that compares the game's frame timing with the screen's and trims V16 | **done**: PSX's output followed the core's frame rate, 2026-12-15 |
+| **Main's part** | Main sends the mode's numbers and the `vsync_adjust` request. It never touches the clock chip | **done** in Main v0.7.5 (2026-12-15). The FPGA itself puts V16 back to nominal at every core load |
+| **Trim, power-cycle, dump again** | Shows that power-off restores the factory settings, as the data sheet says | not recorded |
+| **A long session, other temperatures** | Hours, not minutes | not recorded |
+| **More boards** | One board, "(0C)", has shown all this. Two did not answer: #318's "(0B)", where the chip is at no address on `CAM_I2C` (scan, 2026-12-16), and one Rev A board, with no scan recorded | open; section 9 says how to check yours |
 
 ## 8. Safety
 
@@ -182,8 +195,9 @@ The Si5332 makes *every* clock on the board: the processor's, both memories', US
 A careless write could stop the processor or corrupt memory in an instant. So the rules are strict, and they are
 enforced by hardware in the FPGA (the guard), not by the good behaviour of software:
 
-1. **Software never gets the raw bus.** Linux can ask for a register read, a scratch write or a trim. The guard
-   decides what reaches the chip.
+1. **Software never gets the raw bus.** With the probe, Linux can ask for a register read, a scratch write or a trim, and
+   the guard decides what reaches the chip. In a released core Linux cannot start any transaction: only the FPGA's own
+   loop trims.
 2. **Check the chip first.** Before any write, the guard reads seven identity registers and 38 settings registers
    and compares them with the values we recorded. If anything differs (another chip revision, a camera module that
    happens to use the same address), all writes stay off.
@@ -208,7 +222,7 @@ cannot stumble on such a way by accident.
 The worst a wrong write could do is stop a clock and hang the board until it is power-cycled (and, as with any
 crash, cut short a file being written to the SD card). The guard exists so that even that does not happen.
 
-One honest gap: "power-off restores the factory settings" is the data sheet's statement. We have not yet done the
+One gap: "power-off restores the factory settings" is the data sheet's statement. We have not yet done the
 simple check of trimming, power-cycling and dumping again. It is on the list.
 
 ## 9. Check your own board
@@ -245,8 +259,10 @@ What the result means:
   board is worth a lot.
 - **"identity latch" not OK, or a different dump:** your board has a different chip revision or different factory
   settings. That is just as useful to know. Do not run the trim probe (it would refuse anyway).
-- **Nothing answers:** check that no camera module is plugged in, and send us the `status` output. One Rev A board
-  already did this (identity latch failed, every read NACKed, zero bytes written); please also send the model line
+- **Nothing answers:** check that no camera module is plugged in, and send us the `status` output. Two boards
+  already did this (every read NACKed, zero bytes written): a Rev A board, and #318's "(0B)" board, where the
+  [address scan](https://github.com/mcfbytes/Template_MiSTer/releases/tag/de25-i2c-scan-20261215) then found nothing at any
+  address on `CAM_I2C`. That scan only reads, and is the next step for such a board. Please also send the model line
   from your box label (for example "DE25-Nano (0C)" or "(EN30A)").
 
 If your board carries MiSTer-DE25-Nano's bridge board, the chip's control bus is also wired to two GPIO header pins.
@@ -279,11 +295,11 @@ while a probe runs.
 | **trim** | A small deliberate change of a clock's frequency, here a few ppm to 1000 ppm. |
 | **V16, BF23, DJ35** | The three FPGA pins that receive 50 MHz from the Si5332 (the manual's `CLOCK1_50`, `CLOCK2_50`, `CLOCK0_50`). V16 is the one that can be trimmed. BF23 and DJ35 are two pins of one fixed output. |
 | **core** | A configuration loaded into the FPGA that recreates one old machine. |
-| **the host Main** | The MiSTer control program that runs under Linux on the board's ARM processor. It loads cores, shows the menu and sets up video. On the DE25-Nano it will also be what puts V16 back to 50 MHz. |
+| **the host Main** | The MiSTer control program that runs under Linux on the board's ARM processor. It loads cores, shows the menu and sets up video. On the DE25-Nano it also sends the pixel PLL's numbers for each video mode. |
 | **HPS** | The ARM processor that shares the chip with the FPGA. It runs Linux and the host Main. |
 | **LW bridge** | The "lightweight" bridge: a small memory-mapped window through which the HPS reads and writes registers inside the FPGA design. The probes use it; `si5332.sh` talks to the probe through it. |
 | **the guard** | Hardware in the FPGA, between the host and the I2C bus, that lets through only the writes on its list. |
-| **route A, A1, B** | Names used in the detail documents. Route A: trim V16, with only the pixel PLL on it. A1: route A with pixel-PLL counters that leave room to trim downwards. Route B: an alternative that trims the other 50 MHz output; it glitches a clock while it is set up and is not planned. |
+| **route A, A1, B** | Names used in the detail documents. Route A: trim V16, with only the pixel PLL on it; this is what was built. A1 (not built): route A with pixel-PLL counters that leave room to trim downwards. Route B: an alternative that trims the other 50 MHz output; it glitches a clock while it is set up and is not planned. |
 
 ## 11. Where to read more
 
@@ -292,6 +308,7 @@ while a probe runs.
 | [de25-si5332.md](de25-si5332.md) | The detail: the part, every register and its decoded value, the trim method, the guard's rules, the test plan and its results |
 | [de25-clocks-inventory.md](de25-clocks-inventory.md) | Every clock on the board, every option for each of MiSTer's clock needs, recommendations and a risk register |
 | [probe/i2c/README.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-i2c-probe/probe/i2c/README.md) | The three probes: what each does, how to build and run it, the raw results |
-| [DE25-PIXEL-CLOCK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PIXEL-CLOCK.md) | The pixel clock, `vsync_adjust` and VRR explained from the ground up, and the plan that needs no clock chip. It was written before this finding: where it says the clock chip cannot be steered, this page and de25-si5332.md replace it |
+| [DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md) | **The current design**: the clocks, the per-mode pixel clock, the `vsync_adjust=2` loop, the registers, the rules for core ports |
+| [DE25-PIXEL-CLOCK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PIXEL-CLOCK.md) | History: the pixel clock, `vsync_adjust` and VRR explained from the ground up, and the plan that needs no clock chip. It was written before this finding: where it says the clock chip cannot be steered, this page and de25-si5332.md replace it |
 | [DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md) | The FPGA's own PLLs: what the DE25's can and cannot do, compared with the DE10's |
 | branch `de25-pin-scan`, `probe/pinscan/README.md` | The search for the two undocumented chip outputs |

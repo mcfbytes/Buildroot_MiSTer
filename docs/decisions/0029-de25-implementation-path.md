@@ -9,6 +9,10 @@ until our own QSPI image exists, which the first boot will write once; and by
 [ADR 0036](0036-de25-scope-and-base-generations.md) (Proposed 2026-11-28) — D1 and D2 no longer
 describe how cores load or what this repo ships. Notes are at each decision; the original text
 stands as the record.
+**Overtaken by the tree (note of 2026-12-23):** D6, the pin is now 7.4 final, for the same reason and
+for v7.4's SD controller driver. D7, the DMA-mask patch was dropped on 2026-11-17, because that driver
+has the mask. D10, confirmed on hardware on 2026-11-26 (ADR 0034). D12, seccomp is now on for both
+boards ([`de25-kernel-config.md`](../de25-kernel-config.md) §3.1).
 **Extends:** [ADR 0027](0027-de25-nano-multi-board-readiness.md). **Supersedes nothing.** Each
 decision refines an ADR 0027 disposition point (DP-x) or Decision — mapped in the index table; where
 no DP covers one, this ADR says so rather than back-fitting a DP.

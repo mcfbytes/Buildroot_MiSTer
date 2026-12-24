@@ -1,14 +1,29 @@
 # DE25-Nano: the vendor kernel versus mainline, and how to stay on a vanilla kernel
 
-**Status (2026-11-28):** a desk study of 2026-11-17, **since tested**. Our image boots on a
-tester's board (#318). Of §8's tests: T0 was captured on 2026-11-24; T1 could not run on the
-factory flash, and passed, with T3, over an HPS-first flash image on 2026-11-26 (results in §8
-and in [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). No result is recorded for T2, T4
-or T5.
+> **A desk study of 2026-11-17, since settled by hardware.** Its central claims held: a mainline
+> kernel, with one firmware patch and the SMMU off, boots the DE25-Nano and loads cores. Keep it for
+> the comparison and the source trace (§2, §3). For the current state read
+> [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) (core loading),
+> [`de25-dts-rationale.md`](de25-dts-rationale.md) (device tree) and
+> [`de25-kernel-config.md`](de25-kernel-config.md) (kernel options).
 
-**Status as written: desk study, 2026-11-17. Nothing in this document has run on a DE25-Nano.** No board has
-booted our image yet. Every hardware statement below is either read from source or reported by
-someone else's vendor-kernel port, and is tagged as such.
+**What has changed since it was written** (checked 2026-12-23). The body describes the 7.3.4 kernel
+and TF-A v2.15.0; dated notes mark the passages these rows overtake.
+
+| Then (2026-11-17) | Now |
+|---|---|
+| kernel pin 7.3.4 | 7.4 final, since 2026-12-21 |
+| TF-A v2.15.0 with patch `0002` | v2.16.0 with patches `0002` and `0003` (sensor requests and core loads) |
+| nothing had run on a board | our image boots on two boards; Linux loads every core after the Menu |
+| the SMMU question open | answered by T1 and T3: not needed (§9) |
+| SD at default speed, 25 MHz, on the SD4HC driver with patch `0101` | SD high speed, 50 MHz, on 7.4's SD6HC driver; `0101` dropped |
+| the load trigger a draft (Appendix A) | `package/de25-fpga-load`, which has since gained a check that no other process has a fabric window mapped, and two counters |
+| the SDM sensor driver off | on since 2026-12-23, with kernel patches `0104` and `0105` and TF-A `0003` |
+| the PHY part unknown | KSZ9031RNX, by the board manual ([`de25-kernel-config.md`](de25-kernel-config.md) §4.3) |
+
+Of §8's tests, T0 was captured on 2026-11-24. T1 could not run on the factory flash; it passed, with
+T3, over an HPS-first flash image on 2026-11-26. T2 was never run as one test, but its parts are in
+daily use. T4 has no recorded result for `dma-coherent`. T5 was not needed.
 
 This document compares the kernel Terasic ships for the DE25-Nano with mainline Linux, and
 records what the comparison changes in this repo. It is the consolidated reference; the older
@@ -17,15 +32,15 @@ DE25 documents link here where a finding settles or reverses something they say.
 **The short version.**
 
 - A vanilla 7.3.4 kernel needs **no DE25-specific kernel patch** to boot, mount the SD card and
-  bring up Ethernet and USB. The one DE25-local patch we still carry (`0101`) is optional.
+  bring up Ethernet and USB. The one DE25-local patch carried then (`0101`) was optional.
 - The one real blocker was **FPGA programming, and it is in firmware, not in the kernel**. With
   stock TF-A v2.15.0, mainline's `stratix10-svc` cannot program the Agilex 5 fabric in any SMMU
   configuration: BL31 rejects the buffer it advertises, and it returns completion addresses the
-  kernel cannot match (§3). We now fix that in BL31, which we already build and patch (§4.1).
-- The SMMU is **probably not required by the hardware** to program the fabric, but that is
-  unproven. One bench session at the U-Boot prompt settles it, with no Linux and no patch (§8).
+  kernel cannot match (§3). We fix that in BL31, which we build and patch anyway (§4.1).
+- The SMMU is **not required by the hardware** to program the fabric. When this was written that was
+  an inference; T1 and T3 confirmed it on 2026-11-26 (§8).
 - Linux **v7.4 changes the picture**: it gains Altera's own Agilex 5 service path (SMMU
-  required) and the SD6HC driver. §6.3 says what that means for the next pin move.
+  required) and the SD6HC driver. §6.3 says what that meant for the pin move.
 
 Related: [`de25-dts-rationale.md`](de25-dts-rationale.md) §4,
 [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md),
@@ -43,9 +58,9 @@ Related: [`de25-dts-rationale.md`](de25-dts-rationale.md) §4,
 | `altera612/` | `github.com/altera-fpga/linux-socfpga`, `socfpga-6.12.11-lts` — Terasic's base |
 | `altera618/` | `github.com/altera-fpga/linux-socfpga`, `socfpga-6.18.37-lts` — newest Altera downstream |
 | `v6.12.11/`, `v6.18.37/` | mainline stable, the bases of the two vendor trees |
-| `v7.3.4/` | mainline stable — **our pin** (`dl/linux/linux-7.3.4.tar.xz`) |
+| `v7.3.4/` | mainline stable — our pin at the time (`dl/linux/linux-7.3.4.tar.xz`) |
 | `v7.4-rc1/` | mainline, individual files fetched read-only on 2026-11-17 |
-| `TF-A/` | Trusted Firmware-A v2.15.0, our pin (`dl/arm-trusted-firmware/`); line numbers are the unpatched file |
+| `TF-A/` | Trusted Firmware-A v2.15.0, our pin at the time (`dl/arm-trusted-firmware/`); line numbers are the unpatched file |
 | `U-Boot/` | U-Boot 2026.07, our pin |
 | `pubport/` | the public DE25 port @ `4b2aef2` (public, GPLv3) |
 
@@ -83,7 +98,7 @@ recorded them.
 | **Ethernet glue** | DT-driven XGMAC features, per-channel interrupts, RX watchdog off **[S]** | Its own Agilex 5 setup (`v7.3.4/drivers/net/ethernet/stmicro/stmmac/dwmac-socfpga.c:569,668-676`) **[V]**; one combined interrupt, RX watchdog on **[S]** | Should work from source. The interrupt mode differs from what the vendor exercised; watch for stalls at first boot |
 | **USB** | dwc2 unchanged; a dwc3 glue for the USB 3.1 port **[S]** | dwc2 the same; no dwc3 glue | No — only `usb0` (dwc2) is enabled by any DE25 device tree |
 | **Clocks** | 6.12: an older driver. Altera 6.18 adopted mainline's **[S]** | `clk-agilex5.c`, same clock IDs | No patch. Gate clocks have no enable operation in either, so the gate state U-Boot leaves is final **[S]** |
-| **hwmon** | `soc64-hwmon`, a DT child of the svc node | `socfpga-hwmon`, created by the svc driver with no DT node; it picks its channel table from the svc compatible and knows only Stratix 10 and Agilex 7 (`v7.3.4/drivers/hwmon/socfpga-hwmon.c:444-447`) **[V]** | Optional, and **off**: see §4.2 |
+| **hwmon** | `soc64-hwmon`, a DT child of the svc node | `socfpga-hwmon`, created by the svc driver with no DT node; it picks its channel table from the svc compatible and knows only Stratix 10 and Agilex 7 (`v7.3.4/drivers/hwmon/socfpga-hwmon.c:444-447`) **[V]** | Off when this was written; **on** since 2026-12-23 ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1) |
 | **RSU** | Built as a module in Terasic's config | Present; the device is created by the svc probe, not by a DT node (`v7.3.4/drivers/firmware/stratix10-svc.c:2099`) **[V]** | Kept `=n`. Kconfig is the only gate |
 | **FCS, socfpga-config, EDAC, QSFP, TSE, soft-IP** | About seventy extra service commands, and a sysfs front end that can send QSPI-write and fuse-counter commands to the SDM **[S]** | Absent | Not needed. Several are liabilities for a board whose QSPI we never write |
 | **GIC ITS DMA32 quirk, AXI-DMAC 40-bit** | Vendor properties **[S]** | Moot (all DRAM is below 4 GiB) / done with `dma-ranges` | No |
@@ -108,8 +123,8 @@ the `fpga-region`.
 
 This is the part of the comparison that decides anything. The claim, stated once: **with
 unpatched TF-A v2.15.0, mainline 7.3.4 cannot program the Agilex 5 fabric from Linux, whether
-the SMMU is on, off or in passthrough.** It is read from source on both sides. It has not been
-observed on hardware.
+the SMMU is on, off or in passthrough.** It is read from source on both sides. The failure itself
+has not been observed on hardware, because every mainline-kernel load of ours ran on the patched BL31.
 
 ### 3.1 What the kernel does
 
@@ -193,6 +208,7 @@ BL31 has a mode that does not involve the SMMU at all.
 SMMU, through the remapper, in BL31's default mode. Whether the SDM's bus traffic then passes an
 SMMU that Linux never enabled depends on the reset value of the SMMU's `GBPA` register, which no
 source we could read documents **[U]**.
+*(T0, 2026-11-24: revision B, bit 1 clear, `GBPA` 0. T1 and T3 then loaded cores this way.)*
 
 **The bypass SMC is gated the same way in both TF-A versions.** Terasic's v2.12.0 gates
 `INTEL_SIP_SMC_FCS_SDM_REMAPPER_CONFIG` on constants named `A5F0`/`A5F4`; ours gates on
@@ -290,7 +306,8 @@ unchanged while the SDM is given `address - 0x80000000` and the remap registers 
 `0x80000000`; after a bypass request the rebased address comes back, on a part inside the JTAG
 gate and on one outside it.
 
-**Not verified [U].** Any behaviour on hardware. The patch is an upstream candidate for TF-A; it
+**On hardware [V].** T3 ran on this patch (2026-11-26; the tester confirmed the build on 2026-12-01),
+and it carries every core load on the owner's board. The patch is an upstream candidate for TF-A; it
 has not been sent anywhere.
 
 The linker does not protect the gap between BL31 and U-Boot: `BL31_LIMIT` is 32 MiB above the
@@ -325,13 +342,17 @@ and `linux-patches/0102` (a bare `intel,agilex5-svc` match entry) is deleted.
 follow, and both are handled:
 
 - `socfpga-hwmon` would select the **Agilex 7** channel table for this compatible, at 7.3.4 and
-  at 7.4. So the hwmon driver stays off, with an explicit line in `linux.config`.
+  at 7.4. The hwmon driver was therefore kept off. *(Since 2026-12-04 kernel patch `0104` selects the
+  Agilex 5 table under this compatible; the driver is on.)*
 - On 7.4 and later the node gets the warm-reboot PSCI notifier. It acts only when the kernel is
   booted with `reboot=warm`; Altera's commit says Agilex 5 does not need it **[S]**.
 
-This is a stopgap for the SMMU-off shape. It is revisited at the 7.4 pin move (§6.3).
+It was kept at the 7.4 pin move (§6.3).
 
-### 4.3 A load trigger, drafted but not landed
+### 4.3 A load trigger, drafted here
+
+> **Landed 2026-11-27** as `package/de25-fpga-load`. What it does today is in
+> [`de25-fabric-interface.md`](de25-fabric-interface.md) §3. The text below is the draft's reasoning.
 
 Mainline has no way for userspace to start a load (§2). The smallest thing that works is an
 external module that calls the exported FPGA manager API directly:
@@ -346,10 +367,7 @@ This replaces the overlay-applying module that
 the live device tree, and it does not depend on the overlay notifier. Loading an overlay to
 describe the fabric's devices is then a separate step that Main_MiSTer may or may not want.
 
-An 89-line draft is in Appendix A. It compiles against 7.3.4 headers with the resolved DE25
-config and passes `checkpatch.pl --strict` **[V]**. **It is not in the tree as a package**: it
-has not been linked against a built kernel, loaded, or run, and the rule here is that code lands
-only when it builds through Buildroot. It is needed before test T3 and not before.
+The 89-line draft is in Appendix A.
 
 ---
 
@@ -362,9 +380,9 @@ failures are easier to read.
 
 > **Superseded at the 7.4 pin (2026-11-24).** v7.4's SD6HC driver computes and rewrites the PHY
 > and `HRS` timings on every clock or timing change, and T0 (#318) showed that the SDHCI reset
-> at probe zeroes `HRS07`/`10`/`16`. So Linux inherits nothing, and the stages now run different
-> modes: U-Boot UHS SDR50, Linux SD high speed at 50 MHz (`de25-dts-rationale.md` §2.8). The text
-> below describes 7.3.4.
+> at probe zeroes `HRS07`/`10`/`16`. So Linux inherits nothing, and each stage picks its own
+> mode. Both run SD high speed today, U-Boot since 2026-12-04 (`de25-dts-rationale.md` §2.8 and U3).
+> The text below describes 7.3.4.
 
 - The SD controller is a Cadence **SD6HC**. Mainline 7.3.4 has no SD6HC code, so our node binds
   the SD4HC driver through a local compatible. That driver never writes the SD6HC PHY: its only
@@ -409,6 +427,9 @@ Restoring the property is test T4, an A/B measurement, not a default.
 
 ### 5.3 Ethernet PHY: unknown part, so a temporary driver set
 
+> The part is a KSZ9031RNX by the board manual, so the shared fragment's Micrel driver covers it. The
+> temporary set can go once a board's PHY ID confirms that ([`de25-kernel-config.md`](de25-kernel-config.md) §4.3).
+
 No tree names the PHY part fitted to this board. `linux.config` now builds the Realtek, Qualcomm
 AR803x, TI DP83867, Microsemi and Vitesse drivers in addition to the shared fragment's Marvell
 and Micrel. The five added ones, with Micrel, are the gigabit copper PHY drivers Terasic's
@@ -437,19 +458,23 @@ Our U-Boot has no Ethernet node, so it cannot be read at the U-Boot prompt.
 
 ## 6. The carried set
 
-### 6.1 What is carried, ranked by how much depends on it
+### 6.1 What was carried, ranked by how much depends on it
+
+The Status column is as of 2026-12-23. The live list of kernel patches is
+[`linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md).
 
 | # | Item | Where | Status |
 |---|---|---|---|
-| 1 | BL31 FPGA-config address contract | TF-A patch `0002` | **Required** for FPGA programming from Linux. Landed; hardware-unproven |
+| 1 | BL31 FPGA-config address contract | TF-A patch `0002` | **Required** for FPGA programming from Linux. In use on both boards |
 | 2 | `intel,agilex-svc` on the service node | board DTS | Landed. Replaces kernel patch `0102` |
-| 3 | FPGA load trigger | external module, Appendix A | *Packaged 2026-11-27 as `package/de25-fpga-load`; passed on #318's bench 2026-12-01, and Main loads cores through it on the owner's board since 2026-12-04.* *2026-11-26:* the same shape (a module calling `fpga_mgr_load()`) loaded 32 cores on #318's bench ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12); packaging ours is next |
-| 4 | Non-coherent `mmc0` and `gmac0` | board DTS | Landed, first-boot posture |
-| 5 | Default-speed SD in both stages | board DTS, U-Boot DTS | Landed, first-boot posture |
-| 6 | Temporary PHY driver set | DE25 `linux.config` | Landed; prune after the PHY ID is read |
-| 7 | 40-bit SDHCI DMA mask | kernel patch `0101` | **Optional.** Inert with the SMMU off. Kept for an SMMU-on leg and for its binding hunk, which keeps `dtbs_check` clean on `mmc0` |
+| 3 | FPGA load trigger | external module, Appendix A | Packaged 2026-11-27 as `package/de25-fpga-load`; passed on #318's bench 2026-12-01; Main loads cores through it on the owner's board since 2026-12-04 |
+| 4 | Non-coherent `mmc0` and `gmac0` | board DTS | In use; T4 has not been run |
+| 5 | Default-speed SD in both stages | board DTS, U-Boot DTS | Replaced: SD high speed in both stages |
+| 6 | Temporary PHY driver set | DE25 `linux.config` | In use; prune after the PHY ID is read |
+| 7 | 40-bit SDHCI DMA mask | kernel patch `0101` | Dropped 2026-11-17: 7.4's SD6HC driver carries the same mask |
 
-**No DE25-specific kernel patch is load-bearing.** The shared HID, dwc2 and filesystem series is
+**No DE25-specific kernel patch is needed to boot or to load a core.** (The two that came later for
+the SDM sensors, `0104` and `0105`, and the arm64 framebuffer fix `0103` serve other functions.) The shared HID, dwc2 and filesystem series is
 unaffected by any of this; see
 [`board/mister/de25nano/linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md).
 
@@ -468,15 +493,16 @@ unaffected by any of this; see
 
 ### 6.3 What changes when the pin moves to 7.4
 
-> **Done for shape (b), 2026-11-17:** the DE25 pin is now 7.4-rc3 (local-only, no CI artifact).
-> The SD node uses `altr,agilex5-sd6hc` and `0101` is gone; the svc node stays
-> `intel,agilex-svc` with the SMMU off, so the (a)/(b) choice below is still open for hardware.
-> Details: [`de25-kernel-config.md`](de25-kernel-config.md) 2026-11-17 note,
+> **Done, in shape (b).** The pin moved to 7.4-rc3 on 2026-11-17 and to 7.4 final on 2026-12-21. The
+> SD node uses `altr,agilex5-sd6hc` and `0101` is gone; the svc node stays `intel,agilex-svc` with
+> the SMMU off. T1 and T3 passed in that shape, so (b) is what ships and (a) is an untried
+> alternative. The sensor driver works in shape (b) too, with kernel patch `0104`.
+> Details: [`de25-kernel-config.md`](de25-kernel-config.md),
 > [`de25-dts-rationale.md`](de25-dts-rationale.md) §2.7.
 
 Verified at v7.4-rc1 **[V]**; whether the dtsi `mmc` node lands in 7.5 is **[S]**.
 
-| Area | 7.3.4 (now) | 7.4 |
+| Area | 7.3.4 (then) | 7.4 |
 |---|---|---|
 | svc, SMMU off | `intel,agilex-svc` + TF-A `0002` | The same shape keeps working; the node gains the warm-reboot notifier |
 | svc, SMMU on | Not possible without a backport | `intel,agilex5-svc` works **as upstream intends**, with no kernel patch. TF-A `0002` is compatible with it by design (§4.1) |
@@ -596,11 +622,11 @@ hash differs from the factory phase-1's. T1 and T3 move to our own QSPI image
 
 - By the vendor kernel: yes, by construction. Its probe fails without it.
 - By mainline 7.4's driver for `intel,agilex5-svc`: yes, by policy.
-- By the hardware: **probably not on this board, unproven.** BL31 has a non-SMMU mode built on
-  the revision-B remapper, U-Boot's `fpga load` uses it, and the die is reported as SM4
-  revision B. T0 and T1 settle it.
-- By mainline 7.3.4 as shipped: the question did not arise, because the BL31 address contract
-  broke it in every mode.
+- By the hardware: **no [V, #318, 2026-11-26].** BL31 has a non-SMMU mode built on the revision-B
+  remapper. T0 showed revision-B silicon, and T1 and T3 loaded cores through that mode, from U-Boot
+  and from Linux, with the SMMU off.
+- By mainline on stock BL31: the question does not arise, because the BL31 address contract breaks
+  it in every mode.
 
 **Does enforcement of signed bitstreams depend on the SMMU path?** No.
 
@@ -612,15 +638,16 @@ hash differs from the factory phase-1's. T1 and T3 move to our own QSPI image
 - The SMMU or the remapper decides only whether the SDM reads the right bytes. A wrong mapping
   gives a failed configuration, not an unauthenticated one **[I]**.
 - Whether enforcement is on at all is a fuse and key-provisioning property of each device.
-  Port reports say unsigned cores load on shipped boards
-  ([`de25-boot-chain.md`](de25-boot-chain.md) §7b F5).
+  Unsigned cores load on both boards we know of ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §5.2).
 - With our config, no in-tree code can send fuse-writing or QSPI-writing SDM commands. Terasic's
   shipped kernel exposes both to root through `socfpga-config` **[S]**. What remains is an
   out-of-tree module calling the SMC directly, which root can always do.
 
 ---
 
-## 10. What is not verified
+## 10. What was not verified on 2026-11-17
+
+The list as written. The table at the top of this page says what has been answered since.
 
 - Nothing was booted. The BL31 patch, the device-tree changes and the kernel config are
   untested on hardware.
@@ -638,7 +665,9 @@ hash differs from the factory phase-1's. T1 and T3 move to our own QSPI image
 
 ## Appendix A. Draft load-trigger module
 
-*Packaged 2026-11-27 as `package/de25-fpga-load` (this text plus a log line per load); see §4.3.* Writing a firmware name to
+The draft as written, kept as the record. The shipped source is
+[`package/de25-fpga-load/src/de25-fpga-load.c`](../package/de25-fpga-load/src/de25-fpga-load.c), which has
+changed since: use that one. Writing a firmware name to
 `/sys/class/misc/de25-fpga-load/load` (root only) loads that file as a full bitstream.
 
 ```c
@@ -734,9 +763,8 @@ MODULE_LICENSE("GPL");
 ```
 
 Every symbol it imports is exported by 7.3.4 (`v7.3.4/drivers/fpga/fpga-mgr.c:125,145,584,729,740,763,773`)
-**[V]**. Before it lands it needs a decision on where the interface lives (a misc device is the
-smallest choice, not necessarily the right one for Main_MiSTer) and a quiesce step for whatever
-is using the fabric.
+**[V]**. Stopping whatever is using the fabric is the host program's job
+([`de25-fabric-interface.md`](de25-fabric-interface.md) §4).
 
 ## Appendix B. Verification record
 

@@ -1,6 +1,32 @@
 # DE25-Nano implementation path — the mainline-first route to a bootable, reconfigurable board
 
-> **Historical record (banner added 2026-11-28).** A desk analysis from 2026-08, before any hardware. Its decisions became [ADR 0029](decisions/0029-de25-implementation-path.md), since amended by ADRs 0034, 0035 and 0036. For the current state read [`de25-nano-overview.md`](de25-nano-overview.md). The text below is unchanged.
+> **Historical record: a finished desk analysis of 2026-08-22, before any hardware.** Do not take a
+> build setting or a device-tree listing from it. Its decisions became
+> [ADR 0029](decisions/0029-de25-implementation-path.md), since amended by ADRs 0034, 0035 and 0036.
+> Read instead: [`de25-nano-overview.md`](de25-nano-overview.md) (where things stand),
+> [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) (core loading),
+> [`de25-dts-rationale.md`](de25-dts-rationale.md) (device tree), [`de25-uboot.md`](de25-uboot.md)
+> (U-Boot and TF-A).
+
+**What became of the plan** (checked against the tree 2026-12-23):
+
+| Here | What it said | Today |
+|---|---|---|
+| §1 row 1 | cores load through `fpga_manager` and a device-tree overlay | `fpga_manager`, but no overlay: `package/de25-fpga-load` calls it directly. U-Boot loads the Menu core at every boot |
+| §1 row 2 | we ship plumbing only | the card ships a loader, Main, the Menu core and other cores |
+| §1 row 3 | two partitions, p1 FAT | still so: p1 holds the boot files, p2 is exFAT with the kernel and everything else ([`de25-sdcard.md`](de25-sdcard.md)) |
+| §1 rows 6, 7 | kernel 7.2 | 7.4 final. The reason given, no Agilex 5 clock driver before v6.19, still holds |
+| §1 row 8 | carry a 40-bit DMA patch for the SD controller | dropped: v7.4's SD6HC driver has it |
+| §1 row 9, §2.6 | can mainline program the fabric? confidence low | **yes [V]**, with TF-A patch `0002` and the SMMU off |
+| §3.1 | `&smmu` okay | disabled ([ADR 0034](decisions/0034-de25-fpga-service-path.md)) |
+| §4.1 | take the SD node in the SD4HC form | the node is SD6HC, as in Altera's tree |
+| §6 | factory SPL untouched, QSPI never written, TF-A v2.15.0 | the card's first boot writes Altera's stock 26.3 image once ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)); TF-A v2.16.0 |
+| §6.1, §8 Q6 | `# CONFIG_SPL is not set` should work | it does not: no `u-boot.itb` comes out ([`de25-uboot.md`](de25-uboot.md) §4.5) |
+| §7 | a small module that applies overlays | a small module that does not |
+| §8 Q5 | does our TF-A boot under the factory SPL? | yes **[V]** |
+| §8 Q11, Q12 | silicon revision; does the PHY state survive a reset? | revision B; no, and 7.4's driver does not need it to **[V]** |
+
+The rest is the analysis as written, with dated notes.
 
 **Status:** desk analysis, **2026-08-22**, **no hardware touched**. This document synthesises four
 investigation legs (open-source DTS survey, the no-carried-patch question, kernel-version choice,
@@ -15,7 +41,7 @@ kernels, mainline 7.3.4 and v7.4-rc1, TF-A v2.15.0 and U-Boot 2026.07 settled se
 document left open and reversed two of its choices. The record is
 [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) and
 [ADR 0034](decisions/0034-de25-fpga-service-path.md). Where a section below is affected it
-carries a dated note; the original text is kept as the record. The kernel pin is now 7.3.4.
+carries a dated note; the original text is kept as the record. The kernel pin was 7.3.4 that day.
 
 Cross-refs: [`de25-boot-chain.md`](de25-boot-chain.md) §5, §7, §8.3, §8.5;
 [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §3.1, §4.1, §4.2;

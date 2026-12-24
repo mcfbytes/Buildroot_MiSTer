@@ -199,22 +199,26 @@ the DE10-Nano experience: write a card, power on, and reach the MiSTer menu, wit
 cable and no PC step beyond writing the card
 ([ADR 0036](docs/decisions/0036-de25-scope-and-base-generations.md)).
 
-**Status: test cards for developers and testers. There is no user release yet.**
+**Status: test cards for developers and testers. There is no user release yet.** On the
+developer's board a card boots from power-on to the MiSTer menu, and other cores load from the card
+in about two seconds. These results come from one or two boards.
 
 | | |
 |---|---|
-| **Run on a board** | The boot firmware (TF-A and U-Boot) and the kernel, to a Linux login; the card installing itself on first boot; loading cores from U-Boot and from Linux, so far over a bench flash image rather than the one the card writes |
-| **Built, not yet run on a board** | The one-time flash update; U-Boot loading the Menu core and showing a boot picture; Main taking over the menu; the current TF-A release |
+| **Works on a board** | The boot firmware, Linux, the card installing itself, the one-time flash update, a picture before Linux starts, Main and the Menu core, loading cores at runtime |
+| **Cores, all test builds** | NES, PSX, SNES, N64, Minimig (Amiga), MemTest, and Mikhail Zhukov's ZX-Spectrum port. The newest are in the tree but not yet on a published card ([which ones](docs/de25-nano-overview.md#1-the-goal-and-what-runs-today)) |
+| **Not there yet** | An updater for an installed card; a power-cut test of the flash update; a rehearsed recovery guide |
 
 The card shares the DE10-Nano's userspace (the same package profiles and root overlay) and
-has its own kernel (currently a mainline release candidate), TF-A, U-Boot and card layout.
-It carries a prebuilt Main and the Menu core. The build needs no Quartus and no licence.
+has its own kernel, TF-A, U-Boot and card layout. It carries a prebuilt Main and prebuilt cores,
+each checked by hash. The build needs no Quartus and no licence.
 
 **A card's first boot rewrites the board's flash.** The DE25-Nano starts from an on-board
 QSPI flash, not from the SD card, and the factory image there cannot load MiSTer cores. So
 the first boot replaces it, once, with Altera's stock image for the board, after saving the
 old contents to the card
-([ADR 0035](docs/decisions/0035-de25-own-qspi-image-first-boot-flash.md)). If that write is
+([ADR 0035](docs/decisions/0035-de25-own-qspi-image-first-boot-flash.md)). It then asks you to
+unplug the board once. If that write is
 interrupted, the flash is restored from a PC over the board's own USB port. Read
 [the first boot](docs/user/de25-first-boot.md) and
 [recovery](docs/user/de25-recovery.md) before trying a card; both are drafts.
@@ -228,10 +232,10 @@ make O=output-de25 mister_de25nano_defconfig
 make de25                       # output-de25/images/sdcard-de25.img
 ```
 
-**Read next:** [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) carries the
-current state; [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) explains how the board
-boots, step by step; [`docs/de25-sdcard.md`](docs/de25-sdcard.md) covers the card and its
-installer.
+**Read next:** [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) is the front page:
+the current state, how the board differs from the DE10-Nano, and a map of every DE25 document.
+To follow the boot, read [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md); to port a core,
+[`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md).
 
 ---
 
@@ -540,11 +544,15 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 
 | DE25-Nano | |
 |---|---|
-| [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) | Where it stands, and the map of the other DE25 documents |
+| [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) | **Start here:** the state, the differences from the DE10-Nano, and the map of every other DE25 document |
 | [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) | How the board boots, step by step |
-| [`docs/de25-sdcard.md`](docs/de25-sdcard.md) | The card: layout, build, first boot |
+| [`docs/de25-core-loading.md`](docs/de25-core-loading.md) | How a core gets into the FPGA, and how that was proven |
 | [`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md) | Porting a core: the checklist, the Quartus Prime Pro traps, the board faults and how they were found |
 | [`docs/de25-framework-docs.md`](docs/de25-framework-docs.md) | The framework's own documents, in Template_MiSTer |
+| [`docs/de25-memory-interfaces.md`](docs/de25-memory-interfaces.md) | Every memory path on both boards, side by side |
+| [`docs/de25-fabric-interface.md`](docs/de25-fabric-interface.md) | What a host program needs to load a core and talk to it |
+| [`docs/de25-sdcard.md`](docs/de25-sdcard.md) | The card: layout, build, first boot |
+| [`docs/de25-nano-tasks.md`](docs/de25-nano-tasks.md) | What is open and what is done |
 | [`docs/user/de25-first-boot.md`](docs/user/de25-first-boot.md) | For users (draft): what a card's first boot does |
 | [`docs/user/de25-recovery.md`](docs/user/de25-recovery.md) | For users (draft): restoring the board's flash from a PC |
 

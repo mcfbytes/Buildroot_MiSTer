@@ -1,6 +1,7 @@
 # DE25-Nano clocks: every source, every path, every option
 
-> Canonical copy: [`docs/DE25-CLOCKS-INVENTORY.md`](https://github.com/mcfbytes/Template_MiSTer/blob/de25-i2c-probe/docs/DE25-CLOCKS-INVENTORY.md) on Template_MiSTer's `de25-i2c-probe` branch, where the probe RTL and tools also live ([`probe/i2c/`](https://github.com/mcfbytes/Template_MiSTer/tree/de25-i2c-probe/probe/i2c)).
+> Written on 2026-12-09 on Template_MiSTer's `de25-i2c-probe` branch, where the probe RTL and tools live
+> ([`probe/i2c/`](https://github.com/mcfbytes/Template_MiSTer/tree/de25-i2c-probe/probe/i2c)). "This branch" below means that one.
 
 An inventory of every clock on the DE25-Nano that matters to MiSTer, every connection that carries or controls
 one, and every way to meet MiSTer's clock needs, ranked. It is the companion of [de25-si5332.md](de25-si5332.md),
@@ -10,9 +11,26 @@ which decodes the clock chip; that document's sections are cited as "SI §n".
 glossary. The names V16, BF23, DJ35, route A, A1, route B, the pin swap and the host Main are defined in SI's
 opening table.
 
-**Status, 2026-12-09.** The chip-side half of route A is shown on the board: V16 trimmed live to ±1000 ppm (SI
-§9.2). The FPGA-side half, the pin swap, is shown by compile only (2.3). Nothing but the scratch registers and
-ID1's banks and bank-select bit has been written to the chip.
+**Status, 2026-12-23.** The tables of pins, outputs, sites and buses (sections 1 to 3) are current reference. The
+options, recommendations, risks and open items (sections 4 to 7) are **the design study of 2026-12-09**, kept as
+written. What was decided and built since:
+
+| Question in the study | Answer |
+|---|---|
+| Which route for the pixel clock? | **Route A**, ungated: `pll_pix` alone on V16 at `IOPLL_X106_Y53_N346`, everything else on BF23. In the framework and the project's own cores since 2026-12-15 |
+| Which of 4.4's three ways to cover the video modes? | **S+R**: `pll_pix`'s counters are rewritten per mode, and V16 makes small trims around 50 MHz. A1's 49.5 MHz and the large moves (L) were not built |
+| The loop for `vsync_adjust=2` | built in the FPGA; followed PSX's frame rate on the board, 2026-12-15 |
+| Who puts V16 back to nominal (R3)? | the shell itself, at every core load. The host cannot start a transaction on the chip's bus |
+| A core clock closer than one PLL gives | `de25/core_up`, a cascade from BF23 (PSX: +0.05 ppm). `core_casc`, from `pll_pix`, is refused |
+| A board without the chip on `CAM_I2C` | the shell sees that and treats `vsync_adjust=2` as `=1` |
+
+"Today" and "owed" in sections 2.3 and 4 to 7 mean 2026-12-09. Still open from them: the power-cycle check, long
+sessions, more boards, and where OUT0B goes. The authority on the current design is the framework's
+[DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md). For porting a core, start at
+[de25-porting-lessons.md](de25-porting-lessons.md).
+
+The chip-side trim was first shown on the board on 2026-12-09: V16 moved live to ±1000 ppm (SI §9.2). Nothing but the
+scratch registers and ID1's banks and bank-select bit has been written to the chip.
 
 Claims are tagged as in SI:
 
@@ -219,7 +237,8 @@ ours on a board (INFERRED).
 ### 2.3 The route-A pin swap, compiled
 
 **Shown:** the swap fits and meets timing in two arrangements, the ungated one also beside PSX's clocks and LPDDR4B
-(COMPILE, seven fits below). **Owed:** every one of them on a board. Nothing in this section has been loaded.
+(COMPILE, seven fits below). None of these seven images was loaded. The ungated arrangement of fits 6 and 7 is the one
+the framework took, and it has run on the board since 2026-12-10.
 
 Route A (SI §13.5) trims V16, so V16 must feed the pixel PLL and nothing that sets the core's timebase. CLKPROBE
 compiles exactly that, as a Template revision on this branch (macro `PROBE_CLK_SWAP`; `probe/clk/mkrev.sh` writes the
@@ -668,10 +687,12 @@ a downward trim stays in spec):
   ±2000 ppm in every arrangement except L. A window of a few percent is a middle course: it is still a guard
   change and an owner's decision, but tens of times smaller than L's.
 
-**Owed before any of this is settled:** the owner's choice between L, S+R and S2; a compile of whichever counter
+**Settled since (2026-12-15): S+R was built.** Owed at the time of writing: the owner's choice between L, S+R and S2; a compile of whichever counter
 set is chosen; and the board runs of section 5's "still owed" column.
 
 ## 5. Recommendation matrix
+
+*As of 2026-12-09. The first, second, third, fourth and sixth rows are settled: see the status at the top.*
 
 Every row says what is recommended, what is shown for it so far, and what is still owed before it can be relied on.
 
@@ -741,10 +762,11 @@ Likelihoods are judgements. "Shown" in the last column means on the owner's boar
 7. DK39 as a fabric PLL reference without LPDDR4B (option D).
 8. The HPS 1x4 header's location and pinout; what `HPS_GSENSOR_I2C_EN` really drives.
 9. The crystal's own ppm, common to every clock (PLL 7, SI §12 item 14).
-10. The owner's choice between 4.4's three ways of covering the video modes, and of `pll_pix`'s counters.
+10. ~~The owner's choice between 4.4's three ways of covering the video modes, and of `pll_pix`'s counters.~~ S+R, built.
 11. On a board with MiSTer-DE25-Nano's bridge: a continuity check from U24's `SDA`/`SCL` pads to the camera
     connector (3.4), to turn "one bus" from INFERRED into shown.
-12. The pin swap, the loop and the host Main's restore: built and run on a board (section 5's "still owed").
+12. ~~The pin swap, the loop and the host Main's restore: built and run on a board.~~ Done, 2026-12-10 to 12-16; the shell
+    does the restore.
 
 ## Sources
 

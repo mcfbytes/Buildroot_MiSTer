@@ -4,18 +4,27 @@ A MiSTer core has the same memory ports on both boards (`SDRAM_*`, `DDRAM_*`), a
 core memory the same way. What is behind each port is different, and so is its speed. This page
 puts the two boards next to each other for every memory path a core or Main uses.
 
+**Status, 2026-12-23.** The DE25 column describes the released framework and cores. The latency figures at a core's
+port, on both boards, are of 2026-12-22 and come from [`de25-ddr-latency.md`](de25-ddr-latency.md), which is the
+current word on latency. The other bench figures are of 2026-12-04 to 2026-12-07, with their dates.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core),
+[`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) (the fabric memory in detail),
+[`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) (SDRAM), [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7
+(the address map).
+
 Every figure carries one of these marks:
 
 | Mark | Meaning |
 |---|---|
-| **[M]** | measured on a DE25-Nano on the bench, with date and method |
+| **[M]** | measured on a board on the bench, with date and method |
 | **[S]** | simulated, or counted from the source |
 | **[D]** | from a datasheet or the vendor's documentation |
 | **[K]** | design knowledge: how the board or the framework is built, not a measurement |
 | **[E]** | estimate |
 
-**No DE10 figure here is measured.** A DE10 bench run has not been approved, so the DE10 column
-is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-by-side needs.
+Few DE10 figures here are measured: the core's `DDRAM` latency (2026-12-22) and the NES controller's tRCD. The rest of
+the DE10 column is [D] and [K]. "Not measured" at the end lists what a true side-by-side still needs.
 
 ## Short version
 
@@ -23,7 +32,9 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
   DE25's chips are a slower grade at CAS latency 2, which the PSX core's clock just exceeds.
 - **DDRAM**: the HPS's memory on both. The DE10 gives a core a port of its own into the memory
   controller. The DE25 has one port for the core, the scaler and the audio service together.
-  That sharing is the largest change for a core.
+- **One short read takes more than twice as long** on the DE25: 457 ns on `DDRAM` and 409 ns on `DDRAM2` for 32 bytes,
+  against 172 ns on the DE10 [M: 2026-12-22]. Bandwidth is higher. That is the largest change for a core that waits
+  for its reads.
 - **DDRAM2**: new on the DE25. A second 1 GiB memory that belongs to the fabric alone, for a
   core's heavy traffic. Nothing like it exists on the DE10.
 - **The scaler** reads frames from the HPS's memory on both boards. On the DE10 through its own
@@ -37,8 +48,8 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 |---|---|---|---|
 | `SDRAM_*` | add-on module, 3.3 V, 32 to 128 MB [K] | two IS42VM16320G-6 on the board, 1.8 V, 128 MB [K] | I/O cells and clock phase; CL2 only up to 100 MHz by the datasheet |
 | second SDRAM (`SDRAM2_*`) | optional second module [K] | none [K] | a core that used it needs another home for that data |
-| `DDRAM_*` | HPS DDR3, 1 GiB, a port of the core's own [K] | HPS LPDDR4, 1 GiB, one port shared with the scaler and audio [K] | waits behind the scaler; addresses unchanged |
-| `DDRAM2_*` | none | fabric LPDDR4, 1 GiB, the core's alone [M] | opt-in; calibrates 1.2 s at each core load |
+| `DDRAM_*` | HPS DDR3, 1 GiB, a port of the core's own [K] | HPS LPDDR4, 1 GiB, one port shared with the scaler and audio [K] | slower answers, and waits behind the scaler; addresses unchanged |
+| `DDRAM2_*` | none | fabric LPDDR4, 1 GiB, the core's alone [M] | opt-in; calibrates 1.2 s at each core load; used by PSX, N64 and Minimig |
 | scaler frame reads | its own 128-bit port [K] | the shared port [K] | a busy core port and the scaler now affect each other |
 | Main to core memory in HPS RAM | `/dev/mem`, core address [K] | a device node, core address + `0x8000_0000` [K] | none in the core |
 | Main to the fabric memory | none | the HPS-to-FPGA bridge window, slow [M] | only for cores that ask for it |
@@ -49,12 +60,13 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 |---|---|---|
 | Device | plug-in module, usually 32M x 16 parts, 3.3 V LVTTL [K] | two IS42VM16320G-6 mobile SDRAM, 1.8 V, on the board [K: grade read off the owner's board] |
 | Size | 32, 64 or 128 MB by module [K] | 128 MB [M: MemTest covers it] |
-| PSX core's SDRAM clock | 101.6064 MHz [K] | 101.5625 MHz [M: fit report] |
+| PSX core's SDRAM clock | 101.6064 MHz [K] | 101.6064 MHz, +0.05 ppm, since `de25-psx-20261215` [M: counted 2026-12-15]; 101.5625 MHz in the first builds |
 | CAS latency 2, minimum cycle | 10 ns or better on the usual parts [D, not checked per module] | **10 ns** [D]. The PSX clock is 9.846 ns: 1.5% outside the rating |
 | CAS latency 3, minimum cycle | | 6 ns [D] |
 | Pins | header pins, bidirectional from fabric registers [K] | I/O-cell registers, separate output-enable registers, a clock-forwarding cell [K] |
-| SDRAM clock phase | per core [K] | per core; PSX uses 180 degrees (4921 ps at its cascaded 101.605 MHz; 4923 ps before the cascade), NES 208 degrees (6747 ps) [M: chosen on the board] |
+| SDRAM clock phase | per core [K] | per core and per controller: PSX 180 degrees (4921 ps), NES and SNES 208 degrees (6747 ps), N64 11500 ps at 62.5 MHz [M: chosen on the board] |
 | ACTIVE to READ/WRITE (tRCD) | NES's 1 clock works, tested at 90 MHz (11.1 ns) [M: about 8 min, no error] | NES's 1 clock corrupts data at every phase; 2 clocks are clean [M] |
+| WRITE into a bank with auto precharge pending | N64's controller does it, and the modules take it [K] | the chip drops the write; N64 has a DE25 form [M: 2026-12-19] |
 
 **PSX request latency**, in cycles of the core's 33.9 MHz clock from a request to "done":
 
@@ -63,12 +75,13 @@ is [D] and [K] only. "To measure on the DE10" at the end lists what a true side-
 | DE10, CL2 | 4 | 5 | 2 | [S: counted from the source] |
 | DE25, CL3, first working port | 7 | 7 | 4 | [S]; ran on the board 2026-12-04 |
 | DE25, CL3, one sampling flop | 5 | 6 | 3 | [S]; ran on the board |
-| DE25, CL2, request taken in the idle state | 4 | 5 | 2 | [S: identical to the DE10 controller in every cycle over 300,000 random requests]; board run owed |
+| DE25, CL2, request taken in the idle state | 4 | 5 | 2 | [S: identical to the DE10 controller in every cycle over 300,000 random requests]; **released**, and played on the board since 2026-12-06 |
 
 **MemTest on the DE25** [M: 2026-12-05, one board, room temperature]: 131 full passes over 128 MB
 at 101.5625 MHz, CL2, clock at 180 degrees, no error. One pass takes about 3 s. So CL2 works on
-that board at the PSX clock, outside the datasheet. Whether a release uses CL2 or CL3 is not
-decided. Details: [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md).
+that board at the PSX clock, outside the datasheet. The releases use CL2 for that reason, and because CL3 would cost the
+PSX accuracy. The MemTest release (`de25-memtest-20261215`) runs the same setting at 101.606 MHz: 263 passes in 28 minutes
+without an error [M: 2026-12-15]. Details: [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md).
 
 **NES on the DE25** [M: 2026-12-07, one board]. NES_MiSTer's controller runs at 85.909 MHz, CL2, and
 issues READ one clock after ACTIVE. The early DE25 NES builds froze in Castlevania and played
@@ -115,8 +128,8 @@ bench timer, PSX core running a game, a 960x540 host framebuffer shown; times in
   line, so these fetches are in budget; a 1920x1080 framebuffer would not be.
 - With the port to itself (Menu core, 2026-12-04) the scaler's first word came after at most
   1.8 µs.
-- **The core's own wait on this port has not been measured on either board.** The scaler's
-  figures show the contention; they are not the core's latency.
+- **The core's own wait** on this port, for a random 32-byte read with the scaler showing 640x480: 457 ns, against
+  172 ns on the DE10 [M: 2026-12-22]. The scaler's figures above show the contention; they are not the core's latency.
 
 ## 3. The fabric memory (`DDRAM2_*`), DE25 only
 
@@ -133,7 +146,7 @@ A second 1 GiB LPDDR4 that only the fabric is wired to. A core opts in with
 | The same with Terasic's settings | 5.73 to 5.77 s (21 loads) | [M: 2026-12-06] |
 | Errors, Terasic's settings | 0 in 886 passes over 1 GiB, 10 minutes, Linux under memory load | [M] |
 | Errors, our settings | 0 in 5,166 passes over 1 GiB, one hour, Linux under memory load (2026-12-06) | [M] |
-| Latency at the core's port | adds the two clock crossings of `ddr_axi4` | not measured |
+| Latency at the core's port, 32-byte read | 409 ns with `ddr_axi4`, the released port; 232 ns with the optional `ddr_ll` at its fastest setting | [M: 2026-12-22, [`de25-ddr-latency.md`](de25-ddr-latency.md)] |
 
 - The random figures are at the memory controller's own port. A core sees them plus its
   crossing FIFOs.
@@ -166,7 +179,7 @@ not been measured here.
 |---|---|---|
 | Main to core memory in HPS RAM (ROMs, savestates, shared windows) | `/dev/mem` at the core's address; it is RAM [K] | `/dev/mister/ddr-aperture`, core address + `0x8000_0000`; it is RAM, mapped write-combining [K] |
 | Its rate | RAM speed; not measured | RAM speed; not measured |
-| Main to the fabric memory | none | the HPS-to-FPGA bridge window at `0x4000_0000`; planned node `/dev/mister/core-ram` |
+| Main to the fabric memory | none | the HPS-to-FPGA bridge window at `0x4000_0000`, in a core built with `MISTER_DE25_DDRAM2_CPU`; a node `/dev/mister/core-ram` is planned, not in the DTS |
 | Its rate, 16-byte accesses | | **33 MB/s write, 17 MB/s read** [M: 2026-12-06, `/dev/mem`, 16 and 64 MiB, 0 errors] |
 | Its rate, 8-byte accesses | | 16.6 MB/s write, 8.7 MB/s read: about 480 ns per write, 920 ns per read [M: same] |
 | With the write-combining node | | writes 75 to 110 MB/s [E]; reads stay about 17 MB/s [E]. **Not measured**: the node does not exist yet |
@@ -193,7 +206,7 @@ The rule, by the owner's ruling of 2026-12-06:
 |---|---|---|
 | ROM or disk data Main loads | `DDRAM` or `SDRAM` | Main writes it at RAM speed |
 | Savestate slots Main reads | `DDRAM` | the same |
-| The core's working RAM, video RAM, caches | `DDRAM2` | no waiting behind the scaler |
+| The core's working RAM, video RAM, caches | `DDRAM2`, or `SDRAM` where a late answer breaks the machine | no waiting behind the scaler; SDRAM answers soonest |
 | A framebuffer the core draws | where the core's video RAM is | the scaler follows it |
 | Low-rate streams (sound buffers, palettes, small tables) | `DDRAM` | they do not need the fast port |
 
@@ -212,24 +225,25 @@ own logic is unchanged.
 
 Main's PSX code is the same on both boards: it reads savestates from HPS RAM. The core's
 savestate logic already copies video RAM into the slot through its one port; on the DE25 the
-steer sends the read to one memory and the write to the other. Status: built (44,188 of 46,800
-ALMs, timing met, 2026-12-06); its run on the board is owed.
+steer sends the read to one memory and the write to the other. It has run on the board since 2026-12-06 (a game
+played, savestates written and read back) and is in every PSX release since `de25-psx-20261206`.
 
-## To measure on the DE10
+**N64 and Minimig** use the same steer. N64 keeps its RDRAM in `DDRAM2`, and the cartridge, boot ROMs and savestate
+slots in `DDRAM`; the running cartridge is served from SDRAM. Minimig keeps chip RAM and the Kickstart in SDRAM and
+its fast RAM in `DDRAM2`.
 
-These would turn the DE10 column from design knowledge into figures. None needs a new core
-feature beyond a bench timer like the DE25's.
+## Not measured
 
-1. A core's `DDRAM` read latency, idle and with the scaler reading a 1080p framebuffer.
-2. The scaler's first-word wait and line fetch time, with the same timer as on the DE25.
-3. Sequential rate of the core's 64-bit port and of the scaler's 128-bit port.
-4. MemTest on the usual 128 MB module at 101.6 MHz, CL2, for the same pass count.
-5. Main's copy rate to and from core memory through `/dev/mem`.
+On the DE10:
 
-## Still owed on the DE25
+1. The scaler's first-word wait and line fetch time, with the same timer as on the DE25.
+2. The sequential rate of the core's 64-bit port and of the scaler's 128-bit port.
+3. MemTest on the usual 128 MB module at 101.6 MHz, CL2, for the same pass count.
+4. Main's copy rate to and from core memory through `/dev/mem`.
 
-- A core's own latency on `DDRAM` and on `DDRAM2`, measured at the core's port.
-- A cold power-on calibration with our IP settings.
-- PSX running on `DDRAM2`, and the host framebuffer tear measured again with it.
-- The write-combining node's real rate.
-- The PSX SDRAM controller at CL2 with the DE10's timing, on the board.
+On the DE25:
+
+- A recorded calibration time after a cold power-on with our IP settings.
+- The host framebuffer tear over the PSX core, measured again now that the core's video RAM is on `DDRAM2`.
+- The write-combining node's real rate (the node does not exist).
+- `DDRAM` latency under a 1080p scaler load.

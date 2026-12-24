@@ -1,30 +1,34 @@
 # DE25-Nano U-Boot and TF-A — mainline `u-boot.itb`, and the config that confines QSPI writes to one audited path
 
-**Status as of 2026-12-09.** This `u-boot.itb` boots a DE25-Nano under the factory SPL (#318: 10 of
-10 cold boots on 2026-11-24, and from the hidden p1 on 2026-11-26), and `fpga load` works at its
-prompt over an HPS-first flash image. **On the owner's board since 2026-12-04:** TF-A v2.16.0 and
-the asynchronous SDM calls wrote generation 1 over the factory flash (§14), Altera's 26.3 SPL loads
-this `u-boot.itb`, and the boot-core load and picture (§15) run on every boot. Open: the SDM refuses
-the reload that was to end the update, so the first write ends with a power cycle, and the card
-cannot write the flash again (§14; [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)).
-How cores load, as a guide: [`de25-core-loading.md`](de25-core-loading.md).
+**What this covers.** The bootloader build (U-Boot and TF-A, the ARM firmware that stays resident), the
+audit that keeps flash writes to one path, the boot flow, the first-boot flash update (§14) and the
+boot-core load (§15). The build delivers `output-de25/images/u-boot.itb` and
+`output-de25/images/bl31.bin`. For the whole boot in plain language, read
+[`de25-boot-guide.md`](de25-boot-guide.md) first.
+
+**Status as of 2026-12-23.** U-Boot 2026.10 with TF-A v2.16.0 boots both boards. On the owner's board
+since 2026-12-04 it wrote generation 1 over the factory flash (§14), Altera's 26.3 SPL loads this
+`u-boot.itb`, and the boot-core load and picture (§15) run on every boot. The kernel boots from the
+exFAT partition since 2026-12-17 (§9). Open: the SDM refuses the reload that was to end the update, so
+the flash write ends with a power cycle, and the card cannot write the flash again (§14;
+[ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md), on hold;
+[ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md), proposed).
 
 Every claim is tagged **[V]** (read from source, observed in this build, or measured on hardware),
 **[S]** (simulation or sandbox run), **[P]** (planned) or **[U]** (unverified; the missing input is named).
 
-What this document covers: the bootloader build (U-Boot + TF-A), the audit that keeps QSPI writes to
-one path, the boot flow, the first-boot QSPI update (§14) and the boot-core load (§15). The build
-delivers `output-de25/images/u-boot.itb` and `output-de25/images/bl31.bin`. History of how these
-choices were reached is in [`de25-history.md`](de25-history.md).
+Source lines cited as `file:line` were read in v2026.07 unless a version is named; 2026.10 moves some
+of them. History of how these choices were reached is in [`de25-history.md`](de25-history.md).
 
-Cross-refs: [`de25-boot-guide.md`](de25-boot-guide.md) (the whole boot, step by step);
+Cross-refs: [`de25-sdcard.md`](de25-sdcard.md) (the card);
+[`de25-core-loading.md`](de25-core-loading.md) (how cores load, as a guide);
 [`de25-implementation-path.md`](de25-implementation-path.md) §6.1–§6.3, §8 Q5/Q6/Q7;
 [`de25-boot-chain.md`](de25-boot-chain.md) §2, §3, §5, §7 (brick-risk register), §8.3, §8.5;
 [`de25-dts-rationale.md`](de25-dts-rationale.md) ("Console UART", "Memory");
-[`de25-fabric-interface.md`](de25-fabric-interface.md);
-[ADR 0029](decisions/0029-de25-implementation-path.md),
-[ADR 0034](decisions/0034-de25-fpga-service-path.md),
-[ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md).
+[`de25-fabric-interface.md`](de25-fabric-interface.md); [ADR
+0029](decisions/0029-de25-implementation-path.md), [ADR
+0034](decisions/0034-de25-fpga-service-path.md), [ADR
+0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md).
 
 ---
 
@@ -33,7 +37,7 @@ Cross-refs: [`de25-boot-guide.md`](de25-boot-guide.md) (the whole boot, step by 
 The DE25-Nano's QSPI holds the SDM firmware, the phase-1 HPS bitstream (which carries **all** the
 DDR and pinmux handoff data), and the SPL that is this board's FSBL. The SDM cannot boot from the
 microSD at all, so that flash is the only thing standing between the board and a JTAG-and-a-PC
-recovery. No power-loss-safe update path for it is demonstrated at this flash size
+recovery. The flash as shipped has no power-loss-safe update path
 **[V `de25-boot-chain.md` §8.1, §8.4, §7 rows 1/7/8]**.
 
 > **Nothing this build produces may write the QSPI, by any mechanism, except the one-time update
@@ -56,8 +60,8 @@ is the environment **load** path.
 
 | Component | Pin | Why this pin | Hash provenance |
 |---|---|---|---|
-| U-Boot | **v2026.07** (released 2026-07-07) | Buildroot's own `BR2_TARGET_UBOOT_LATEST_VERSION=y` default (`boot/uboot/Config.in:88`), so there is no custom pin and no board-local hash file | Buildroot's `boot/uboot/uboot.hash` line `sha256 78e8bfc382fe388f9b55aa1daf8c563522a037779b5d4c349d1415e381f1243e u-boot-2026.07.tar.bz2`, byte-identical to the value this repo GPG-verified against Thomas Rini's release signature (EDDSA key `F3CEA8743D60E0192F9B4C7A2BE2A0F50ABFE40A`; the DE10 leg is `docs/uboot-mainline-port.md` §3.6). `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` fails closed on drift **[V]** |
-| TF-A | **v2.16.0** | Buildroot 2026.11-rc3 tops out at v2.12, which has **no Agilex 5 platform**; a custom version is the only route | Annotated, PGP-signed tag `v2.16.0` (object `0e638a19…`, commit `87cc2300…`). The signature verifies against the tagger's GitHub-published key (fingerprint and trust anchor in `arm-trusted-firmware.hash`; the anchor is that account, not a project keyring or keyserver) **[V]** |
+| U-Boot | **v2026.10** (since 2026-12-04, with Buildroot 2026.11; 2026.07 before) | Buildroot's own `BR2_TARGET_UBOOT_LATEST_VERSION=y` default (`boot/uboot/Config.in:88`), so there is no custom pin and no board-local hash file | Buildroot's `boot/uboot/uboot.hash` line `sha256 3f856da3cbbc93af51ff95fde18588a348b4a26723b01d9841e999d988481015 u-boot-2026.10.tar.bz2` ("Locally computed" by Buildroot). The 2026.07 tarball was also checked against Thomas Rini's release signature here; no such check is recorded for 2026.10 **[U]**. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` fails closed on drift **[V]** |
+| TF-A | **v2.16.0** | Buildroot 2026.11 tops out at v2.12, which has **no Agilex 5 platform**; a custom version is the only route | Annotated, PGP-signed tag `v2.16.0` (object `0e638a19…`, commit `87cc2300…`). The signature verifies against the tagger's GitHub-published key (fingerprint and trust anchor in `arm-trusted-firmware.hash`; the anchor is that account, not a project keyring or keyserver) **[V]** |
 
 Both hash files live under `BR2_GLOBAL_PATCH_DIR` (`board/mister/de25nano/patches/`), found by
 `pkg-patch-hash-dirs` (`package/pkg-utils.mk:163`). Each file's header carries the full provenance;
@@ -65,14 +69,15 @@ read it before changing a value. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` makes both 
 
 - **TF-A**: Buildroot ships no ATF hash file and excuses git-generated tarballs via
   `BR_NO_CHECK_HASH_FOR`. `BR2_DOWNLOAD_FORCE_CHECK_HASHES` **empties** that variable
-  (`package/pkg-download.mk:119`), so the hash file is required **[V]**.
+  (`package/pkg-download.mk:120`), so the hash file is required **[V]**.
 - **Filename gotcha.** Buildroot's git backend names the tarball
   `arm-trusted-firmware-v2.16.0-git4.tar.gz`; `4` is `BR_FMT_VERSION_git`, the archive format
   version. A Buildroot bump that changes it changes both the filename and the hash, and the build
   fails closed until both are re-derived **[V]**.
 
-**The pairing U-Boot 2026.07 + TF-A v2.16.0 is [U] on hardware** (ADR 0029 D4). The pairing
-U-Boot 2026.07 + TF-A v2.15.0 booted under the factory SPL on #318's board **[V]**. Terasic and
+**The pairings run on hardware** (ADR 0029 D4). U-Boot 2026.10 + TF-A v2.16.0 runs on both boards, and
+under the factory SPL and Altera's 26.3 SPL on the owner's **[V]**. U-Boot 2026.07 + TF-A v2.15.0
+booted under the factory SPL on #318's board **[V]**. Terasic and
 Altera document only vendor forks (`u-boot-socfpga socfpga_v2023.10` + `arm-trusted-firmware
 socfpga_v2.10.0`).
 
@@ -109,12 +114,13 @@ The #318 boot log reported four A76 workarounds as "missing" on this silicon: 19
 | File | Role |
 |---|---|
 | `configs/mister_de25nano_defconfig` | the ATF/U-Boot/host-tools stanza (rationale: `docs/buildroot-config.md` §6.9, §6.10) |
-| `board/mister/de25nano/uboot.fragment` | the U-Boot Kconfig delta on `socfpga_agilex5_defconfig` (§4), including `CONFIG_PREBOOT` and `CONFIG_CMD_SOCFPGA_SDMFLASH` |
+| `board/mister/de25nano/uboot.fragment` | the U-Boot Kconfig delta on `socfpga_agilex5_defconfig` (§4), including `CONFIG_PREBOOT`, `CONFIG_CMD_SOCFPGA_SDMFLASH` and `CONFIG_CMD_SOCFPGA_QSPIREAD` |
 | `board/mister/de25nano/uboot-dts/socfpga_agilex5_de25nano.dts` | U-Boot board device tree (§5) |
 | `board/mister/de25nano/uboot-dts/socfpga_agilex5_de25nano-u-boot.dtsi` | U-Boot additions: `stdout-path`, mmc caps, FIT tweaks (§5, §6) |
 | `board/mister/de25nano/patches/uboot/0001-configs-socfpga_soc64-guard-mtdids-mtdparts-env.patch` | env build fix (§8) |
 | `board/mister/de25nano/patches/uboot/0002-mmc-sdhci-cadence-pulse-resets-in-probe.patch` | SD reset pulse (§8) |
 | `board/mister/de25nano/patches/uboot/0003-arm-socfpga-sdmflash-command.patch` | the `sdmflash` command (§8, §14) |
+| `board/mister/de25nano/patches/uboot/0004-arm-socfpga-qspiread-command.patch` | the read-only `qspiread` command (§4.3) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/0002-…fpga-config-address-contract.patch` | the carried TF-A patch (§8) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/0003-…sensor-requests-and-core-loads.patch` | SDM mailbox: sensor requests that end, and that do not break a core load (§8) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` | hashes for the v2.16.0 git tarball and the dtc release its `contrib/dtc` needs (§8) |
@@ -163,8 +169,9 @@ The stock `socfpga_agilex5_defconfig` compiles in **both** FAT and UBI. The haza
 `env_ubi_load()` calls `ubi_part()` **unconditionally** at `env/ubi.c:128` whenever the FAT load
 fails, and a UBI attach against a **blank** MTD partition succeeds and then *writes a layout volume*
 via `create_empty_lvol()` → `create_vtbl()` **[V, traced against v2026.07 in
-`de25-implementation-path.md` §6.2]**. A missing `uboot.env` plus a blank QSPI `root` partition
-would write boot flash on the very first `env_load()`, with no user action.
+`de25-implementation-path.md` §6.2; 2026.10 still calls `ubi_part()` unconditionally there]**. A
+missing `uboot.env` plus a blank QSPI `root` partition would write boot flash on the very first
+`env_load()`, with no user action.
 
 The last three lines are stated although nothing sets them: they are what a future Buildroot or
 U-Boot default flip would have to get past. `ENV_IS_IN_SPI_FLASH` would put the environment
@@ -182,7 +189,8 @@ which has no erase or write verb. Lock 3 holds: every command that could write i
 
 ### 4.4 DRAM
 
-`arch/arm/mach-socfpga/misc.c` `dram_init()` has two branches **[V, v2026.07]**:
+`arch/arm/mach-socfpga/misc.c` `dram_init()` has two branches **[V, v2026.07; the same choice in
+2026.10]**:
 
 ```c
 #if CONFIG_IS_ENABLED(HANDOFF) && IS_ENABLED(CONFIG_ARCH_SOCFPGA_AGILEX5)
@@ -206,7 +214,8 @@ not help: on a bad magic it logs a warning and creates a **new, empty** bloblist
 
 So the fragment sets `# CONFIG_HANDOFF is not set`, `dram_init()` takes the `fdtdec` branch, and the
 size comes from the `/memory` node in our own `u-boot.dtb`. This is self-contained; the cost is that
-1 GiB @ `0x8000_0000` is a *declared* value.
+1 GiB @ `0x8000_0000` is a *declared* value. Altera's SPL measures the same: it reports 1024 MiB on the
+owner's board (2026-12-04) **[V]**.
 
 **Fallback if the hardware says otherwise:** `include/handoff.h` is byte-identical between the
 reference 2025.01-lineage tree and v2026.07 **[V, `diff -q`]**, so `CONFIG_HANDOFF=y` with
@@ -256,8 +265,8 @@ the negative).
 
 **SPL is compiled and nothing of it is shipped.** `BR2_TARGET_UBOOT_SPL` is not set, so
 `UBOOT_INSTALL_IMAGES_CMDS` copies no `spl/*` file **[V `boot/uboot/uboot.mk`]**, and `images/`
-contains no SPL artifact. The SPL on the board is Altera's, from the flash image of §14. Our own
-SPL is deferred (ADR 0035 gate B6).
+contains no SPL artifact. The SPL on the board is Altera's, from the flash image of §14. ADR 0039
+proposes a flash image with our own.
 
 ### 4.6 Filesystems and boot
 
@@ -282,9 +291,9 @@ SPL is deferred (ADR 0035 gate B6).
 
 ## 5. The board device tree — why not reuse `socfpga_agilex5_socdk`
 
-Mainline v2026.07 has **no** DE25-Nano board: `board/terasic/` has de0-nano-soc, de1-soc, de10-nano,
-de10-standard and sockit, and there is no `configs/*de25*` **[V]**. Reuse of the SoC Development
-Kit's device tree is not viable, for one line:
+Mainline has **no** DE25-Nano board (checked in v2026.07 and v2026.10): `board/terasic/` has
+de0-nano-soc, de1-soc, de10-nano, de10-standard and sockit, and there is no `configs/*de25*`
+**[V]**. Reuse of the SoC Development Kit's device tree is not viable, for one line:
 
 ```
 socfpga_agilex5_socdk.dts:   serial0 = &uart0;      <- SoCDK console
@@ -306,6 +315,7 @@ DTB gives a console on a pin nobody wired, and a board that looks dead.
 | `&uart1` | `status = "okay"` + `bootph-all` | the dtsi ships it disabled; `socfpga_agilex5-u-boot.dtsi` marks `&uart0` `bootph-all`, not uart1, and without the marking there is no pre-relocation console |
 | `&mmc` | see §5.1 | |
 | `&gpio1` / `&portb` | `okay`, `bank-name = "portb"` | the HPS LED (portb 17), for `sdmflash`'s progress; named so U-Boot can find `portb17` |
+| `&qspi_clk`, `&qspi` + `flash@0` | 500 MHz reference; `okay`, single-bit, 10 MHz | since 2026-12-04, for the read-only `qspiread` (§4.3). The SPL reports the reference at 500 MHz; the dtsi says 200 |
 
 ### 5.1 The `&mmc` block
 
@@ -341,7 +351,7 @@ socdk writes `<0x00002000 0x0000ff00>` in that order. A mask `<0x00000000 0x0020
 speed (CAPS0 bit 21) but leaves CAPS1's UHS bits (`SDHCI_SUPPORT_SDR50/SDR104/DDR50` = bits 0-2)
 visible. With `MMC_UHS_SUPPORT=y`, U-Boot then attempts SDR104 tuning, which fails with "no tuning
 point found" and leaves the link broken; that was the most likely cause of the flaky boots. The
-shipped mask hides SDR104 and DDR50 and keeps SDR50. PR #319's alternative (patching `sdhci.c` to
+shipped mask hides all three UHS bits. PR #319's alternative (patching `sdhci.c` to
 read the cells the other way round) is not taken: it would make U-Boot disagree with Linux and with
 every other board's device tree.
 
@@ -354,7 +364,8 @@ are controller delays, not board wiring: `0x780001`, `0x81a40040`, `0x10000001`,
 (`sdhci_cdns6_phy_adj`). That table's defaults failed 4-bit reads on the tester's board, and the
 `sd-hs` values copied into it passed. socdk also carries its own SDR50 stanza (`0x780004`,
 `0x80a40040`, `0x4000004`, `0x38000001`, hrs09 `0xf1c1800c`, hrs10 `0x20000`, hrs16 `0x101`, hrs07
-`0x90005`). That stanza is the next thing to try if SDR50 misbehaves; it has not been run on a DE25.
+`0x90005`). It has not been run on a DE25. None of the SDR50 values are read today: the shipped caps
+mask offers no UHS mode, so the card runs on the `sd-hs` table.
 
 **No ComboPHY driver.** Terasic's tree has a separate `cdns,combophy` node next to a `cdns,sd4hc`
 controller (`drivers/phy/cadence/phy-cadence-combophy.c`). Mainline's `sdhci-cadence6.c` writes the
@@ -378,18 +389,15 @@ on its own timings (`de25-dts-rationale.md` §2.8).
 
 **If the card misbehaves:**
 - "no tuning point found": the caps mask is not hiding a UHS mode.
-- `Retrieving file: /Image` stalling, or CRC errors: the `emmc-sdr` PHY values. Try socdk's SDR50
-  stanza above.
+- `Retrieving file: /Image` or a `load` stalling, or CRC errors: the `sd-hs` PHY values.
 - `-110` on voltage select on every boot: a UHS mode is offered and the card took the 1.8 V switch
   (above). Only a power cycle frees the card. Otherwise, controller state: check that patch `0002` applied.
 - Rollback below high speed: drop `cap-sd-highspeed` and set `max-frequency = <25000000>`, which is
   4-bit default speed.
 - `dd if=/dev/mmcblk0 of=/dev/null bs=1M` under Linux is the independent check of the card.
 
-**Deliberate omissions:** no `&qspi` and no flash node (the node stays at the dtsi's `disabled`
-default, so even a present driver would not probe: the second lock on §7's door); no `&nand`; no
-`&gmac0`/PHY (U-Boot does not need ethernet, and the DE25's PHY address in U-Boot terms is
-unverified); no watchdogs, i2c, i3c, usb, spi0/spi1.
+**Deliberate omissions:** no `&nand`; no `&gmac0`/PHY (U-Boot does not need ethernet, and the DE25's
+PHY address in U-Boot terms is unverified); no watchdogs, i2c, i3c, usb, spi0/spi1.
 
 **`socfpga_agilex5_de25nano-u-boot.dtsi` must `#include "socfpga_agilex5-u-boot.dtsi"`.** That pulls
 in `socfpga_soc64_fit-u-boot.dtsi`, the binman description that *is* `u-boot.itb`; without it the
@@ -398,9 +406,9 @@ references (`clkmgr`, `i2c0-3`, `mmc`, `porta`, `portb`, `qspi`, `rst`, `sdr`, `
 `watchdog0`) is defined in the SoC `.dtsi`, so a minimal board file is enough **[V]**.
 
 It does **not** carry socdk's `u-boot,spl-boot-order`: that property is read by `board_boot_order()`
-in SPL, our SPL never runs, and the boot order is fixed —
+in SPL, our SPL never runs, and the boot order is fixed by the SPL in the flash. The factory one's is
 `"/soc/mmc0@10808000", "/soc/spi@108d2000/flash@0", "/soc/nand@10b80000", "/memory"`
-**[V `de25-boot-chain.md` §2]** — and it references `&flash0`, which this board file does not declare.
+**[V `de25-boot-chain.md` §2]**.
 
 ---
 
@@ -414,7 +422,8 @@ rootfs. Exact sizes and hashes move with every commit and are not recorded here.
 not wall-clock. Repeated builds in one tree give byte-identical artifacts, and three from-scratch
 `make O=<dir> mister_de25nano_defconfig && make O=<dir> uboot` builds at one commit, one into a path
 25 characters deeper, gave one `u-boot.itb` and one `bl31.bin`: the build path does not reach either
-artifact **[V at TF-A v2.15.0 (DU3)]**. On v2.16.0 it has not been re-measured **[U: rerun the recipe]**.
+artifact **[V at U-Boot 2026.07 and TF-A v2.15.0 (DU3)]**. On 2026.10 and v2.16.0 it has not been
+re-measured **[U: rerun the recipe]**.
 
 The one input that moves the FIT is the **Buildroot version string baked into the cross compiler**.
 It tracks this repository's `git describe`, not the tree, the clock or the path. Two commits apart,
@@ -541,49 +550,50 @@ The runtime kernel addresses are above all of it: `kernel_addr_r=0x82000000`,
 `fdt_addr_r=0x86000000`, `scriptaddr=0x81000000` **[V, built default environment]**. By the time
 U-Boot proper loads a kernel there, the FIT staging copy is dead.
 
-**Where `booti` moves the kernel's DTB [source-read 2026-12-01; board check owed, §11].**
-`boot_relocate_fdt()` copies the DTB from `fdt_addr_r` to an allocation taken from the top down. The
-factory 2025.01 U-Boot, booting the reference DE25 tree, put it at `0xBEAD_4000`, which would be
-inside our `mister-core@b0000000` reservation, where a core's DMA would overwrite it. Another DE25
-MiSTer port hit the same thing and fixed it with `fdt_high`. We expected ours to need no `fdt_high`: in v2026.07
-the booti path (`boot/bootm.c:1043`) first calls `boot_fdt_add_mem_rsv_regions()` on the kernel DTB,
-which makes every no-map `/reserved-memory` node an `LMB_NOMAP` reservation
-(`boot/image-fdt.c:119-137`). **The board says otherwise [V, owner's board, 2026-12-04]:** 2026.07 and
-2026.10 both put it at `0xBEB2_E000`, inside `mister-core@b0000000`. The Menu core's DDR clear then
-zeroed part of it while Linux still read property values from it, and `de25-fpga-load` found no
-FPGA manager (its `compatible` read as zeros). So `CONFIG_PREBOOT` now starts with
-`setenv fdt_high 0x9d000000`, and the DTB lands at `0x9CFF_6000`. Add `initrd_high` the same way if an
-initrd is ever added.
+**Where `booti` moves the kernel's DTB, and why `fdt_high` is set.** `boot_relocate_fdt()` copies
+the DTB from `fdt_addr_r` to an allocation taken from the top down. The factory 2025.01 U-Boot,
+booting the reference DE25 tree, put it at `0xBEAD_4000`, which would be inside our
+`mister-core@b0000000` reservation, where a core's DMA would overwrite it. Another DE25 MiSTer port
+hit the same thing and fixed it with `fdt_high`. From the source we expected to need no `fdt_high`:
+in v2026.07 the booti path (`boot/bootm.c:1043`) first calls `boot_fdt_add_mem_rsv_regions()` on the
+kernel DTB, which makes every no-map `/reserved-memory` node an `LMB_NOMAP` reservation
+(`boot/image-fdt.c:119-137`). **The board says otherwise [V, owner's board, 2026-12-04]:** 2026.07
+and 2026.10 both put it at `0xBEB2_E000`, inside `mister-core@b0000000`. The Menu core's DDR clear
+then zeroed part of it while Linux still read property values from it, and `de25-fpga-load` found no
+FPGA manager (its `compatible` read as zeros). So `CONFIG_PREBOOT` now starts with `setenv fdt_high
+0x9d000000`, and the DTB lands at `0x9CFF_6000`. Add `initrd_high` the same way if an initrd is ever
+added.
 
 **U-Boot proper itself sits inside the FPGA's reservation.** After relocation, U-Boot runs from the
 top of DRAM, which is inside `mister-core@b0000000`. That is harmless as long as nothing in the
-fabric writes DRAM while U-Boot runs. Under §15 the Menu core itself stays in reset until Linux
-(§15, step 7) and only its scan-out block reads DDR, at `0xA100_0000` **[S: not run on a board]**. If
-a core ever writes DDR while U-Boot runs, hold it in reset until Linux starts, or keep U-Boot out of
-that range (`CONFIG_SYS_MEM_TOP_HIDE` or a lower `ram_top`).
-**On the board it does write [V, owner's board, 2026-12-04]:** the DTB corruption above shows the
-Menu core writing `mister-core` after its release. A board left at the U-Boot prompt after a core
-load froze about 2 to 4 minutes later, consistent with that write reaching U-Boot. A normal boot
-reaches Linux within seconds and is not affected. Moving U-Boot out of the range is open.
+fabric writes DRAM while U-Boot runs. **The Menu core does write [V, owner's board, 2026-12-04]:** the
+DTB corruption above shows it writing `mister-core` after its release (§15 step 6). A board left at the
+U-Boot prompt after a core load froze about 2 to 4 minutes later, consistent with that write reaching
+U-Boot. A normal boot reaches Linux within seconds and is not affected. **So at the prompt, boot soon
+after a core load.** Moving U-Boot out of the range (`CONFIG_SYS_MEM_TOP_HIDE` or a lower `ram_top`) is
+open.
 
 ---
 
 ## 7. QSPI-write audit
 
 The standard is [`de25-boot-chain.md`](de25-boot-chain.md) §7, rows 1, 5, 10, 11, 12. Values are
-read from the **resolved** `output-de25/build/uboot-2026.07/.config`, not from the fragment: the
-fragment is a request and kconfig is the answer.
+read from the **resolved** `output-de25/build/uboot-2026.10/.config` (2026-12-23), not from the
+fragment: the fragment is a request and kconfig is the answer.
 
-**Read "off" precisely.** For most rows the symbol is not merely `# ... is not set`: it is **absent
-from the resolved config**, because once `CADENCE_QSPI` and the SPI-NOR stack go, the dependencies of
-`CMD_SF`, `SPI_FLASH*`, `DM_MTD`, `MTD_UBI`, `CMD_MTD`, `CMD_MTDPARTS`, `CMD_UBIFS`,
-`ENV_IS_IN_UBI`, `ENV_IS_IN_SPI_FLASH` and `ENV_IS_IN_NAND` are unmet and kconfig drops them. That is
-stronger than "not set": there is no line to flip **[V]**.
+**Read "off" precisely.** The driver and the SPI-NOR stack are in the build for `qspiread` (§4.3), so
+most of the writers below are real choices that the fragment turns off, not symbols kconfig dropped.
+A few are absent because what they depend on is off (`ENV_IS_IN_UBI`, `CMD_UBIFS`,
+`ENV_IS_IN_NAND`). Either way the build audit refuses the symbol if it ever comes back.
 
 ```
-$ grep -E 'CONFIG_ENV_IS_IN|CONFIG_SPL=|CONFIG_CMD_UBI|CONFIG_MTD|CONFIG_CMD_SF|CONFIG_CADENCE_QSPI' \
-      output-de25/build/uboot-2026.07/.config
+$ grep -E 'CONFIG_ENV_IS_IN|CONFIG_SPL=|CONFIG_CMD_(UBI|SF|SPI|SOCFPGA)|CONFIG_MTD=|CONFIG_DM_MTD|CONFIG_CADENCE_QSPI' \
+      output-de25/build/uboot-2026.10/.config
+CONFIG_CMD_SOCFPGA_SDMFLASH=y
+CONFIG_CMD_SOCFPGA_QSPIREAD=y
 CONFIG_SPL=y
+# CONFIG_CMD_SF is not set
+# CONFIG_CMD_SPI is not set
 # CONFIG_CMD_UBI is not set
 # CONFIG_ENV_IS_IN_EEPROM is not set
 CONFIG_ENV_IS_IN_FAT=y
@@ -592,17 +602,19 @@ CONFIG_ENV_IS_IN_FAT=y
 # CONFIG_ENV_IS_IN_MMC is not set
 # CONFIG_ENV_IS_IN_NVRAM is not set
 # CONFIG_ENV_IS_IN_REMOTE is not set
-# CONFIG_MTD is not set
-# CONFIG_CADENCE_QSPI is not set
+# CONFIG_ENV_IS_IN_SPI_FLASH is not set
+# CONFIG_ENV_IS_IN_MTD is not set
+CONFIG_MTD=y
+# CONFIG_DM_MTD is not set
+CONFIG_CADENCE_QSPI=y
 ```
 
-`CONFIG_ENV_IS_IN_UBI`, `CONFIG_CMD_SF` and every `SPI_FLASH*` symbol do not appear because they no
-longer exist in the config.
+`CONFIG_ENV_IS_IN_UBI` does not appear because it no longer exists in the config.
 
 | Symbol | State | Can it write QSPI? | Verdict |
 |---|---|---|---|
 | `CONFIG_ENV_IS_IN_UBI` | **off** | **Yes, on LOAD, with no user action.** `env_ubi_load()` → `ubi_part()` → UBI attach on a blank MTD → `create_vtbl()` writes a layout volume | closed. Mandatory guard |
-| `CONFIG_ENV_IS_IN_SPI_FLASH` | **off** (absent) | Yes: the environment would live in the QSPI | closed |
+| `CONFIG_ENV_IS_IN_SPI_FLASH` | **off** | Yes: the environment would live in the QSPI | closed |
 | `CONFIG_ENV_IS_IN_NAND` / `_MMC` | **off** | no (wrong media) | stated so a default flip cannot re-open them silently |
 | `CONFIG_ENV_IS_IN_FAT` | **on**, `"0:1"` | no, SD only | the only env location |
 | `CONFIG_CADENCE_QSPI` | **on** (since 2026-12-04) | **Yes: the only controller driver that reaches the flash** | read-only: its one caller is `qspiread` (patch `0004`). Lock 1, opened |
@@ -618,7 +630,7 @@ longer exist in the config.
 | `CONFIG_CMD_MTDPARTS` | **off** | indirectly | closed |
 | `CONFIG_CMD_UBI` | **off** | **Yes: `ubi part` auto-formats a blank MTD.** On in the stock config | closed |
 | `CONFIG_CMD_UBIFS` | **off** | yes | closed |
-| `CONFIG_DM_MTD` / `CONFIG_MTD_UBI` | **off** | the layers the above sit on | closed. Needs patch `0001` (§8) |
+| `CONFIG_DM_MTD` / `CONFIG_MTD_UBI` | **off** | the layers the above sit on | closed |
 | `CONFIG_MTD_RAW_NAND` / `CONFIG_CMD_NAND` | **off** | no (no NAND on this board) | closed anyway |
 | `CONFIG_SPL_SPI_LOAD`, `SPL_SPI_FLASH_MTD`, `SPL_DM_SPI_FLASH`, `SPL_MTD` | **off** | our SPL never runs, so inert either way | closed for tidiness |
 | **`bootcmd_qspi`** (default env) | **absent** | **Yes, and this is the sharpest finding.** The stock `BOOTENV_DEV_QSPI` body in `include/configs/socfpga_soc64_common.h` is `"ubi detach; sf probe && … env select UBI; saveenv && ubi part root && …"`: a QSPI write *inside the default boot command*, reached by falling through `distro_bootcmd`. It is gated on `IS_ENABLED(CONFIG_CMD_SF)`, so turning `CMD_SF` off deletes the boot target **and** the env string | closed **[V, `boot_targets=mmc0` in the built default env]** |
@@ -632,11 +644,11 @@ longer exist in the config.
 | **`CONFIG_CMD_SOCFPGA_SDMFLASH`** (`sdmflash`) | **on** | **Yes, by design.** It writes through the SDM's mailbox (BL31 SiP calls), not through a QSPI driver. The only caller is the preboot line | **the one exception.** Pinned by the `MISTER_DE25_QSPI_PREBOOT` audit; §14 |
 | `CONFIG_CMD_SMC` (`smc`) | **on** *(2026-12-03)* | By hand only: a raw SiP call from the prompt can relay any SDM command, the flash commands included. No script calls it | bench tool for ADR 0035 gate B8; `post-image.sh` refuses a shipped script that calls `smc`; §8 |
 
-**Second lock, outside Kconfig:** our board device tree declares no `&qspi` flash node and leaves the
-controller at the SoC dtsi's `status = "disabled"`, so a driver that somehow returned would have
-nothing to bind to (§5).
+**The device tree is no longer a lock.** Until 2026-12-04 our U-Boot device tree left the QSPI node
+disabled. It is enabled now, for `qspiread` (§5). What keeps writes out is that no command, environment
+backend or script in the build calls the driver's erase or write.
 
-**Third lock, outside U-Boot:** a Linux-side `fw_setenv` with an `fw_env.config` naming an MTD device
+**The lock outside U-Boot:** a Linux-side `fw_setenv` with an `fw_env.config` naming an MTD device
 bypasses everything above. `external.mk` and `ci-tests.sh` check that no such tool ships
 (`de25-boot-chain.md` §5).
 
@@ -645,7 +657,8 @@ is inert on the DE10 tree. It checks three things, and the build fails on any:
 1. The **fragment** asks for none of the audited symbols. A request is a defect even when kconfig
    drops it for unmet dependencies, because the resolved config would then look clean while the file
    still asks to re-open the hazard.
-2. The **resolved `.config`** has none of them, and has `CONFIG_ENV_IS_IN_FAT=y`.
+2. The **resolved `.config`** has none of them (the DFU, fastboot and EFI-capsule symbols are on
+   the list too), and has `CONFIG_ENV_IS_IN_FAT=y`.
 3. The built **`u-boot.itb`**, by `strings`, carries no QSPI command string except the one documented
    `linux_qspi_enable` line, and a bare `mtdparts=` (the MTD core's prefix parser). When `sdmflash`
    is compiled in, `CONFIG_PREBOOT` must be exactly the pinned line `MISTER_DE25_QSPI_PREBOOT`.
@@ -790,7 +803,7 @@ power-on
                 atf   -> 0x80000000   (and enters it)
                 uboot -> 0x80200000
                 fdt-0 -> passed to U-Boot as its control DTB
-              -> BL31 (TF-A v2.16.0) -> U-Boot proper (v2026.07)   [ours]
+              -> BL31 (TF-A v2.16.0) -> U-Boot proper (v2026.10)   [ours]
                  - console on uart1 @115200 8N1 (serial0)
                  - DRAM from /memory in its own DTB (1 GiB @ 0x80000000)
                  - env from mmc 0:1 /uboot.env  (FAT; absent is fine, see §10)
@@ -810,36 +823,36 @@ power-on
                  (the kernel pin is in configs/mister_de25nano_defconfig)
 ```
 
-2026-12-17: the exFAT branch is new, mirroring the DE10, whose U-Boot loads `linux/zImage_dtb`
+The exFAT branch dates from 2026-12-17 and mirrors the DE10, whose U-Boot loads `linux/zImage_dtb`
 from the data partition. The installer copies `Image` and the DTB from p1 into `linux/`
 ([`de25-sdcard.md`](de25-sdcard.md) §3), so after the install the exFAT copy boots; updating the
 kernel means replacing `/media/fat/linux/Image` and the DTB, in step with `linux.img`'s modules.
-p1's copies and `extlinux.conf` remain the install-boot path and the recovery path. Hardware run
-owed for the exFAT branch.
+p1's copies and `extlinux.conf` remain the install-boot path and the recovery path. Both branches ran on
+the owner's board on 2026-12-17 (commit `921fb16`) **[V]**.
 
 ### 9.1 The exact environment we ship
 
-Read from `u-boot-initial-env` of the shipped build tree (`make u-boot-initial-env` in
-`output-de25/build/uboot-2026.07`) **[V]**; the table was read before `CONFIG_PREBOOT` was added, so
-`preboot` is [U] there. `bootcmd` and `bootargs` have changed since (2026-12-17; §4 and §9 above give
-the fragment's values) and have not been re-read from a built environment [U]:
+Read from the strings of a locally built `u-boot.itb` (U-Boot 2026.10, 2026-12-23) **[V]**, shortened.
+`bootcmd`, `bootargs` and `preboot` are the fragment's `CONFIG_BOOTCOMMAND`, `CONFIG_BOOTARGS` and
+`CONFIG_PREBOOT`, character for character:
 
 ```
-bootcmd=run distro_bootcmd
+preboot=setenv fdt_high 0x9d000000; setenv linux_qspi_enable; ... flash.scr ... core.scr ... linux/u-boot.txt ...
+bootcmd=if load mmc 0:2 ${kernel_addr_r} linux/Image && load mmc 0:2 ${fdt_addr_r} linux/socfpga_agilex5_de25nano.dtb; then setenv bootargs ${bootargs} ${de25_boot} ${v}; booti ${kernel_addr_r} - ${fdt_addr_r}; fi; run distro_bootcmd
+bootargs=root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0
 distro_bootcmd=for target in ${boot_targets}; do run bootcmd_${target}; done
 boot_targets=mmc0
 bootcmd_mmc0=devnum=0; run mmc_boot
 boot_prefixes=/ /boot/
 boot_syslinux_conf=extlinux/extlinux.conf
 bootdelay=5
-bootargs=console=ttyS0,115200 root=/dev/mmcblk0p2 rw rootwait
 kernel_addr_r=0x82000000
 fdt_addr_r=0x86000000
 scriptaddr=0x81000000
 mmcroot=/dev/mmcblk0p2
 ```
 
-`mtdids` and `mtdparts` are absent (patch `0001`). `boot_targets` is **`mmc0` and nothing else**: the
+`mtdids` and `mtdparts` are present and empty. `boot_targets` is **`mmc0` and nothing else**: the
 `qspi` and `nand` targets are gone with `CMD_SF`/`CMD_NAND`, which deletes `bootcmd_qspi`'s embedded
 `saveenv`-into-QSPI (§7). `scan_dev_for_extlinux` tries `${prefix}extlinux/extlinux.conf` with
 `boot_prefixes = "/ /boot/"`, so **`/extlinux/extlinux.conf` at the root of partition 1 is found
@@ -888,13 +901,14 @@ binary. The recipe, if the owner ever overrules this, is `mkenvimage -s 0x2000 -
 
 ## 11. First-boot serial expectations
 
-Bring-up is a **read-the-console** exercise; nothing below is automatable yet.
+The console is HPS uart1 at 115200 8N1. It comes out of the board's USB-C USB-Blaster socket
+([`de25-boot-guide.md`](de25-boot-guide.md) §6).
 
 **Capture the `DDR:` lines.** They come from the SPL's `drivers/ddr/altera/sdram_agilex5.c`, which
 derives `hw_size` from `io96b_ctrl->overall_size`, caps the DT-declared size at it, and prints
 `DDR: Warning: DRAM size from device tree (...) exceeds the actual hardware capacity(...)` on a
-mismatch **[V `de25-dts-rationale.md`, "Memory"]**. They are the **only** authority on this board's
-real DRAM size: every "1 GiB" in this project is a vendor declaration awaiting this readout. A
+mismatch **[V `de25-dts-rationale.md`, "Memory"]**. They are the authority on a
+board's real DRAM size. The owner's board reports 1024 MiB (2026-12-04) **[V]**, as declared. A
 `DDR: Warning` means the constant in `board/mister/de25nano/uboot-dts/socfpga_agilex5_de25nano.dts`
 (and the matching one in the kernel DTS) is wrong.
 
@@ -902,23 +916,23 @@ Then, in order:
 
 | Expect | Means |
 |---|---|
-| any output at all on uart1 @115200 8N1 | the alias/`stdout-path` pair is right. **Silence here is the failure this board file exists to prevent** |
-| **`NOTICE:  BL31: v2.16.0…` lines on the header UART** | expected: `SOCFPGA_UART_CONFIG=1` points TF-A's boot and crash consoles at UART1 (`0x10C02100`, the header). **Their absence is a finding** |
-| `U-Boot 2026.07 …` banner | the FIT parsed, BL31 ran, BL33 entered: the whole §2 pairing works. Only hardware closes this for v2.16.0 |
+| any output at all | the alias/`stdout-path` pair is right. **Silence here is the failure this board file exists to prevent** |
+| **`NOTICE:  BL31: v2.16.0…` lines on the same console** | expected: `SOCFPGA_UART_CONFIG=1` points TF-A's boot and crash consoles at UART1 (`0x10C02100`). **Their absence is a finding** |
+| `U-Boot 2026.10 …` banner | the FIT parsed, BL31 ran, BL33 entered: the whole §2 pairing works |
 | `DRAM:  1 GiB` | `dram_init()` took the `fdtdec` branch (§4.4). If U-Boot dies before the banner with `Missing SPL hand-off info`, `CONFIG_HANDOFF` came back on |
 | `Loading Environment from FAT... ` then `OK` or `Unable to read "uboot.env" from mmc0:1...` | §10. **`Loading Environment from UBI` must NEVER appear.** If it does, stop and do not boot again until the config is fixed: it means the QSPI is being attached |
 | `MMC:  mmc0@10808000: 0` | the SD controller bound and is device 0 |
 | `DE25 QSPI update: …` lines | §14 ran (first boot only) |
+| one `sdmflash` line with `SDM error 0x81` | expected on every boot of an updated board: the SDM refuses the read, and `qspiread` does it (§15 step 3) |
 | `DE25: Menu loaded and released; picture on` (or a `*** DE25: … ***` line saying why not) | §15 ran |
-| installed card: two `bytes read` lines (`linux/Image`, then the DTB, from `mmc 0:2`), then straight to the DTB lines below | §9's exFAT branch (hardware run owed) |
+| installed card: two `bytes read` lines (`linux/Image`, then the DTB, from `mmc 0:2`), then straight to the DTB lines below | §9's exFAT branch |
 | `Scanning mmc 0:1...` / `Found /extlinux/extlinux.conf` | §9's extlinux path: the install boot, the ext4 card, or an installed card whose exFAT kernel is missing |
 | `Retrieving file: /Image` … `Retrieving file: /socfpga_agilex5_de25nano.dtb` | the extlinux path found p1's files |
 | `Loading Device Tree to 00000000XXXXXXXX` | the address must be below `0x9DF0_0000` (§6.3); PREBOOT sets `fdt_high` for it. At or above it, the DTB is in the FPGA reservations and a core's DDR writes corrupt it |
-| `Starting kernel ...` | hand-off to Linux 7.4-rc5 |
+| `Starting kernel ...` | hand-off to Linux |
 
-**Do not** run `saveenv`, `sf`, `mtd` or `ubi` on the first session. The last three do not exist in
-this build; typing them should produce `Unknown command`, which confirms §7 and is worth capturing
-in the log.
+**Do not** run `saveenv` (§10). `sf`, `mtd` and `ubi` do not exist in this build; typing one should
+produce `Unknown command`, which confirms §7.
 
 ---
 
@@ -928,38 +942,38 @@ in the log.
 |---|---|
 | The build produces `images/u-boot.itb` and `images/bl31.bin` from mainline sources | **[V]** |
 | The FIT matches the factory-SPL contract: images, load addresses, default config, crc32-only signature, no keys | **[V]** §6 |
-| No load or save path in this U-Boot can write the QSPI except `sdmflash` from the one pinned preboot line | **[V, config-traced and audited at build time]** §7 |
+| No load, save or script path in this U-Boot can write the QSPI except `sdmflash` from the one pinned preboot line. A person at the prompt can also use `sdmflash` or `smc` | **[V, config-traced and audited at build time]** §7 |
 | The stock `BLOBLIST_FIXED` region overlaps TF-A's secondary-CPU handshake words; this build does not declare it | **[V]** §4.4b |
 | `# CONFIG_SPL is not set` does not work; SPL is compiled and nothing of it is shipped | **[V]** §4.5 |
 | `boot_targets` contains only `mmc0`, and `bootcmd_qspi`'s embedded `saveenv` is gone | **[V]** built default env |
 | U-Boot 2026.07 + TF-A v2.15.0 boot this board under the factory SPL | **[V, #318, 2026-11-24]** 10 of 10 cold boots on one board; from the hidden p1 on 2026-11-26 |
-| U-Boot 2026.07 + TF-A v2.16.0 boot this board | **[V, owner's board, 2026-12-04]** under the factory SPL and under Altera's 26.3 SPL; a plain reboot comes back (commit `a2f6161`) |
+| U-Boot 2026.10 + TF-A v2.16.0 boot this board | **[V, owner's board, since 2026-12-04]** under the factory SPL and under Altera's 26.3 SPL; **[V, #318]** with `de25-test-20261208` and later. `reboot` from Linux comes back on both |
 | The factory SPL accepts our unsigned crc32 FIT | **[V]** by the boot results above, and by reference: the `u-boot.itb` on Terasic's factory SD image (`de25_nano_revA_sdcard_console_v1.1.img`, partition 1) has the same shape (crc32 only, no signature value; U-Boot `2025.01-gd0f8813fd6bf`, whose defconfig sets `SPL_FIT_SIGNATURE=y` with no keys in the SPL DTB, i.e. hash-only) |
 | Altera's 26.3 SPL accepts the same FIT and loads it from the hidden `0x1c` p1 | **[V, owner's board, 2026-12-04]** every boot on generation 1 |
 | The SD controller works with our `&mmc` block (SD high speed, 3.3 V) | **[V, owner's board, 2026-12-04]** SanDisk and ASTC cards; UHS SDR50 had 10/10 on #318 but wedges some cards (§5.1) |
-| DRAM is 1 GiB at `0x8000_0000` | **[U, vendor declaration]** the `DDR:` lines settle it |
+| DRAM is 1 GiB at `0x8000_0000` | **[V, owner's board, 2026-12-04]** the SPL reports 1024 MiB |
 | The TF-A v2.16.0 tag signature is authentic | **[V]** against the tagger's self-published key (`arm-trusted-firmware.hash`) |
 | BL31 carries TF-A patch `0002` (FPGA service path) | **[V]** the tester confirmed it in their loads, 2026-12-01 |
 | Cores load over an HPS-first flash: once from U-Boot, 20 in a row from Linux, and 1 after each of 10 warm reboots (30 loads), with the tester's own 25.1.1 pair | **[V, #318]** |
 | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset | **[V, #318]** |
-| The QSPI update (§14) works on a board | **[V, owner's board, 2026-12-04]** wrote generation 1 over the factory flash; the reload at its end is refused (`0xc`), so it ends with a power cycle. On a generation-1 flash it reads with `qspiread` and writes nothing (2026-12-08). Write time, the exposed window and the LED pattern are not recorded |
-| The boot-core load and picture (§15) | **[S]** every branch of `core.scr` ran in a sandbox U-Boot with mocked registers and flash (2026-12-01); **[V, owner's board]** loads and shows the picture on every boot since 2026-12-04 |
-| Nothing else in the release writes QSPI (Linux side, `fw_setenv`, updater) | **[policy, partially enforced]** `de25-boot-chain.md` §5; `external.mk` hook + `ci-tests.sh` check |
+| The QSPI update (§14) works on a board | **[V, owner's board, 2026-12-04]** wrote generation 1 over the factory flash; the reload at its end is refused (`0xc`), so it ends with a power cycle. On a generation-1 flash it reads with `qspiread` and writes nothing (2026-12-08; #318's board too). About 3 minutes on a factory flash. No power cut was tried |
+| The kernel and DTB boot from the exFAT p2, with extlinux on p1 as the fallback (§9) | **[V, owner's board, 2026-12-17]** |
+| The boot-core load and picture (§15) | **[S]** every branch of `core.scr` ran in a sandbox U-Boot with mocked registers and flash (2026-12-01); **[V, owner's board]** loads and shows the picture on every boot since 2026-12-04; the refusal on a hash mismatch ran there too (2026-12-04 over the factory flash, 2026-12-17 in ADR 0039's R1) |
+| Nothing else in the release writes QSPI (Linux side, `fw_setenv`, updater) | **[policy, partly enforced]** `de25-boot-chain.md` §5; `external.mk` hook + `ci-tests.sh` check |
 
 ---
 
 ## 13. Decisions in force
 
-1. **The carried `0001` patch** (§8), not `CONFIG_MTD=y` with an inertness argument. One line either
-   way.
+1. **The carried `0001` patch** (§8). It was needed while MTD was compiled out. Since 2026-12-04
+   `CONFIG_MTD=y` is on for `qspiread`, so the build may no longer need it; not tried **[U]**.
 2. **`CONFIG_HANDOFF` off with a declared 1 GiB** (§4.4), not `CONFIG_BLOBLIST_ADDR=0x72000`.
-   Revisit only if the board reports the wrong size.
+   The board reports the declared size.
 3. **`&mmc`** as in §5.1: socdk's silicon-validated PHY timings, SD high speed at 3.3 V (no UHS).
 4. **No seeded `uboot.env`** (§10).
 5. **`CONFIG_FS_EXFAT=y`**: the two-stage exFAT layout is the target (ADR 0029 D11), and §15 reads
    p2.
-6. **`DISTRO_DEFAULTS`** stays until first boot; `BOOTSTD_DEFAULTS` is the migration target, and
-   doing it now would mean debugging two new things at once.
+6. **`DISTRO_DEFAULTS`** stays while mainline has it; `BOOTSTD_DEFAULTS` is the migration target.
 7. **The QSPI-write audit** is in the build: `MISTER_UBOOT_DE25_QSPI_AUDIT` (§7).
 
 ---
@@ -976,7 +990,7 @@ The image is Altera's stock 26.3 DE25-Nano `ghrd.hps.jic`, converted to an `.rpd
 `package/de25-qspi-image`. It carries **base generation 1** (candidate): Quartus Prime Pro 26.3.0
 Build 114, Altera's `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR`, commit
 `8d88fc5`, HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at
-offset `0x6A374` of the core. Altera's SPL ships; our own SPL is deferred (gate B6). There is no
+offset `0x6A374` of the core. Altera's SPL ships. There is no
 Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
 
 | Part | Where | Role |
@@ -1028,13 +1042,14 @@ HPS LED is the only signal without a serial cable:
 | HPS LED | Meaning |
 |---|---|
 | on, then blinking | checking, reading, saving, writing. Do not unplug |
-| steady on, nothing else happening | done, and the board did not restart by itself. Unplug the power, wait five seconds, plug it in again |
+| steady on after blinking, nothing else happening | done; this is the normal end. Unplug the power, wait five seconds, plug it in again |
+| on without blinking, then off, then Linux boots | already up to date: the flash was read with `qspiread`, which does not blink the LED |
 | slow blink (1 Hz), forever | stopped before any erase. Power-cycle; the board boots normally |
 | fast blink (5 Hz), forever | failed after the erase: the board needs a JTAG reflash |
 | off, then Linux boots | nothing written (already up to date, or a FAT/crc problem) |
 
 Once Linux runs, its `hps_led0` (gpio-leds) owns the same LED and blinks it for its own reasons; that
-is not the update. The whole update takes a few minutes, most of it the read and the 16 MiB save. The
+is not the update. The whole update takes about 3 minutes on a factory flash, most of it reading. The
 script turns Ctrl-C off while it runs, and both halts are C loops, so a stray key on serial cannot cut
 a step short.
 
@@ -1048,15 +1063,19 @@ and is polled with `ALTERA_SIP_SMC_ASYNC_RESP_POLL` against its own deadline: 15
 5 s for anything else. A job past its deadline is still polled for up to 60 s more. Its late reply
 must be collected: TF-A frees a job's descriptor only when a poll finds its reply, and a later job
 reusing the ID would otherwise take that stale reply as its own. With no reply at all, every later
-call fails at once and `sdm_wedged=1` is set. A poll returns `STATUS_ERROR` (4) both for "not yet" and
-for a parser error (`smc_ret()` with no arguments), so `sdmflash` treats 4 as pending until the
-deadline.
+call fails at once and `sdm_wedged=1` is set. Stock v2.16.0 returns `STATUS_ERROR` (4) from a poll both
+for "not yet" and for a parser error (`smc_ret()` with no arguments), so `sdmflash` treats every value
+but 0 as pending until the deadline. With TF-A patch `0003` "not yet" reads 3 (§8), which that covers.
 
-**What it does not guarantee.** Steps 5–6 are the exposed window (gate B4). A power cut there leaves a
-flash the SDM cannot start from, and the board needs a JTAG reflash: the saved file or the factory
-image (`docs/user/de25-recovery.md`). The LED is `portb` 17 on HPS `gpio1`, enabled in our U-Boot
-device tree for this alone; whether the pin is muxed to the LED before our image is in the flash
-depends on the phase-1 already there, which is unverified. The write replaces the SDM firmware too.
+**Timing [V, owner's board, 2026-12-04, at the U-Boot prompt on a factory flash].** Reading all 16 MiB
+took 34.7 s. On a blank 4 MiB range, writing took 9.4 s, and erasing it again 5.6 s.
+
+**What it does not guarantee.** Step 6 is the exposed window (gate B4): from the erase to the end of the
+verify. Scaled from the times above it is about 22 s of erase, 6 s of write and 5 s of read-back
+**[I]**. A power cut there leaves a flash the SDM cannot start from, and the board needs a JTAG reflash
+([`user/de25-recovery.md`](user/de25-recovery.md)). The LED is `portb` 17 on HPS `gpio1`, enabled in our
+U-Boot device tree for this alone. The pin reaches the LED under Terasic's factory phase-1 (checked
+from Linux on the owner's board, 2026-12-04) **[V]**. The write replaces the SDM firmware too.
 
 **The image.** The owner chose Altera's stock 26.3 image over merging our own SPL: it has been run on
 this board, it can be checked by hash, and recovery is a public file. A `.jic` is the Programmer's
@@ -1073,45 +1092,37 @@ sections at `0x200000`, and `0xFF` everywhere else. It also checks HPS IO hash `
 `0x200348`, then trims the trailing `0xFF`: the script erases all 16 MiB first, so the flash ends up
 identical. No Quartus is involved, so CI builds it like any other package.
 
-**Base generation status.** Hash test 1 passed 2026-11-28. Hash test 2 passed partly: a framework
-core keeps the hash (2026-11-30). A load over one phase-1 on a board is owed. The SDM also refuses a
-core built for a different SDM firmware version even with a matching hash ([V] #318, 2026-12-01,
-error `0xf0010056`), so the Quartus Programmer version used for JTAG flashing matters.
+**Base generation status.** Hash test 1 passed 2026-11-28. Hash test 2: a framework core keeps the hash
+(2026-11-30), and separately built cores load over this phase-1 on both boards (since 2026-12-04)
+**[V]**. The SDM also refuses a core built for a different SDM firmware version even with a matching
+hash ([V] #318, 2026-12-01, error `0xf0010056`). So a flash image and the cores must come from the same
+Quartus version.
 
 **Licence.** The baseline's licence (pinned in `de25-qspi-image.hash`) is MIT-style: Altera devices
 only, which this image is, plus export-control terms. The image also carries Altera's U-Boot SPL,
 which is GPL-2.0, so a release that ships it names its source: Altera's `u-boot-socfpga` at the 26.3
 GSRD tag.
 
-**Owed** (the package is on by owner decision; these gate telling users it is safe). *2026-12-09:*
-the first four items ran on the owner's board from 2026-12-04, marked in each:
-- Altera's SPL loading our `u-boot.itb` from the hidden `0x1c` p1. *Done:* it does, on every boot
-  of generation 1;
-- one run on the owner's board with JTAG at hand (gates B4, B8). That run also measures the window,
-  the read time and the slowest sector erase, and checks the LED. *Ran 2026-12-04:* the write over
-  the factory flash succeeded and B8 was answered (below); the window, the times and the LED
-  pattern are not recorded in this repo;
-- the asynchronous calls and TF-A v2.16.0 on hardware: both are new since the #318 tester's runs.
-  *Done:* both carried that write;
-- **`reset` in U-Boot and `reboot` in Linux under v2.16.0**, before a tester gets it. *A plain
-  reboot came back on the owner's board (commit `a2f6161`); which of the two it was, and how often,
-  is not recorded.* v2.16 turns the
-  MMU off before sending the SDM its reset command (`socfpga_psci.c`, Altera commit `1b4506bc`),
-  which takes a spinlock with exclusive accesses to non-cacheable memory. If the interconnect has no
-  global monitor for that, reboots hang (power-cycle recovers; not a brick). The fix would be a small
-  patch moving `disable_mmu_icache_el3()` after the send;
-- **the reload through the SDM** (ADR 0035 gate B8, steps B8.1 to B8.6): `sdmflash reconfig 0`,
-  which `flash.scr` now ends in. *Answered 2026-12-04:* the SDM refuses it with `0xc` on a standard
-  image, the factory one and generation 1 alike (B8.2, B8.3; ADR 0037 §1), so the steady LED and
-  the power cycle remain;
-- the read of a board whose flash the SDM has handed to the HPS. BOARD (2026-12-08, fresh card, a
-  flash already holding generation 1): `sdmflash` could not open it (`0x81`), step 3 failed before any erase,
-  and the previous script stopped with the slow blink, asking for a power cycle. (On Terasic's factory
-  flash the SDM owns the QSPI, and the card wrote generation 1 there, BOARD 2026-12-04.) Step 3 now
-  reads such a flash with `qspiread` and boots on either way. BOARD (2026-12-08, the same board): both
-  reads matched in seconds, the flash already held the image, nothing was written and the boot went on. Writing it
-  still needs another route (D2.16). `de25-boot/core.scr` makes the same kind of read on every boot
-  (§15), and skips the Menu load if it fails.
+**Settled on the owner's board, 2026-12-04 to 2026-12-18 [V]:**
+- Altera's SPL loads our `u-boot.itb` from the `0x1c` p1, on every boot of generation 1.
+- The asynchronous calls and TF-A v2.16.0 carried the write over the factory flash.
+- **The reload through the SDM is refused** (ADR 0035 gate B8): `sdmflash reconfig 0` gets `0xc` on a
+  standard image, the factory one and generation 1 alike (ADR 0037 §1). So the steady LED and the
+  power cycle remain.
+- A flash the SDM has handed to the HPS (generation 1) makes `sdmflash` fail with `0x81`. Until
+  2026-12-08 the script then stopped with the slow blink. It now reads such a flash with `qspiread`,
+  found both reads equal and the image already there, wrote nothing and booted on. #318's board does the
+  same with the published cards.
+- `reboot` from Linux works under v2.16.0: every install ends in one. The worry was that v2.16 turns the
+  MMU off before it sends the SDM its reset command (`socfpga_psci.c`, Altera commit `1b4506bc`), and
+  that send takes a spinlock with exclusive accesses, which could hang on non-cacheable memory.
+
+**Owed:**
+- a deliberate power cut in the window, recovered over JTAG (gate B4, ADR 0035 D4);
+- `reset` at the U-Boot prompt under v2.16.0, recorded on its own;
+- a run on a flash that the HPS owns and that holds some *other* image: the script should say so and
+  boot on **[U]**;
+- a way to write an HPS-owned flash from the card at all (D2.16; ADR 0039 proposes one).
 
 ---
 
@@ -1119,12 +1130,12 @@ the first four items ran on the owner's board from 2026-12-04, marked in each:
 
 The goal is parity with the DE10-Nano: U-Boot loads `menu.rbf` on every boot and puts a picture on
 HDMI before Linux starts. `CONFIG_PREBOOT` runs `de25-boot/core.scr` (from
-`board/mister/de25nano/de25-boot-core.cmd`) after the QSPI update's `flash.scr`. A failure at any step
-leaves the board dark and boots on Linux. BOARD (2026-12-04 to 2026-12-08): it loads the Menu core and shows
-a picture on every boot. The other DE25 port reported that `fpga load` in U-Boot wedged its SDM
-(`de25-boot-chain.md` §7, F1); that has not happened on the owner's board.
+`board/mister/de25nano/de25-boot-core.cmd`) after the QSPI update's `flash.scr`. A failure at any
+step leaves the board dark and boots on Linux. On the owner's board it loads the Menu core and shows
+a picture on every boot since 2026-12-04 **[V]**. The other DE25 port reported that `fpga load` in
+U-Boot wedged its SDM (`de25-boot-chain.md` §7, F1); that has not happened on the owner's board.
 
-The core is `package/de25-menu-core` (release `de25-menu-20261207` from the Menu_MiSTer fork:
+The core is `package/de25-menu-core` (release `de25-menu-20261216` from the Menu_MiSTer fork:
 `menu.rbf` + `menu.json` manifest on the card), built against base generation 1. The scan-out block
 is the Menu core's; its register map and rules are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6. This repo holds no HDL.
@@ -1150,8 +1161,9 @@ Steps, in order:
    (the MiSTer Kun boot screen) otherwise. ItsAlive is not used for these pictures.
 5. **`fpga load`**, then `bridge enable`, then 1 s of settle. U-Boot's `fpga load` asks BL31 for a
    *partial* configuration (flag bit 0), and BL31 re-enables the bridges only after a full one, so
-   without `bridge enable` the first shell read would meet closed bridges (an SError) **[U: read
-   from the sources; the board run checks it]**. Linux's loader requests a full configuration.
+   without `bridge enable` the first shell read would meet closed bridges (an SError) **[I: read
+   from the sources; with it, the reads work on the board]**. Linux's loader requests a full
+   configuration.
 6. **The shell**, as its documentation orders: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`,
    SHELL_CAPS with bits 0-4 set (`0x1F`; route-A shells `0x19F`); TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
    (`0x2001_0014`) 1 and wait for SHELL_STAT bit 2 (released).
@@ -1175,11 +1187,12 @@ SHELL_STAT bit 1, ddr_idle): the installer runs `boot-core quiesce`, and `/etc/i
 does it at every shutdown, because a warm reset that cuts a burst off mid-flight may hang the HPS
 (`de25-fabric-interface.md`).
 
-**Runtime loader.** `package/de25-fpga-load` (Linux) loads cores after boot; it passed #318's bench on
-2026-12-01 (cold, after a warm reboot, missing file), and Main loads cores through it on the owner's
-board. The pairing check is not done there yet (task
-D2.11). A load the SDM refuses through Linux hangs the stratix10 service layer permanently instead of
-returning an error, which is why U-Boot's pairing check (step 3) matters.
+**Runtime loader.** `package/de25-fpga-load` (Linux) loads cores after boot; it passed #318's bench
+on 2026-12-01 (cold, after a warm reboot, missing file), and Main loads cores through it on the
+owner's board. Main checks a core's HPS IO hash against the flash's before a load, by the framework's
+documentation and the project's statement on #318; a refusal by Main has not been shown on a board.
+The loader itself does not check (task D2.11). A load the SDM refuses through Linux hangs the stratix10 service layer
+permanently instead of returning an error, which is why U-Boot's pairing check (step 3) matters.
 
 **Writing these scripts.** U-Boot's (old) hush has two traps, both found by running the scripts in a
 sandbox U-Boot with the board's registers and flash mocked in RAM: `<` and `>` are taken as
@@ -1190,6 +1203,7 @@ and a refused load, was run that way on 2026-12-01 **[S]**.
 
 **On the owner's board (2026-12-04 to 2026-12-08):** `fpga load` from U-Boot (F1), the SHELL reads
 and the TICKS window after it, the picture, a plain reboot that loads the Menu again, and Main on the
-DE25 all ran (commits `a2f6161`, `2d05348`, `ed51419`, `0392ec9`). **Still owed:** the boot time
-the flash read and the 1 s settle add, measured; whether `Timeout hdskack` appears on the reload
-after a warm reboot here, as on #318; and a runtime-loader pairing check (D2.11).
+DE25 all ran (commits `a2f6161`, `2d05348`, `ed51419`, `0392ec9`), and they still do on the cards of
+2026-12-15 and 2026-12-18. **Still owed:** the boot time the flash read and the 1 s settle add,
+measured; whether `Timeout hdskack` appears on the reload after a warm reboot here, as on #318; and a
+pairing check in the loader itself (D2.11).

@@ -6,9 +6,14 @@ the fabric reaches it through the one FPGA-to-SDRAM port. The other is wired to 
 to itself, behind a second port `DDRAM2`, so that its gameplay traffic does not share a port with
 the scaler and Linux.
 
-Status: **feasible; the shell is written, the bench is in progress.** The sections say which facts
-are measured, which come from a build only, and which are still a plan. Nothing here is in a
-released image.
+**Status, 2026-12-23: in use.** Three released cores keep their working memory there: PSX (since 2026-12-07), N64
+(2026-12-19) and Minimig (2026-12-21). The framework builds it with `MISTER_DE25_DDRAM2`. The sections say which
+facts are measured on a board and which come from a build only. The bench figures are from one board, 2026-12-06.
+
+**Neighbours:** [`de25-memory-interfaces.md`](de25-memory-interfaces.md) (which data goes on which port),
+[`de25-ddr-latency.md`](de25-ddr-latency.md) (what one read costs a core, and the faster port),
+[`de25-porting-lessons.md`](de25-porting-lessons.md) (porting a core), and the framework's
+[DE25.md, "A second DDR port"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#a-second-ddr-port-ddram2-the-fabric-side-lpddr4).
 
 ## Short version
 
@@ -16,8 +21,10 @@ released image.
   it and offers a 256-bit AXI4 port on a clock the design chooses. No licence beyond Quartus Pro's.
 - It does not touch the HPS: no HPS I/O pin, no change to the HPS IO hash that ties a core image to
   the boot flash. [build: see "What the build shows"]
-- Its controller needs one particular PLL site in bank 2A, which the framework's video PLL was
-  using. The video PLL moves to the site beside it and the audio PLL to a bank-6 site.
+- Its controller needs one particular PLL site in bank 2A, so a core with the memory places its other PLLs
+  differently ("PLL sites" below).
+- It has bandwidth to spare, but one short read is slow: 409 ns at the core's port for 32 bytes, against 172 ns for the
+  DE10's DDR3 ([`de25-ddr-latency.md`](de25-ddr-latency.md)).
 - The memory starts over at every core load: the bank calibrates each time the FPGA is
   configured, and its contents do not survive. That takes 1.2 s with our IP settings (5.8 s with
   Terasic's).
@@ -63,25 +70,31 @@ itself, as the HPS memory's IP does.
 
 ## PLL sites
 
-The device has eleven I/O PLL sites. What we know of them:
+The device has eleven I/O PLL sites. With the memory built, a core on **route A** (every PSX, N64 and Minimig release since
+2026-12-15) uses them so, with PSX as the example. The rules for choosing are in the framework's
+[DE25_PLL.md, "The sites"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#11-the-sites).
 
 | Site | Where | Use |
 |---|---|---|
 | `IOPLL_X63_Y53_N84` | bank 3A | the HPS memory's controller |
 | the other two of bank 3A | bank 3A | **never ours**: a fabric PLL in the HPS bank changes the HPS IO hash |
 | `IOPLL_X63_Y0_N84` | bank 2A | **the bank-2A memory controller's.** The fitter accepts no other site for it |
-| `IOPLL_X63_Y0_N0` | bank 2A | video PLL (moved here from N84) |
+| `IOPLL_X63_Y0_N0` | bank 2A | `pll_up`, the upstream half of a cascaded core clock (N64: its video clock) |
 | `IOPLL_X63_Y0_N91` | bank 2A | the core's PLL |
-| `IOPLL_X106_Y53_N346` | bank 6, V16's own | the 100 MHz DDR-clock PLL |
+| `IOPLL_X106_Y53_N346` | bank 6, V16's own | `pll_pix`, the HDMI pixel clock |
 | `IOPLL_X106_Y2_N346` | bank 6 | a core's second PLL (PSX's video clock) |
-| `IOPLL_X121_Y6_N846` | bank 6 | audio PLL (moved here from `IOPLL_X63_Y0_N0`), on the DDR-clock PLL's reference; see below |
-| `IOPLL_X121_Y31_N846`, `IOPLL_X1_Y3_N346` | bank 6 | free |
+| `IOPLL_X121_Y6_N846` | bank 6 | audio PLL, on a reference that runs from user mode; see below |
+| `IOPLL_X121_Y31_N846` | bank 6 | a core's third PLL (PSX's PAL video clock) |
+| `IOPLL_X1_Y3_N346` | bank 6 | the 100 MHz DDR-clock PLL |
 
 The bank-6 site names come from a small fit that asked for more PLLs than could be routed from
 V16 directly; its error message lists the sites it considered.
 
-Only a project that builds the memory moves the video and audio PLLs. A project without it keeps
-the video PLL at `IOPLL_X63_Y0_N84` and the audio PLL at `IOPLL_X63_Y0_N0`.
+A project without the memory keeps the audio PLL at `IOPLL_X63_Y0_N0` and has `IOPLL_X63_Y0_N84` free for a
+cascade.
+
+Before route A (the builds of 2026-12-06 to 2026-12-14, and the probe below) the video PLL was in bank 2A: at
+`IOPLL_X63_Y0_N84` without the memory, at `IOPLL_X63_Y0_N0` with it. The DDR-clock PLL had V16's own site.
 
 **The audio PLL needs a different reference at its new site.** A bank-6 PLL locks only on a
 reference that already runs when the fabric enters user mode
@@ -102,10 +115,10 @@ the audio clock.
 
 The fix: with the memory built, the audio PLL takes the reference of the 100 MHz DDR-clock PLL,
 which runs from user mode, and a reset of its own holds it until the release. The framework's
-lint fails a fit that has the video PLL, or the audio PLL without the memory, at a bank-6 site.
+lint checks every PLL's site and reference after a fit.
 It passed on the board on 2026-12-06, in two PSX builds: `STATUS` bit 7 is set, both ports are
-open, and the probe build reads the audio PLL locked at 24.576 MHz. The sound itself has not yet
-been heard.
+open, and the probe build reads the audio PLL locked at 24.576 MHz. PSX was played with sound on `DDRAM2` the same
+day.
 
 A clock gate after the audio PLL, which is what a core's PLL at such a site uses, does not fit
 beside the PSX core's own: the fitter found no site for the PSX video clock's gate (error
@@ -114,8 +127,8 @@ input, at `CLKGATE_X121_Y51`. So only one gated PLL output fits in that corner o
 
 ## The probe
 
-A Menu core built with `MISTER_DE25_LP4B_PROBE` (bench branch, not released) answers the
-feasibility questions on a board. `de25_lp4b_probe` holds:
+This section and the next two are the record of the bench work of 2026-12-06. A Menu core built with
+`MISTER_DE25_LP4B_PROBE` (bench branch, not released) answered the feasibility questions on a board. `de25_lp4b_probe` holds:
 
 - the EMIF, its AXI4 port on the framework's 100 MHz DDR clock;
 - a timer in cycles of V16 from user mode to "port ready" and to "calibration succeeded";
@@ -163,7 +176,7 @@ Probe build of the Menu core, Quartus Prime Pro 26.3 (2026-12-06):
 | Second `ddr_axi4` with two clients | 1,481 ALMs, 16 M20K |
 | Bridge adapter `de25_h2f_ram` | 172 ALMs |
 
-**The video PLL's new site moves `HDMI_TX_CLK`.** From `IOPLL_X63_Y0_N0` the forwarded clock
+**The video PLL's site moves `HDMI_TX_CLK`** (before route A, which has another site and one constant phase). From `IOPLL_X63_Y0_N0` the forwarded clock
 reaches the pin 0.16 ns earlier against the pixel bus than from N84. The first two probe builds
 missed setup at the HDMI transmitter by 0.018 ns. The clock's phase is now four steps later
 (`PIX_TX_PS` 5008 ps instead of 4840). Swapping the video and core PLL sites instead was worse
@@ -171,8 +184,7 @@ missed setup at the HDMI transmitter by 0.018 ns. The clock's phase is now four 
 
 ## What the board shows
 
-One board, 2026-12-06, probe build with Terasic's IP settings. Logs: `lp4b-r1-*.txt` on the bench
-host.
+One board, 2026-12-06, probe build with Terasic's IP settings.
 
 | Question | Result |
 |---|---|
@@ -200,7 +212,8 @@ Notes on these figures:
   8 or 16 bytes. A write-combining mapping should send 64 bytes per write transaction. Reads
   cannot be merged by the CPU, so about 17 MB/s is the read rate to plan with: 0.25 s for a 4 MiB
   savestate.
-- Not yet measured: a cold power-on, and the picture judged by eye.
+- These are figures at the controller's own port. A core also waits for its request path and clock crossings: a mean
+  of 409 ns for a random 32-byte read, measured 2026-12-22 ([`de25-ddr-latency.md`](de25-ddr-latency.md)).
 
 ### Calibration variants
 
@@ -218,7 +231,7 @@ The sequential rates (3,175 and 3,200 MB/s) and the CPU path's rates are the sam
   4.8 times faster to calibrate, and the HPS's controller on the same board runs that way at a
   higher memory clock.
 - Equalisation is there to add margin. Without it, a one-hour soak under Linux memory load gave
-  5,166 passes over 1 GiB with 0 differing beats (2026-12-06). A cold power-on is still owed.
+  5,166 passes over 1 GiB with 0 differing beats (2026-12-06). No calibration time after a cold power-on is recorded.
 - 800 MHz gains nothing: slower to calibrate and three cycles slower per random read.
 
 ## The design
@@ -244,10 +257,12 @@ Which data belongs on which port, with PSX as the example, is in
 | none | No fabric memory: no EMIF, no second `ddr_axi4`, no calibration wait |
 | `MISTER_DE25_DDRAM2` | The core gets the `DDRAM2_*` port (`sys/emu_ports.vh`), and is held in reset until the memory is ready |
 | `MISTER_DE25_DDRAM2_CPU` | The HPS-to-FPGA bridge window is the fabric memory, for Main. Alone, it builds the memory with no core port (the Menu bench build) |
+| `MISTER_DE25_DDRAM2_SELF_HOLD` | With `DDRAM2`: the core is released before the memory is ready and must hold its own memory users until then. For a core whose host upload has to land during calibration (Minimig) |
+| `MISTER_DE25_DDRAM2_LL`, `_FAST`, `_AP` | With `DDRAM2`: the low-latency port `ddr_ll`, its faster port clock, and early row close. Off by default; no released core uses them. See [DE25-DDR-LATENCY.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md) |
 | `MISTER_DE25_DDRAM2_FB` | With `DDRAM2`: the core's `FB_BASE` is a `DDRAM2` address, so the scaler reads that framebuffer from the fabric memory |
 
 Each option is a `generate` choice: a core carries only what it selected. A core also needs the
-EMIF's IP file, its pin file and the PLL sites below in its project file.
+EMIF's IP file, its pin file and the PLL sites above in its project file.
 
 `DDRAM2_*` has `DDRAM_*`'s signals and rules. Its address counts 8-byte words from the start of
 the fabric memory, with no base. `DDRAM2_BUSY` stays high until the memory has calibrated.
@@ -288,7 +303,7 @@ end. Main waits for bit 3 or bit 4 and treats bit 4 as a refused load. Its own b
 The timeout is long on purpose: it costs time only when the memory has failed, and it also covers
 Terasic's settings.
 
-### What changes in Main
+### What Main does
 
 - For a core without CAPS bit 5: nothing.
 - With bit 5: after the load, wait for ready or failed before the first download.
@@ -300,7 +315,7 @@ Terasic's settings.
 
 ### Area
 
-PSX fits with it, and meets timing (two builds, 2026-12-06):
+PSX fits with it, and met timing in these two builds of 2026-12-06. The fits of the current releases are in [`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.4.
 
 | PSX build | ALMs of 46,800 | M20K of 358 |
 |---|---|---|
@@ -328,7 +343,8 @@ where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
 
 ## Open
 
-- A cold power-on calibration with equalisation off.
-- PSX on `DDRAM2` on the board: gameplay, the core-drawn framebuffer route, and the HD OSD tear
-  measured again.
-- The write-combining device node's real write rate.
+- A recorded calibration time after a cold power-on, with equalisation off.
+- The write-combining device node (`/dev/mister/core-ram`): not in the device tree, so its real write rate is unknown.
+- PSX's own framebuffer option ("DDR3 Framebuffer") shows a garbled picture on `DDRAM2`. The option is off by default;
+  the analysis is in [`de25-ddram2-publication-plan.md`](de25-ddram2-publication-plan.md).
+- Whether any released core moves to `ddr_ll` ([`de25-ddr-latency.md`](de25-ddr-latency.md) section 7).

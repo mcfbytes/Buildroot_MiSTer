@@ -1,6 +1,21 @@
 # DE25-Nano readiness ledger — every `de10nano` / `BR2_arm` / zImage site outside the board dir
 
-> **Historical record (banner added 2026-11-28).** The 2026-08 inventory of DE10 assumptions in scripts and CI, most of it acted on or retired since (ADR 0030). For the current state read [`de25-nano-overview.md`](de25-nano-overview.md). The text below is unchanged.
+> **Historical record: a finished inventory of 2026-08-21.** It lists where scripts, CI and
+> configuration assumed a DE10-Nano, before the DE25-Nano had a build. It is not a to-do list. Read
+> instead: [`de25-nano-overview.md`](de25-nano-overview.md) (where things stand),
+> [`de25-sdcard.md`](de25-sdcard.md) (card layout and its checks), [`ci.md`](ci.md) (the pipeline).
+
+**How the four couplings of §1 were resolved** (checked against the tree 2026-12-23). In each case the
+DE25 got its own file and the DE10's stayed as it was:
+
+| # | Coupling | Now |
+|---|---|---|
+| (a) | `zImage_dtb` | The DE25 boots an arm64 `Image` with a separate DTB, staged by `board/mister/de25nano/post-image.sh` |
+| (b) | `0xA2` card layout | `board/mister/de25nano/genimage-sdcard.cfg`, checked by `scripts/check-sdcard-de25.sh`; its installer has `scripts/test-sdcard-install-de25.sh` |
+| (c) | `BR2_arm` checks | `configs/mister_de25nano_defconfig` is a complete config, built by `.github/workflows/de25-build.yml`. The sync script and the table designed in §5 were dropped with [ADR 0030](decisions/0030-makefile-toward-vanilla-buildroot.md) |
+| (d) | `package/azcopy` | Unchanged: 32-bit ARM only, and not in the DE25 image |
+
+DE25 releases are packed by `scripts/mk-release-de25.sh`. The rest is the inventory as written.
 
 **Status:** D1.1 complete 2026-08-21 — **docs only, no code changed**. This file is also the
 home of **D1.2** (§5), which has no separate deliverable file of its own. Nothing here has

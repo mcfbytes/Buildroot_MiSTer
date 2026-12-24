@@ -10,6 +10,12 @@ sites found in the PSX core, and how to check another core. The rule for a port 
 RTL leaves the result to the tool, the DE25 build must produce what Quartus 17 produces.** Not
 what the original console does, and not what looks right.
 
+**Status, 2026-12-23.** Measured on Quartus 17.0.2 and Quartus Prime Pro 26.3 during the PSX port (2026-12-05 and 12-06).
+The PSX rewrites are in every PSX release (PSX 6fa3daa), and the two visible faults are gone on the board. This page is about
+one silent class only. The constructs Pro refuses, or drops with a warning, are in
+[`de25-porting-lessons.md`](de25-porting-lessons.md) section 2: read that first. SNES showed another silent one:
+a Verilog value given to a VHDL `std_logic` generic arrives as `'X'` (section 2.6 there).
+
 ## Short version
 
 - One class matters: **an integer that can be negative, handed to a `numeric_std` operand declared
@@ -126,9 +132,10 @@ simulation.
 
 1. Run the GHDL pass over the core's VHDL and read every site: can the integer be negative?
 2. For each one that can, find the row in the table above, write the line in vector arithmetic so
-   that it is the Quartus 17 result, and check the rewrite with `fixchk.py`.
+   that it is the Quartus 17 result, and check the rewrite with `fixchk.py` (or by the same comparison: that
+   script is not published).
 3. List the ranged integers whose range is not a power of two and look for comparisons with
    literals outside the range.
-4. Keep the rewrite in the shared file: it is a no-op on the DE10, so it needs no board macro.
+4. Keep the rewrite in the shared file: it builds the same logic under Quartus 17, so it needs no board macro.
 5. If a core fails only on the DE25 in a deterministic way (the same wrong picture every time),
    suspect this class before timing, memory or the framework.

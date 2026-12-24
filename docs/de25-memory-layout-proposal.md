@@ -1,10 +1,16 @@
 # DE25-Nano HPS-DDR layout — a proposal
 
-**Status: a proposal, desk study.** Nothing here has been on hardware, and this document changes
-no DTS, no script and no code. The image keeps today's layout
-([`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7), which follows a third-party
-DE25 port so that port's bitstreams and Main run here unchanged. This document asks what the
-layout *ought* to be, so both ports can agree on one before either has an installed base.
+**Status, 2026-12-23: a desk study, not adopted.** It covers another way to lay out the 1 GiB of HPS memory between
+Linux, the scaler, the framebuffer and the cores. Nothing here has been on hardware. The image uses the layout in
+[`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7, which follows a third-party DE25 port so that
+port's bitstreams and Main run here unchanged. **A porter should use that one:** the framework's DDR window and every
+released core are built for it. The rule for core addresses is the same in both: the DE10 address plus
+`0x8000_0000`.
+
+The text below was written in 2026-11, when neither side had an installed base. "Today" in it means that time. Cores
+have been released against the current layout since, so a change would now also cost a rebuild wherever a shell or a
+core holds one of these addresses. For what a core sees now, read
+[`de25-memory-interfaces.md`](de25-memory-interfaces.md) and [`de25-fabric-interface.md`](de25-fabric-interface.md) §5.
 
 Evidence tags: **[S]** read from source (the file is named), **[M]** measured on hardware,
 **[E]** an estimate, **[U]** unverified. "Stock Main" is the published DE10 Main_MiSTer; "stock

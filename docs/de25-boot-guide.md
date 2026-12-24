@@ -15,19 +15,26 @@ This page explains; it does not carry the evidence. Each step links to the docum
 **Unfamiliar word?** Every abbreviation is spelled out where it first appears, and **§3 is a
 glossary** of all of them. Keep it open beside the rest.
 
-**Status as of 2026-12-03, with board results to 2026-12-09.** The chain up to a Linux login has
-booted on one tester's board (issue #318). The newer half (the flash update, U-Boot loading the Menu
-core, the picture, Main, and TF-A v2.16) has run on the owner's board since 2026-12-04; the steps
-below are marked where that changed a level. Two things came out differently from the plan: the SDM
-refuses the restart request at the end of the flash update, so it ends with a power cycle, and an
-updated board's flash is read through the HPS (`qspiread`), not the SDM. How cores load, and why:
-[`de25-core-loading.md`](de25-core-loading.md). Every step below says which of three levels it has
-reached:
+**Status as of 2026-12-23.** The whole chain runs on real boards, from a factory-fresh flash to the
+MiSTer menu and other cores. The developer's board ("the owner's board" below) has done every step
+since 2026-12-04, and the tester's board of issue
+[#318](https://github.com/mcfbytes/Buildroot_MiSTer/issues/318) runs the same cards. Only test cards
+exist so far (`de25-test-*` pre-releases, the last on 2026-12-18), no user release. Two things came
+out differently from the plan. The SDM refuses the restart request at the end of the flash update,
+so the update ends with a power cycle. And an updated board's flash is read through the HPS
+(`qspiread`), not the SDM.
+
+**Neighbours.** The evidence and the risk register: [`de25-boot-chain.md`](de25-boot-chain.md). The
+boot loader: [`de25-uboot.md`](de25-uboot.md). The card: [`de25-sdcard.md`](de25-sdcard.md). How
+cores load after the boot, and why that way: [`de25-core-loading.md`](de25-core-loading.md). The
+whole DE25 effort: [`de25-nano-overview.md`](de25-nano-overview.md).
+
+Every step below says how far it is proven:
 
 | Word | Meaning |
 |---|---|
 | **Measured** | seen on a real DE25-Nano (the #318 tester's board unless another is named) |
-| **Built** | in the tree and on the test card; checked at a desk, in QEMU or in a sandbox U-Boot; not yet run on a board |
+| **Built** | in the tree; checked at a desk, in QEMU or in a sandbox U-Boot; not yet run on a board |
 | **Documented** | taken from Altera's or Terasic's documentation, or read from source code; not checked by us on a board |
 
 Versions named here are the pins of that date. The pins themselves live in
@@ -285,15 +292,15 @@ The three consequences that shape everything else:
 | 1 | SDM boot ROM, MSEL | silicon; switch SW5 | Altera | the switch only | leaves SW5 at the factory `001` |
 | 2 | SDM firmware | flash | Altera | only by rewriting the flash | replaces Terasic's 25.1.1 with Altera's 26.3, once |
 | 3 | Phase-1 | flash | Terasic (factory); Altera (after the update) | only by rewriting the flash | writes Altera's stock HPS-first image, unmodified |
-| 4 | SPL | flash, inside the phase-1 | Terasic; then Altera | only by rewriting the flash | uses the resident one; our own SPL is deferred |
-| 5 | TF-A BL31 | card p1, in `u-boot.itb` | this project (mainline v2.16.0 + one patch) | replace the file | builds it |
-| 6 | U-Boot | card p1, in `u-boot.itb` | this project (mainline 2026.07 + three patches) | replace the file; serial prompt | builds it, with every flash driver removed |
+| 4 | SPL | flash, inside the phase-1 | Terasic; then Altera | only by rewriting the flash | uses the resident one; our own SPL is only proposed (ADR 0039) |
+| 5 | TF-A BL31 | card p1, in `u-boot.itb` | this project (mainline v2.16.0 + two patches) | replace the file | builds it |
+| 6 | U-Boot | card p1, in `u-boot.itb` | this project (mainline 2026.10 + four patches) | replace the file; serial prompt | builds it, with only one command that can write the flash |
 | 7 | Flash update script | card p1, `de25-qspi/` | this project | delete the request file to skip it | on by default |
 | 8 | Menu core and picture | script and pictures on p1; `menu.rbf` on p2 | this project; the core from its own repository | delete or replace `menu.rbf` | loads it on every boot, after a hash check |
 | 9 | kernel, device tree; `extlinux.conf` fallback | card p2 `linux/` once installed; p1 for the fallback | this project | edit or replace the files | generates them |
 | 10 | Stage 1 and the installer | inside the kernel image | this project | pre-seed files on the setup volume | shared with the DE10, plus a DE25 installer |
 | 11 | Root filesystem, Main | card p2 | this project; Main is prebuilt | replace the files, as on a DE10 | the DE10's userspace, rebuilt for 64-bit |
-| 12 | Cores | card p2 | their own repositories | add cores built for the same base generation | ships a loader and two NES cores |
+| 12 | Cores | card p2 | their own repositories | add cores built for the same base generation | ships a loader and the cores listed in `package/de25-cores` |
 
 Everything above the first double line is the board. A new SD card does not change it. Only steps 2
 to 4 can leave a board unable to start, and only step 7 ever writes them.
@@ -308,7 +315,8 @@ how to tell it worked, and how far it is proven.
 To watch any of this you need the serial console. It comes out of the same USB-C socket as the
 on-board USB-Blaster, the board's JTAG adapter (an FT4232H chip serves both): connect that socket to
 a PC and two serial ports appear, of which the first is the HPS console, at 115200 8N1
-(**Documented**, Terasic's Getting Started Guide §5.6). Without it the only signals are the HPS LED
+(**Documented**, Terasic's Getting Started Guide §5.6; the console on that socket is **Measured** on
+the owner's board). Without it the only signals are the HPS LED
 and, from step 8 on, HDMI.
 
 ### Step 1. Power-on: the SDM and the MSEL switch
@@ -371,8 +379,8 @@ the phase-1 (step 7).
 **How to tell.** There is no direct sign. Indirectly: cores built with 26.3.0 load only when the
 firmware is 26.3.0.
 
-**Proven.** The version rule is **Measured**. The 26.3 firmware on a board is **Built** (it has not
-run yet).
+**Proven.** **Measured**: the version rule (#318), and the 26.3 firmware, which has run on the owner's
+board since 2026-12-04.
 
 ### Step 3. The phase-1: HPS pins and memory, and HPS-first against FPGA-first
 
@@ -413,7 +421,8 @@ LEDs stay dark until a core is loaded (**Measured** with the tester's own HPS-fi
 
 **Proven.** Factory image is FPGA-first and takes no cores: **Measured**. Cores load over an
 HPS-first image: **Measured** with a tester-built 25.1.1 image, once from U-Boot, 20 times in a row
-from Linux, and once after each of 10 reboots. Altera's 26.3 image on a board: **Built**. Detail:
+from Linux, and once after each of 10 reboots. Separately built cores over Altera's 26.3 image:
+**Measured** on the owner's board since 2026-12-04, and on the tester's board. Detail:
 [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) §5.
 
 ### Step 4. The SPL: memory training, then the SD card
@@ -439,8 +448,8 @@ name, an unsigned FIT image. This is where the chain stops being the board's and
 **Options.**
 
 - *Our own SPL.* The tree compiles a mainline SPL and ships none of it. Using it would mean building
-  our own flash image around it. Deferred ([ADR
-  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) gate B6).
+  our own flash image around it. Not done; [ADR
+  0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) proposes how.
 - *TF-A's BL2 as the first stage,* which Altera also supports. Not used here.
 - A user cannot change this step: it is in the flash.
 
@@ -472,16 +481,19 @@ itself up at EL3, the processor's highest privilege level, starts U-Boot one lev
 **Options.** Its version and build options are ours to choose. A user changes it only by replacing
 `u-boot.itb`.
 
-**What we do.** Build mainline TF-A v2.16.0 for the `agilex5` platform with one carried patch (it
-lets an unmodified mainline kernel hand a core to the SDM, [ADR
-0034](decisions/0034-de25-fpga-service-path.md)), its console pointed at the same UART as everything
-else, and four Cortex-A76 errata workarounds.
+**What we do.** Build mainline TF-A v2.16.0 for the `agilex5` platform, with its console pointed at
+the same UART as everything else, four Cortex-A76 errata workarounds and two carried patches. Patch
+`0002` lets an unmodified mainline kernel hand a core to the SDM ([ADR
+0034](decisions/0034-de25-fpga-service-path.md)). Patch `0003` (2026-12-23) keeps temperature and
+voltage readings from blocking the SDM mailbox that core loads use, and asks again when the SDM
+refuses a load.
 
 **How to tell.** `NOTICE:  BL31: v2.16.0…` lines on serial, between the SPL's output and U-Boot's
 banner.
 
-**Proven.** v2.15.0 with our patch: **Measured**. v2.16.0, which the flash update needs: **Built**.
-Detail: [`de25-uboot.md`](de25-uboot.md) §2 and §8.
+**Proven.** **Measured**: v2.15.0 with patch `0002` (#318); v2.16.0, which the flash update needs,
+on the owner's board since 2026-12-04; patch `0003` on the owner's board (155003f). No published
+test card carries `0003` yet. Detail: [`de25-uboot.md`](de25-uboot.md) §2 and §8.
 
 ### Step 6. U-Boot
 
@@ -493,12 +505,12 @@ What is unusual about this U-Boot:
 
 - **It has no saved environment.** Its settings are the ones compiled in. The card carries no
   `uboot.env`, and the only place U-Boot would look for one is the FAT partition.
-- **It cannot reach the flash by itself.** The QSPI driver, the SPI-flash layer and the `sf`, `mtd`
-  and `ubi` commands are all compiled out, and the build fails if any comes back. The stock
-  configuration would look for its environment in the flash and could write there merely by starting
-  up.
-- **One command does reach the flash, through the SDM:** `sdmflash`. Step 7 is its only writer; step
-  8 uses it to read.
+- **The stock commands that could write the flash are gone.** `sf`, `sspi`, `mtd` and `ubi` are
+  compiled out, and the build fails if any comes back. The stock configuration would look for its
+  environment in the flash and could write there merely by starting up.
+- **Two commands of ours reach the flash.** `sdmflash` goes through the SDM and can write; step 7 is
+  its only writer. `qspiread` goes through the HPS's own flash controller and can only read. Steps 7
+  and 8 use it on an updated board, where the SDM refuses `sdmflash`.
 
 **Options.**
 
@@ -511,15 +523,16 @@ What is unusual about this U-Boot:
 - The prompt also has `smc`, which makes a raw call into BL31. It is there for bench tests of the
   reset after the flash update, and no script uses it.
 
-**What we do.** Build mainline U-Boot 2026.07 with our own small device tree (mainline has no
-DE25-Nano board) and three patches: a build fix, an SD-card reset pulse, and `sdmflash`.
+**What we do.** Build mainline U-Boot 2026.10 (the version Buildroot 2026.11 carries) with our own
+small device tree (mainline has no DE25-Nano board) and four patches: a build fix, an SD-card reset
+pulse, `sdmflash` and `qspiread`.
 
-**How to tell.** A `U-Boot 2026.07` banner, `DRAM:  1 GiB`, and `Loading Environment from FAT...`.
+**How to tell.** A `U-Boot 2026.10` banner, `DRAM:  1 GiB`, and `Loading Environment from FAT...`.
 If it ever says `Loading Environment from UBI`, stop: that build can write the flash.
 
-**Proven.** Booting to a prompt and on to Linux: **Measured**, with TF-A v2.15.0 and a build from
-before `sdmflash` and `preboot` were added. The build on the current card (TF-A v2.16.0, `sdmflash`,
-the two scripts) is **Built**. Detail: [`de25-uboot.md`](de25-uboot.md) §4 to §11.
+**Proven.** **Measured**: 2026.07 on #318's board (10 of 10 cold boots); 2026.10 with TF-A v2.16.0,
+`sdmflash`, `qspiread` and the two scripts on the owner's board since 2026-12-04, and on the test
+cards since 2026-12-08. Detail: [`de25-uboot.md`](de25-uboot.md) §4 to §11.
 
 ### Step 7. The one-time flash update (`de25-qspi/flash.scr`)
 
@@ -538,9 +551,9 @@ rewrites the board's flash**:
    erased.
 6. Erase all 16 MB, write the image, read it back and compare. On a failure, erase and write once
    more.
-7. Ask the SDM to load the whole chip again from the new flash (`sdmflash reconfig 0`). If that
-   works, the board restarts by itself, as if power had just arrived. If the SDM does not act,
-   stop, hold the HPS LED steady, and ask for a power cycle.
+7. Ask the SDM to load the whole chip again from the new flash (`sdmflash reconfig 0`). The SDM
+   refuses this on this board, so the script then stops, holds the HPS LED steady, and asks for a
+   power cycle. If it ever accepted, the board would restart by itself.
 
 Each sub-step runs only if every one before it passed. A failure is recorded on the card as
 `de25-qspi/write-on-boot-failed.txt`, and what happens next depends on where it was:
@@ -557,15 +570,15 @@ the only signal without a serial console:
 | HPS LED | Meaning | What to do |
 |---|---|---|
 | on, then blinking | working | **do not unplug** |
-| off, then the board restarts | written and verified; the SDM reloaded the chip | nothing: the install follows |
-| steady on | written and verified, but the board did not restart by itself | unplug, wait five seconds, plug in again |
+| steady on, after blinking | written and verified. **This is the normal end** | unplug, wait five seconds, plug in again |
+| on without blinking, then off, then Linux boots | the board already has the image: the script reads the flash with `qspiread`, which does not blink the LED | nothing; do not unplug unless it stays on for several minutes |
 | slow blink, forever | an SDM command failed before the erase; nothing changed | power-cycle; the board boots as before |
 | fast blink, forever | failed after the erase | the flash is incomplete: restore it from a PC ([`user/de25-recovery.md`](user/de25-recovery.md)) |
 | off, then Linux boots | nothing was written: already up to date, or a file or checksum problem | nothing; see `de25-qspi/write-on-boot-failed.txt` if it is there |
 
-Whether the LED works at all during this boot is not yet checked: the pin is set up by the phase-1
-already in the flash, which on a factory board is Terasic's. If it stays dark, only the serial
-console shows progress.
+The whole step takes about three minutes on a factory board (**Measured**, owner's board, 2026-12-04),
+most of it reading and saving the old flash. The LED's pin is set up by the phase-1 already in the
+flash. Under Terasic's factory image it works (**Measured**, owner's board, driven from Linux).
 
 **Why it exists.** Step 3: under Terasic's factory image no core can load. Rewriting the flash is
 the only way to a board that runs MiSTer cores, and the project's goal is that a user needs only an
@@ -575,17 +588,16 @@ SD card for it ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D4
 
 - **Skip it:** delete `de25-qspi/write-on-boot.rpd` from partition 1 before the first boot. The
   board then boots Linux on the factory flash, to a serial login, with no picture and no cores.
-- **Do it from a PC instead:** flash `ghrd.hps.jic` over JTAG with the 26.3.0 Programmer, and delete
-  the request file so the card does not also try. Left in place, the request makes the card compare
-  the flash with its own copy, and what that does on an already-updated board is not yet checked
-  (see "Not yet checked" below).
+- **Do it from a PC instead:** flash `ghrd.hps.jic` over JTAG with the 26.3.0 Programmer. The request
+  file can stay on the card: the script finds the flash up to date and writes nothing.
 - **Build a card without it:** turn off `BR2_PACKAGE_DE25_QSPI_IMAGE`. The script still ships; the
   request does not.
 - **A later flash update:** planned to arrive the same way, as a request file placed on
   partition 1 by the updater, together with the cores that need it. The script already acts on
-  any boot that finds a request. What is missing is listed in [ADR
-  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D6a; nothing publishes a request
-  today.
+  any boot that finds a request, but it cannot write an updated board's flash (below). What is
+  missing is listed in [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D6a, and
+  [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) proposes a way. Nothing
+  publishes a request today.
 - **Go back to factory:** flash Terasic's `golden_top_hps.jic` over JTAG. The copy saved at sub-step
   4 is the board's own previous flash; how to program that file from a PC is not written up yet.
 
@@ -593,32 +605,27 @@ SD card for it ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D4
 flash the SDM cannot start from. The board is then dark with any card until the flash is rewritten
 from a PC over the USB-Blaster socket. That always works and nothing is damaged, but it is a PC
 step. There is no fallback copy in the flash to cover this window (Altera's "remote system update"
-layout is not used, [`de25-boot-chain.md`](de25-boot-chain.md) §8.4).
+layout is not used, [`de25-boot-chain.md`](de25-boot-chain.md) §8.4). Cutting the power on purpose in
+this window has not been tried.
 
 **After it.** The SDM reads its firmware and the phase-1 when the chip is configured, which
 normally means at power-on. A plain reboot restarts only the processor, and what it would start
 after a rewrite is not measured (§8). So the script ends by asking the SDM for a full
 reconfiguration from the flash, which Altera describes as similar to a power-on. On the owner's
 board the SDM refuses that request (`0xc`, not ready) on this kind of flash image (**Measured**,
-2026-12-04; ADR 0035 gate B8), so the steady LED and the power cycle are what happens. One more case is
-possible: the SDM accepts, and the board then fails to come back. On the serial console that
-shows as the "written and verified" line followed by silence. The flash was written and checked
-before the restart was asked for, so a power cycle is safe then. Without a console, do not
-infer this from a dark LED alone: whether the LED works at all during this boot is not yet
-checked (above).
+2026-12-04; ADR 0035 gate B8), so the steady LED and the power cycle are what happens. The flash was
+written and checked before the restart was asked for, so unplugging then is safe.
 
 **A board that is already updated.** Altera's image hands the flash to the HPS (step 3), and the
 SDM then refuses `sdmflash` (`0x81`) (**Measured**, 2026-12-04). So the script, and step 8's check
 on every boot, read such a flash with `qspiread` through the HPS's own controller, read-only. On the
 owner's board both reads matched, nothing was written and the boot went on (**Measured**,
-2026-12-08). The card cannot write such a flash. A flash
-written over JTAG may also differ from the card's copy in its firmware bytes, in which case the card
-would rewrite it.
+2026-12-08; #318's board does the same). The card cannot write such a flash: if it holds some other
+image, the script says so and boots on, and only JTAG can change it.
 
 **Proven.** **Measured** on the owner's board, 2026-12-04: the card wrote Altera's image over the
-factory flash and the board came up on it after a power cycle. The write time, the exposed window
-and the LED pattern are not recorded. Detail:
-[`de25-uboot.md`](de25-uboot.md) §14, [ADR
+factory flash and the board came up on it after a power cycle. Not done: a deliberate power cut
+during the write. Detail: [`de25-uboot.md`](de25-uboot.md) §14, [ADR
 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) D4.
 
 ### Step 8. The Menu core and a picture (`de25-boot/core.scr`)
@@ -631,15 +638,15 @@ before Linux starts, as U-Boot does on a DE10:
    install boot the data partition is not built yet, so the installer's copy on the shipped setup
    volume (`mister-payload/menu.rbf` on partition 2) is used.
 2. **Check that it matches the flash.** The script reads the HPS IO hash out of the core and out of
-   the flash (a read through the SDM) and compares them. On a mismatch it skips the load: the SDM
-   would refuse it anyway.
+   the flash and compares them. It tries `sdmflash` first and falls back to `qspiread`. On a
+   mismatch it skips the load: the SDM would refuse it anyway.
 3. **Unpack a picture into memory:** the boot screen, or the "DO NOT POWER OFF" screen on the
    install boot.
 4. **Ask the SDM to load the core,** then enable the bridges between the HPS and the fabric.
 5. **Check what was loaded.** The core's shell must answer with the expected identity and a 50 MHz
    clock. Then the script releases the shell.
 6. **Start the picture.** The core's scan-out block is pointed at the picture in memory and drives
-   HDMI at 1080p. The core's own logic stays in reset until Main releases it.
+   HDMI at 1080p.
 7. **Tell Linux.** `de25.boot_core=loaded` (or `skipped`) is added to the kernel arguments.
 
 Any failure leaves the screen dark and boots on. Linux still starts.
@@ -663,10 +670,12 @@ against the flash image's hash when the card is built), the script and the two p
 **How to tell.** A picture on HDMI a few seconds after power-on, and on serial `DE25: Menu loaded
 and released; picture on`, or a `*** DE25: … ***` line naming the reason it was skipped.
 
-**Proven.** **Built**: every branch of the script ran in a sandbox U-Boot with mocked hardware.
-**Measured** on the owner's board since 2026-12-04: the script, the shell checks and the picture,
-on every boot. Sub-step 2's flash read is refused by the SDM on Altera's image (`0x81`), so it
-falls back to `qspiread` (commit `a2f6161`). Detail:
+**Proven.** **Measured** on the owner's board since 2026-12-04: the script, the shell checks and the
+picture, on every boot. On Altera's image the SDM refuses sub-step 2's first read, so every boot
+prints one `sdmflash` line with `SDM error 0x81` before `qspiread` runs. That line is expected. The
+refusal on a hash mismatch is **Measured** there too: over the factory flash the script skipped the
+load and Linux booted dark (2026-12-04), and it refused again in an ADR 0039 bench run (2026-12-17).
+The other failure branches ran only in a sandbox U-Boot with mocked hardware (**Built**). Detail:
 [`de25-uboot.md`](de25-uboot.md) §15, [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
 
 ### Step 9. U-Boot starts Linux
@@ -681,7 +690,8 @@ arguments:
 
 ```
 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon
-mem=479M uio_pdrv_genirq.of_id=generic-uio de25.boot_core=loaded
+mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0
+de25.boot_core=loaded
 ```
 
 | Argument | Why |
@@ -689,11 +699,14 @@ mem=479M uio_pdrv_genirq.of_id=generic-uio de25.boot_core=loaded
 | `root=/dev/mmcblk0p2 loop=linux/linux.img ro` | the system is a file on the data partition, as on the DE10; stage 1 reads these (step 10) |
 | `mem=479M` | Linux uses only the first 479 MiB of the 1 GiB. The rest is shared with the fabric: the framebuffer, the scaler and core memory |
 | `uio_pdrv_genirq.of_id=generic-uio` | creates the `/dev/mister/*` devices Main reaches the fabric through |
+| `net.ifnames=0` | the network port keeps the name `eth0` |
+| `vt.global_cursor_default=0` | hides the text cursor, which would blink in Main's picture |
 | `de25.boot_core=…` | step 8's outcome |
 
 **Options.** The kernel and the device tree are ordinary files in `/media/fat/linux/`; updating
 the kernel means replacing both, in step with the modules in `linux.img`. A line in
-`/media/fat/linux/u-boot.txt` can set `v=` to add kernel arguments, as on the DE10.
+`/media/fat/linux/u-boot.txt` can set `v=` to add kernel arguments, as on the DE10. The same file
+holds the board's network address (`ethaddr`), which the installer generates once.
 `extlinux.conf` and the fallback copies are ordinary files on partition 1. Editing them is a
 debugging move; a mistake is fixed by restoring the file or re-writing the card. A second card
 image (`sdcard-de25-ext4.img`) boots a plain ext4 root with no `loop=` and no installer, for people
@@ -708,8 +721,8 @@ reaches stage 1, which can repair it.
 fallback, `Found /extlinux/extlinux.conf`, `Retrieving file: /Image`, `Starting kernel ...`. Then
 kernel messages.
 
-**Proven.** The extlinux path: **Measured.** The boot from `linux/` (2026-12-17): hardware run
-owed.
+**Proven.** **Measured**: the extlinux path (#318), and the boot from `linux/` on the owner's board
+(2026-12-17, commit `921fb16`, and the published card of 2026-12-18).
 
 ### Step 10. Linux, stage 1: install the card, or mount the system
 
@@ -744,8 +757,10 @@ DE25 ([`de25-sdcard.md`](de25-sdcard.md) §3).
 **How to tell.** `[init]` and `[installer]` lines on serial; on HDMI, the "DO NOT POWER OFF" picture
 during the install. A failure prints a `BOOT FAILED` or `INSTALLER: FAILED` banner naming the step.
 
-**Proven.** The install and the normal boot: **Measured** on the tester's board, and tested in QEMU
-with a power cut.
+**Proven.** **Measured**: the install and the normal boot, on the tester's board with the first
+version of the installer, and on the owner's board with the current one, which holds the system in
+memory while it formats (2026-12-17). It takes one to two minutes. Power cuts during the install are
+tested in QEMU only.
 
 ### Step 11. The real system and Main
 
@@ -758,7 +773,7 @@ loading it again: it takes over the scan-out block, moves the picture from U-Boo
 own framebuffer (`/dev/fb0`), and releases the core's reset. It reaches the fabric only through
 `/dev/fb0` and the `/dev/mister/*` devices.
 
-Three DE25-only pieces start alongside:
+Three pieces exist only on the DE25. The first two run just before Main, which needs them:
 
 - `de25-fpga-load`, the kernel module that loads cores (step 12);
 - `S12fpga-stage`, which prepares `/run/fpga`, the directory cores are staged in;
@@ -773,7 +788,8 @@ replaced.
 **How to tell.** The menu on HDMI; `de25.boot_core=loaded` in `/proc/cmdline`; a login prompt on
 serial.
 
-**Proven.** Linux to a login prompt: **Measured**. Main on a DE25: **Built**.
+**Proven.** **Measured**: a plain power-on reaches the menu on the owner's board (since 2026-12-04)
+and on the tester's.
 
 ### Step 12. Loading other cores
 
@@ -797,16 +813,21 @@ version or another base design are refused. The rules a host program must keep a
 traffic first, settle afterwards, never read an empty fabric) are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §4.
 
-**What we do.** Ship the loader and two NES cores, each checked against the flash image's hash when
-the card is built.
+**What we do.** Ship the loader and a set of cores (`package/de25-cores`), each checked against the
+flash image's hash when the card is built. The last test card (2026-12-18) has NES, PSX,
+ZX-Spectrum (Mikhail Zhukov's port) and MemTest. The tree has since added SNES, N64 and Minimig
+(Amiga); no published card carries those three yet (2026-12-23).
 
-**Known gap.** The loader itself does not yet compare hashes before asking, and a load the SDM
-refuses through Linux does not return an error: it hangs the kernel's service layer until a reboot
-(**Measured**). Until the loader checks first, offer it only cores known to match.
+**Known gap.** A load the SDM refuses through Linux does not return an error: it hangs the kernel's
+service layer until the board is restarted (**Measured**). Main checks the core's hash against the flash's
+before a load, by the framework's documentation and the project's statement on #318; a refusal by Main has not been shown on a board.
+The loader itself does not check, so from a shell give it only cores known to match. The
+loader does refuse a load while another program has the fabric's registers mapped (commit
+`8e9db5b`).
 
-**Proven.** The loader: **Measured** (cold, after a reboot, and with a missing file), using a
-tester-built core pair. A core loaded over Altera's 26.3 image: not yet. Detail:
-[`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §2 and §12.
+**Proven.** **Measured**: the loader on #318's board (cold, after a reboot, and with a missing
+file), and Main switching cores over Altera's 26.3 image on the owner's board, about two seconds per
+load. Detail: [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §2 and §12.
 
 ---
 
@@ -819,13 +840,14 @@ A board as sold, a freshly written card, and nothing skipped.
 | SDM firmware | Terasic's 25.1.1 | Altera's 26.3 | Altera's 26.3 |
 | Flash image | FPGA-first; Terasic's demo design runs | HPS-first; fabric empty | HPS-first; fabric empty |
 | SPL | Terasic's | Altera's | Altera's |
-| `flash.scr` (step 7) | **saves the old flash, writes the new one, restarts the chip** | the request is gone: does nothing | does nothing |
+| `flash.scr` (step 7) | **saves the old flash, writes the new one, asks for a power cycle** | the request is gone: does nothing | does nothing |
 | `core.scr` (step 8) | not reached | loads the Menu core from the setup volume, shows "DO NOT POWER OFF" | loads `/media/fat/menu.rbf`, shows the boot screen |
 | Linux | not reached | stage 1 runs the installer, then reboots | boots to Main and the menu |
 | HDMI | dark | the install picture | boot screen, then the menu |
-| HPS LED | blinking, then steady (if the factory image drives the pin; not yet checked) | — | — |
+| HPS LED | blinking, then steady | — | — |
+| Takes | about three minutes | one to two minutes | — |
 | Ends with | **the LED goes steady and you power-cycle the board** (the automatic restart is refused, gate B8) | an automatic reboot | — |
-| If power is cut | before the erase: nothing changed. During the write: PC recovery | the install starts again | nothing lost |
+| If power is cut | before the erase: nothing changed. During the write: PC recovery | the install carries on, except in the one short window of step 10: then write the card again | nothing lost |
 
 Variations:
 
@@ -854,9 +876,8 @@ Variations:
   read from TF-A's source). That such a reset reloads only the SPL, and not the SDM's firmware or
   the phase-1, comes from Altera's documentation for the sibling chip families, not for Agilex 5
   itself.
-- **After the flash update, a plain reboot is not enough.** It restarts only the processor, and
-  what it would start after a rewrite is not measured ([ADR
-  0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) gate B8).
+- **After the flash update, a plain reboot is not enough.** It restarts only the processor. Use the
+  power cycle the card asks for.
 - **A fourth kind of restart: a reload requested through the SDM.** The SDM can be asked to
   reconfigure the whole chip from the flash, which Altera describes as similar to a power-on.
   `sdmflash reconfig 0` sends that request, and the flash update ends with it. The SDM refuses it
@@ -872,9 +893,9 @@ Variations:
 - **The board's KEY3 button** is an HPS cold reset (Terasic's manual, Table 3-5), and both flash
   images' Quartus projects define the pin for one (`USE_HPS_COLD_RESET SDM_IO11`). It skips Linux's
   shutdown and the quiesce above; we have not tried it.
-- **Partly checked:** a plain reboot under TF-A v2.16.0 came back on the owner's board (commit
-  `a2f6161`); `reboot` and `reset` are not recorded separately. If one hangs, a power cycle
-  recovers ([`de25-uboot.md`](de25-uboot.md) §14).
+- **`reboot` from Linux works under TF-A v2.16.0** (**Measured**: every install ends in one, on both
+  boards). `reset` at the U-Boot prompt is not recorded on its own
+  ([`de25-uboot.md`](de25-uboot.md) §14).
 
 ## 9. What can be changed, and what it costs to get wrong
 
@@ -899,7 +920,7 @@ Three classes of consequence:
 | `extlinux.conf` | the fallback boot and its arguments | edit or replace on partition 1 | **Card** |
 | The system | `linux/linux.img` on the data partition | replace the file | **Card**; stage 1 prints why it cannot boot |
 | Main | `/media/fat/MiSTer` | replace the file | Harmless: no menu, Linux still up |
-| Cores | what the fabric runs | add cores built for the same base generation | Harmless if matched. A mismatched core is refused, and through Linux that currently hangs the loader until a reboot |
+| Cores | what the fabric runs | add cores built for the same base generation | Harmless if matched. Main is meant to refuse a mismatched core (not shown on a board, step 12). Given straight to the loader, it hangs core loading until the board is restarted |
 
 What **cannot** be changed from the card: the memory timings, the HPS pin setup, the SPL and the SDM
 firmware. They belong to the flash image, and a different one is a new base generation.
@@ -931,25 +952,25 @@ The line-by-line serial checklists are [`de25-uboot.md`](de25-uboot.md) §11 and
 
 ## 11. How much of this is proven
 
-| Step | Measured on a board | Built, not yet run on a board |
+| Step | Measured on a board | Still open |
 |---|---|---|
-| 1 MSEL | boots at `001`; JTAG flashing at `001` | — |
-| 2 SDM firmware | a firmware and core version mismatch is refused; the 26.3 firmware (owner's board) | — |
-| 3 Phase-1 | the factory image is FPGA-first and takes no cores; an HPS-first image takes cores repeatedly; Altera's 26.3 image (owner's board) | — |
-| 4 SPL | Terasic's SPL loads our `u-boot.itb`, 10 of 10; also from the hidden partition; Altera's 26.3 SPL does too (owner's board) | — |
-| 5 TF-A | v2.15.0 with our patch; v2.16.0 (owner's board) | — |
-| 6 U-Boot | the current build, with `sdmflash`, `qspiread` and `preboot`, on TF-A v2.16.0 (owner's board) | — |
-| 7 Flash update | the write over the factory flash; the read of an updated flash with `qspiread` (owner's board) | the LED pattern, the write time and the exposed window, recorded |
-| 8 Menu core and picture | the script, the checks and the picture on every boot (owner's board) | — |
-| 9 Kernel start | yes | — |
-| 10 Stage 1, installer | yes, one card | — |
-| 11 System, Main | Main adopting the Menu core and reaching the menu from a plain power-on (owner's board) | — |
-| 12 Runtime loads | 30 loads with a tester-built pair; our loader; cores over Altera's 26.3 image from Main (owner's board) | the loader's hash check (not written yet) |
-| Resets | a core survives a reboot; a plain reboot under TF-A v2.16.0 and U-Boot reloading the Menu core after it (owner's board); the SDM refuses a reload request on a standard image | a first boot that restarts itself after the flash write ([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)) |
+| 1 MSEL | boots at `001`; JTAG flashing at `001`, on both boards | JTAG flashing at `111` |
+| 2 SDM firmware | a firmware and core version mismatch is refused; the 26.3 firmware runs | — |
+| 3 Phase-1 | the factory image is FPGA-first and takes no cores; HPS-first images take cores repeatedly, Altera's 26.3 included | — |
+| 4 SPL | Terasic's SPL loads our `u-boot.itb`, 10 of 10, also from the hidden partition; Altera's 26.3 SPL does too | our own SPL (ADR 0039, proposed) |
+| 5 TF-A | v2.15.0; v2.16.0 with both patches | — |
+| 6 U-Boot | 2026.10 with `sdmflash`, `qspiread` and `preboot` | — |
+| 7 Flash update | the write over the factory flash; an updated flash is recognised and left alone | a power cut during the write; an end without a power cycle |
+| 8 Menu core and picture | on every boot; a core whose hash does not match is skipped and Linux boots dark | the other failure branches (sandbox only) |
+| 9 Kernel start | from the exFAT `linux/`, and through extlinux | — |
+| 10 Stage 1, installer | fresh installs on both boards | a power cut on a real card (QEMU only) |
+| 11 System, Main | Main adopts the Menu core and reaches the menu from a plain power-on | — |
+| 12 Runtime loads | 30 loads with a tester-built pair; core switches from Main over Altera's 26.3 image | a refusal by Main; a hash check in the loader itself |
+| Resets | a core survives a reboot; U-Boot reloads the Menu core after it; the SDM refuses a reload request on a standard image; an RSU-layout image does restart the board without a power cycle (one bench run, [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) §6) | a first boot that restarts itself |
 
-Every measured row is from one board: #318's, or the owner's where named. The live state table is
-[`de25-nano-overview.md`](de25-nano-overview.md) §4, and the order of the owner's first bench
-sessions is in [`de25-nano-tasks.md`](de25-nano-tasks.md).
+"Measured" means the owner's board, #318's board, or both; the steps say which. The live state table is
+[`de25-nano-overview.md`](de25-nano-overview.md) §4, and the open tasks are in
+[`de25-nano-tasks.md`](de25-nano-tasks.md).
 
 ## 12. Where to read more
 
@@ -960,8 +981,11 @@ sessions is in [`de25-nano-tasks.md`](de25-nano-tasks.md).
 | The boot loader build, the flash-write audit, the two `preboot` scripts in full | [`de25-uboot.md`](de25-uboot.md) |
 | The card's layout, the installer, the serial checklist | [`de25-sdcard.md`](de25-sdcard.md) |
 | Why the flash is rewritten, and the bench gates for it | [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) |
+| The planned next flash layout, with a restart that needs no power cycle (nothing shipped) | [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold), [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (proposed) |
+| Porting a core | [`de25-framework-docs.md`](de25-framework-docs.md), [`de25-porting-lessons.md`](de25-porting-lessons.md) |
 | Base generations and the project's scope | [ADR 0036](decisions/0036-de25-scope-and-base-generations.md), [`de25-quartus.md`](de25-quartus.md) |
 | What a host program needs: loading cores, the address map, video | [`de25-fabric-interface.md`](de25-fabric-interface.md) |
+| How cores load at runtime, as a guide | [`de25-core-loading.md`](de25-core-loading.md) |
 | The core-loading path through the kernel | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) |
 | A user's first boot, and recovery from a PC | [`user/de25-first-boot.md`](user/de25-first-boot.md), [`user/de25-recovery.md`](user/de25-recovery.md) |
 | The DE10-Nano's chain, for contrast | [`boot-chain.md`](boot-chain.md) |

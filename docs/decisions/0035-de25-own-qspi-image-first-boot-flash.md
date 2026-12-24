@@ -1,7 +1,10 @@
 # ADR 0035 — DE25-Nano: our own QSPI image, written once by the first boot
 
-**Status:** Proposed (2026-11-25). The owner agreed the direction on 2026-11-25. **Nothing in the
-tree writes QSPI yet.** Bench gates B0–B7 (§4) confirm or reverse each part. *2026-11-26:* B0 and
+**Status:** Proposed (2026-11-25). *2026-12-23 note:* built and running. The card's first boot writes
+Altera's stock 26.3 image once (D4), and that has run on the owner's board since 2026-12-04; the
+later dated notes below supersede the older ones. Still open: the power-cut campaign (D4), and D6 to
+D6b, now [ADR 0039](0039-de25-own-spl-rsu-flash-from-the-pipeline.md)'s subject. The owner agreed the
+direction on 2026-11-25. Bench gates B0–B7 (§4) confirm or reverse each part. *2026-11-26:* B0 and
 B2 passed on #318's bench, with an HPS-first image built there rather than one of ours (§5), so
 D2 is decided. *2026-11-28:* the owner confirmed self-flash as the user path
 ([ADR 0036](0036-de25-scope-and-base-generations.md) D4). An independent review amended D3 to D6,

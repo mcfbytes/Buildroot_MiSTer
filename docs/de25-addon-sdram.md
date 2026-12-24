@@ -1,10 +1,15 @@
 # MiSTer's add-on SDRAM module on the DE25-Nano
 
-**Status as of 2026-12-16.** Bench notes from one DE25-Nano rev B and one XS-DS v2.9 module, measured
-with a diagnostic MemTest image (MemTest_MiSTer fork, local branch `de25-addon-diag`). Runs 4 (the
+**Status, 2026-12-23: bench notes, not a feature.** MiSTer's plug-in SDRAM module for the DE10-Nano also works on the
+DE25-Nano's GPIO header. No released core uses it: they all use the SDRAM soldered on the board. The framework option
+that puts a core's `SDRAM_*` ports on the header, and the diagnostic image used here, are on branches that are not
+published. The measurements are from one DE25-Nano and one XS-DS v2.9 module, 2026-12-14 to 2026-12-16. Runs 4 (the
 repaired initialisation, at 12 mA and 6 mA) and 5 (a power-cycle recovery test of the second chip)
-are in. The framework side is in the Template fork's
-`docs/DE25-ADDON-SDRAM.md` (branch `de25-addon-sdram`).
+are in.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.1 and
+[`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) for the on-board SDRAM, which is a different part on 1.8 V pins with
+other clean windows; [`de25-memory-interfaces.md`](de25-memory-interfaces.md) for all the memory paths.
 
 ## Short version
 
@@ -270,12 +275,13 @@ Ranked, with what each does to a core's accuracy (none of them changes a core's 
 - **Which memory.** The DE25-Nano has its own SDRAM: two IS42VM16320G, 1.8 V, wired as MiSTer's 128 MB
   module and driven through the same `SDRAM_*` ports. A core uses either the on-board SDRAM or the
   module, chosen at build time. The 1.8 V parts are slower: their tRCD needs two clocks at
-  85.9 MHz, where the DE10 module takes one (NES). A core whose controller depends on the
+  85.9 MHz, where the DE10 module takes one (NES), and they drop a write into a bank that is precharging (N64). Both
+  are fixed for the on-board parts in the released cores. A core whose controller depends on the
   DE10's 3.3 V timing (one-clock ACTIVE to READ, CL2 above 100 MHz) belongs on the module.
-- **What the framework gives.** A build option that puts `SDRAM_*` on JP2 with the pin file above. It
+- **What the framework branch gives** (not published). A build option that puts `SDRAM_*` on JP2 with the pin file above. It
   parks the on-board SDRAM (CKE low, DQM high) and keeps the core's SDRAM clock phase at 180 degrees
   unless the core sets another. The core's `sdram.sv` stays the DE10's.
-- **Cores worth a port test.** SNES (85.909 MHz, CL2, inverted clock, read sampled at CL+1) and
+- **Cores worth a port test** on the module. SNES (85.909 MHz, CL2, inverted clock, read sampled at CL+1) and
   MegaDrive (107.386 MHz, same pattern). By the model, 180 degrees leaves about 1.2 ns (SNES) and
   2.3 ns (MegaDrive) before the read-hold edge.
 - A core whose controller sweeps or trims its phase (none of MiSTer's do) should avoid the window
@@ -283,7 +289,7 @@ Ranked, with what each does to a core's accuracy (none of them changes a core's 
 
 ## Bench files
 
-- MemTest_MiSTer fork, local branch `de25-addon-diag`: the diagnostic image (`rtl/sdram.v` read
+- MemTest_MiSTer fork, branch `de25-addon-diag` (not published): the diagnostic image (`rtl/sdram.v` read
   capture point, `rtl/tester.v` read-only passes, `memtest.sv` control actions), README for the
   probe page.
 - Board scripts: `mtd.sh` (status, phase and clock control through the probe page) and `run4.sh`.

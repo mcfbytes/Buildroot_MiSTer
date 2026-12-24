@@ -2,11 +2,18 @@
 
 The file this document justifies is
 [`board/mister/de25nano/socfpga_agilex5_de25nano.dts`](../board/mister/de25nano/socfpga_agilex5_de25nano.dts),
-a **mainline** board device tree for the Terasic DE25-Nano (Agilex 5) on Linux 7.4-rc5.
+a **mainline** board device tree for the Terasic DE25-Nano (Agilex 5) on Linux 7.4. A device tree
+(DTS in source, DTB when compiled) is the file that tells the kernel which hardware is present, at
+which addresses.
 
-Status as of 2026-12-09. A 7.4-rc4 build of this DTS boots to a login on the tester's board
-(#318, master `c197eff`). Later builds of it have run on the owner's board since 2026-12-04, with
-the new boot path (flash write, U-Boot Menu load, Main on the DE25) **[V]**. The history of this document is in [`de25-history.md`](de25-history.md).
+**Status as of 2026-12-23.** The file is in daily use. It booted to a login on the tester's board on
+2026-11-24 (#318, master `c197eff`) and has run on the owner's board since 2026-12-04, with the
+picture, Main and core loads **[V]**. The desk checks of §2 were last run in full at 7.4-rc3; `dtc`
+was run again on the current file at 7.4 final on 2026-12-23, with no warning of ours. The history
+of this document is in [`de25-history.md`](de25-history.md).
+
+Tags: **[V]** verified, **[I]** inference, **[U]** unverified. `[U2]`, `[U4]` and so on are the
+numbered questions of §7.
 
 A wrong device-tree value does not fail the build, it fails the *board*, and several of the
 mistakes available on this SoC are silent. This document records why each node is the way it
@@ -14,8 +21,11 @@ is, and what was deliberately **not** copied from the three reference trees that
 complete DE25-Nano DTS. Mainline claims are line citations into the kernel source named beside
 them; validation results are from the commands in §1.
 
-Read alongside [`de25-implementation-path.md`](de25-implementation-path.md) §2–§4 and §8,
-[`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §4 and
+Read alongside [`de25-kernel-config.md`](de25-kernel-config.md) (the kernel options),
+[`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §4 (the FPGA nodes) and
+[`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7 (the `/dev/mister` nodes and the
+memory map). "Implementation path" below is the August 2026 desk study
+[`de25-implementation-path.md`](de25-implementation-path.md); the vendor comparison is
 [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md).
 
 ---
@@ -27,7 +37,7 @@ Read alongside [`de25-implementation-path.md`](de25-implementation-path.md) §2�
 | **MAINLINE** | The kernel's `arch/arm64/boot/dts/intel/socfpga_agilex5.dtsi` and the in-tree board file `socfpga_agilex5_socdk.dts`. The base we `#include` and the baseline we compare warnings against. |
 | **TERASIC** | `github.com/terasic/linux-socfpga` @ `de25-nano-6.12.11-lts` — `socfpga_agilex5_de25_nano.dts` (207 lines) + its 1255-line `.dtsi`. The board vendor's own BSP; the SD4HC form. |
 | **ALTERA** | `github.com/altera-fpga/linux-socfpga` @ `socfpga-6.18.20-lts` (`d8e46bd82a1e`) — `socfpga_agilex5_de25_nano.dts` (206 lines) + its `.dtsi`. Altera's cleanup of Terasic's file; the best *wiring* reference. Its `mmc0` is SD6HC and matches ours; its `vqmmc` regulator is not copied (§3). |
-| **PORT** | A third-party DE25-Nano Linux port (6.18.38 + vendor backports), consulted read-only; not public — `socfpga_agilex5_de25_nano.dts` (262 lines) + its 1016-line `.dtsi`. TERASIC plus MiSTer-specific additions. The only tree with an *observed SD boot on real DE25 silicon*. |
+| **PORT** | A third-party DE25-Nano Linux port (6.18.38 + vendor backports), consulted read-only; not public — `socfpga_agilex5_de25_nano.dts` (262 lines) + its 1016-line `.dtsi`. TERASIC plus MiSTer-specific additions. The only one of the four with an observed SD boot on real DE25 silicon when this file was written. |
 
 `OURS` = `MAINLINE` + the board file in this repo. No SoC `.dtsi` is patched: everything is
 authored in the board file, by reference (`&label`) or by path (`&{/firmware/svc}`). No DE25
@@ -42,12 +52,13 @@ Nothing here needs a cross compiler; DTB generation and schema checking are host
 ```sh
 # 0. A private, writable copy of the pinned kernel.  Do NOT use output/build/linux-*;
 #    that is a live build tree.
-mkdir -p /mnt/source/dts-check-work/t3
-tar -xf dl/linux/linux-<pin>.tar.xz -C /mnt/source/dts-check-work/t3/
-cd /mnt/source/dts-check-work/t3/linux-<pin>
+# Run from the repository root; WORK is any scratch directory.
+REPO=$PWD; mkdir -p "$WORK"
+tar -xf dl/linux/linux-<pin>.tar.xz -C "$WORK"
+cd "$WORK/linux-<pin>"
 
 # 1. Drop the board file in and register it.
-cp /mnt/source/Buildroot_MiSTer/board/mister/de25nano/socfpga_agilex5_de25nano.dts \
+cp "$REPO/board/mister/de25nano/socfpga_agilex5_de25nano.dts" \
    arch/arm64/boot/dts/intel/
 sed -i 's#\t\t\t\tsocfpga_agilex5_socdk.dtb \\#\t\t\t\tsocfpga_agilex5_de25nano.dtb \\\n&#' \
    arch/arm64/boot/dts/intel/Makefile
@@ -63,7 +74,7 @@ make ARCH=arm64 HOSTCC=gcc W=2      intel/socfpga_agilex5_de25nano.dtb
 make ARCH=arm64 HOSTCC=gcc W=2      intel/socfpga_agilex5_socdk.dtb
 
 # 4. dtbs_check (dtschema 2026.9).
-source /mnt/source/dts-check-work/venv/bin/activate
+# dtschema in a Python venv: pip install dtschema
 rm -f arch/arm64/boot/dts/intel/socfpga_agilex5_de25nano.dtb \
       Documentation/devicetree/bindings/processed-schema.json
 make ARCH=arm64 HOSTCC=gcc CHECK_DTBS=y intel/socfpga_agilex5_de25nano.dtb
@@ -78,7 +89,10 @@ dtc -I dtb -O dts -o de25nano.decompiled.dts \
 needed: `allnoconfig` satisfies kbuild, and the `%.dtb` rule does not depend on `CC`.
 
 The last full run was at 7.4-rc3, before the `mmc0` speed, OCRAM and video-layout nodes were
-added **[U — not re-run on the current file or at rc5]**.
+added. On 2026-12-23 the current file was compiled against 7.4 final with the kernel's own `dtc`:
+no warnings by default, none from the unit-address and address-cell checks, and the same six
+strict-name warnings as the in-tree SoCDK board **[V]**. `dtbs_check` has not been re-run on the
+current file **[U]**; the binding it warns about is unchanged in 7.4 final.
 
 ---
 
@@ -224,7 +238,7 @@ clock-names = "ciu", "biu";
 ```
 
 None of the binding's `cdns,iocell-*` / `cdns,delay-element-ps` properties is set, so the
-driver's defaults apply **[U — first bench test]**. The `sdhci-caps` base-clock override is
+driver's defaults apply; the card read of §2.8 ran on them **[V #318]**. The `sdhci-caps` base-clock override is
 inert (the quirk ignores the capability's base-clock field) and harmless. The probe-time reset
 means Linux does not depend on U-Boot's PHY state.
 
@@ -280,7 +294,7 @@ named.
 | `fpga_mgr` child | TERASIC/ALTERA (single string) | **changed** | Two-string fallback `"intel,agilex5-soc-fpga-mgr", "intel,agilex-soc-fpga-mgr"`. Binds the **stock** driver: `s10_of_match[]` (`drivers/fpga/stratix10-soc.c`) carries no `.data` and never branches on which entry matched, and OF matching walks the whole list. Costs the five dtbs_check warnings of §2.2; avoids a carried match-table line. |
 | `altr,smmu_enable_quirk` on svc / fpga_mgr | TERASIC | **dropped** | Vendor-live, mainline-inert: zero hits in mainline. It gates SDM DMA setup in *Terasic's* `stratix10-svc.c`. |
 | `interrupts`/`interrupt-parent` on svc | TERASIC | **dropped** | Not in `intel,stratix10-svc.yaml`, not read by mainline's `stratix10-svc.c`. |
-| `hwmon` / `temp_volt` child of svc | TERASIC + PORT | **dropped** | `compatible = "intel,soc64-hwmon"` exists nowhere in mainline. Mainline's `socfpga-hwmon` needs no DT node (the svc driver creates its device) and picks its channel table from the svc compatible (`drivers/hwmon/socfpga-hwmon.c`). Under `intel,agilex-svc` that would be the Agilex 7 table; DE25 kernel patch `0104` selects the Agilex 5 one instead. The driver is off since 2026-12-08 (it wedged the SDM mailbox under polling; [`de25-kernel-config.md`](de25-kernel-config.md) §5.1). |
+| `hwmon` / `temp_volt` child of svc | TERASIC + PORT | **dropped** | `compatible = "intel,soc64-hwmon"` exists nowhere in mainline. Mainline's `socfpga-hwmon` needs no DT node (the svc driver creates its device) and picks its channel table from the svc compatible (`drivers/hwmon/socfpga-hwmon.c`). Under `intel,agilex-svc` that would be the Agilex 7 table; DE25 kernel patch `0104` selects the Agilex 5 one instead. The driver was off from 2026-12-08 to 2026-12-23, because polling it wedged the SDM mailbox; TF-A patch `0003` fixed that and it is on ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1). |
 | `fcs-hal` / `fcs-crypto` children | TERASIC | **dropped** | `intel,agilex5-soc-fcs-hal` is absent from mainline. |
 | `&smmu` status | all three set `okay` | **changed → `disabled`** | The one design divergence from every reference, **and from mainline**, whose dtsi enables the node (`socfpga_agilex5.dtsi` has no `status` on it). ADR 0029 D10, kept by ADR 0034; reasoning in §4. Every `iommus` property is kept and goes inert (§4.3). |
 | **`mmc0`** — `compatible` | ALTERA | **`altr,agilex5-sd6hc`, `cdns,sd6hc`** | The block is a Cadence SD6HC, bound by U-Boot, Altera 6.18 and Linux v7.4 the same way. §2.7. |
@@ -291,7 +305,7 @@ named.
 | `mmc0` `#address-cells`/`#size-cells` | all three | **dropped** | The node has no children (`avoid_unnecessary_addr_size` noise). |
 | `mmc0` `clocks` + `clock-names` | ALTERA | **kept, both entries** | `<&clkmgr AGILEX5_SDMCLK>, <&clkmgr AGILEX5_L4_MP_CLK>` / `"ciu", "biu"`, the SD6HC binding's order. Gate clocks register with `agilex_gateclk_ops` (`clk-gate-s10.c`), which has **no `.enable`/`.disable`**, so enabling is a no-op and `clk_disable_unused()` cannot turn `sdmclk` off. |
 | `mmc0` `iommus` | all three | **kept, inert as shipped** | `&smmu` is disabled, so `of_iommu_xlate()` returns `-ENODEV` and mmc0 DMAs physically. Mandatory the moment `&smmu` is flipped to `okay`. §4.3. |
-| `mmc0` `dma-coherent` | all three | **absent** | First boot treats the SD controller as non-coherent. §4.5. |
+| `mmc0` `dma-coherent` | all three | **absent** | The SD controller is treated as non-coherent. §4.5. |
 | `mmc0` `bus-width = <4>`, `disable-wp` | all three | **kept** | 4-bit microSD, no write-protect switch wired. |
 | `mmc0` `cap-sd-highspeed` | TERASIC + ALTERA (PORT drops it) | **kept** | High speed has two independent enables: this property (`mmc_of_parse()`, `drivers/mmc/core/host.c`) and capability bit 21 (`sdhci.c`). Both are on. §2.8. |
 | `mmc0` `max-frequency` | PORT `25000000` (ALTERA `200000000`; TERASIC none) | **`50000000`** | SD high speed. §2.8. |
@@ -313,7 +327,7 @@ named.
 | `&watchdog0..4 { status = "okay" }` | all three | **kept, all five** | `dw_wdt` sets `WDOG_HW_RUNNING` when it finds the watchdog already started by firmware, and the watchdog core then pets it until userspace opens the device. A watchdog started by the SPL whose node is **disabled** in Linux is never petted and resets the board. Enabling costs a `/dev/watchdogN`; not enabling could cost a boot. |
 | `disable-over-current` on `&watchdog4` | TERASIC → ALTERA → PORT | **dropped** | A copy-paste of the `usb0` property onto a watchdog; meaningless to `snps,dw-wdt`. |
 | `&osc1 { clock-frequency = <25000000> }` | all three | **kept** | MAINLINE declares `osc1` as a `fixed-clock` with `clock-frequency = <0>`; it is the root of the peripheral clock tree, so leaving it at 0 gives a zero rate everywhere downstream. The DE10 question ([`dts-comparison.md`](dts-comparison.md) §4.1) has the opposite answer here: it *does* need setting. |
-| `&qspi` + `flash@0` + partitions | ALTERA only | **dropped** | TERASIC and PORT leave it disabled too. Enabling it exposes the board's QSPI to `/dev/mtd` writes, and the QSPI contents are the board's un-recoverable-without-Quartus state ([`de25-boot-chain.md`](de25-boot-chain.md) §7 row 10), and the QSPI write belongs to U-Boot's first-boot flash step ([`de25-uboot.md`](de25-uboot.md) §14), not to Linux. |
+| `&qspi` + `flash@0` + partitions | ALTERA only | **dropped** | TERASIC and PORT leave it disabled too. Enabling it exposes the board's QSPI to `/dev/mtd` writes, and the QSPI contents are the board's recoverable-only-over-JTAG state ([`de25-boot-chain.md`](de25-boot-chain.md) §7 row 10). The one QSPI write belongs to U-Boot's first-boot flash step ([`de25-uboot.md`](de25-uboot.md) §14), not to Linux. |
 | `mister_fb`, `ascal_scratch`, `x86ram`, `mister_fb_mem` reserved regions | PORT only | **same addresses, our names** | The DTS carries the DE10's tile and UIO names at PORT's addresses. See "The video layout" and [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7. |
 | `&i2c1`'s vendor `status` whitespace, `&mmc` label | — | n/a | We define our own label `mmc0`; the references' `&mmc` label lives in a `.dtsi` we do not patch. |
 
@@ -374,8 +388,10 @@ and `no-map`, which is what `CONFIG_STRICT_DEVMEM=y` needs. Two things the port 
 that this image does not do:
 
 1. **Program the scaler base.** The port's `mister-fb` service waits for its MENU fabric, then
-   writes `0x9E00_0000` to the fbcfg word. Until something writes it, ascal is gated. On this
-   image the step is manual (the `devmem` lines in [`de25-sdcard.md`](de25-sdcard.md) §7).
+   writes `0x9E00_0000` to the fbcfg word. Until something writes it, that port's ascal is gated.
+   On this image the step is manual, and only for that port's cores (the `devmem` lines in
+   [`de25-sdcard.md`](de25-sdcard.md) §7). Cores built on our framework have the base compiled in
+   (since 2026-11-30, commit `12644d8`).
 2. **Load `stratix10_rsu`** for its core switching. Not a layout question; not done here.
 
 ### The svc node — described as `intel,agilex-svc`
@@ -405,7 +421,7 @@ The board file overrides one property of the inherited node and adds the `fpga_m
    7.4 its driver data only adds the PSCI notifier below.
 
 **What it costs.** One node names the wrong SoC family. `socfpga-hwmon` would therefore select
-the Agilex 7 channel table, so that driver is kept off. On 7.4 and later the node also gets a
+the Agilex 7 channel table, so kernel patch `0104` makes it pick the Agilex 5 one. On 7.4 and later the node also gets a
 PSCI notifier that offlines secondary CPUs on a warm reboot only.
 
 **Schema.** `intel,agilex-svc` is in the binding's enum; `iommus` is required only for the
@@ -436,7 +452,8 @@ The file enables `uart1` and leaves `uart0` at MAINLINE's disabled default.
 **Settled `[V]`.** The DE25 **U-Boot** tree closes it independently of any Linux DTS: Terasic's
 public branch (`github.com/terasic/u-boot-socfpga` @ `de25-nano-v2025.01`,
 `arch/arm/dts/socfpga_agilex5_de25_nano.dts:11`) has `serial0 = &uart1`, and `...-u-boot.dtsi`
-sets `stdout-path = "serial0:115200n8"`. The PORT booted Linux over that console.
+sets `stdout-path = "serial0:115200n8"`. The PORT booted Linux over that console, and so does this
+image.
 
 ### Memory
 
@@ -491,7 +508,7 @@ choice.
 Full trace with line citations: [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §3.
 Stock BL31 read at v2.15.0. v2.16.0's `plat/intel/soc/common/socfpga_sip_svc.c` keeps the same
 window, range check and subtraction; its one change is which silicon may request remapper bypass.
-The shipped build is v2.16.0 with patch `0002`.
+The shipped build is v2.16.0 with patches `0002` and `0003`; `0003` does not touch this contract.
 
 | Step | Kernel (7.3 reading) | Stock BL31 on Agilex 5 |
 |---|---|---|
@@ -519,15 +536,16 @@ The `RECONFIG_REQUEST` timeout seen on a 6.18-class driver (implementation path 
 explained by this: it happens before any data submit, and that driver's request timeout was
 300 ms where 7.3 waits 5000 ms (`stratix10-svc-client.h`).
 
-### 4.2 Is the SMMU needed by the hardware? Probably not
+### 4.2 Is the SMMU needed by the hardware? No
 
-- **For SMMU-off:** BL31 has a mode that does not involve the SMMU. Unless a caller asks for
+- **Evidence:** BL31 has a mode that does not involve the SMMU. Unless a caller asks for
   bypass, it programs the SDM address remapper with the DDR base and gives the SDM an address
   relative to it. U-Boot's `fpga load` uses exactly that path with a raw DDR address, and never
   enables the SMMU. Cores load over an HPS-first flash from U-Boot (T1) and from Linux (T3)
   with the SMMU off **[V #318, 2026-11-26]**, and the runtime loader (`package/de25-fpga-load`)
-  passed on the same bench 2026-12-01.
-- **Against:** the vendor kernel refuses to run without the SMMU, and so does v7.4's driver for
+  passed on the same bench 2026-12-01. Every core load on the owner's board since 2026-12-04 runs the
+  same way **[V]**.
+- **What the other drivers say:** the vendor kernel refuses to run without the SMMU, and so does v7.4's driver for
   the agilex5 string. Both are driver policy, not a statement about the hardware.
 
 The silicon is rev B (`POR_1` bit 1 clear, remap registers 0, SMMU off with `GBPA.ABORT` = 0;
@@ -558,7 +576,7 @@ address above bit 39 that a 40-bit-wired controller truncates, and with no trans
 are no IOVAs. Every DRAM address on this board is inside `0x8000_0000..0xBFFF_FFFF` (§3,
 Memory). The v7.4 SD6HC driver data carries the 40-bit DMA mask for the SMMU-on leg (§2.7).
 
-### 4.5 `dma-coherent` — absent for first boot
+### 4.5 `dma-coherent` — absent until measured
 
 `mmc0` has no `dma-coherent`, and `&gmac0` deletes the property it inherits from mainline's
 dtsi ([U2]).
@@ -566,15 +584,15 @@ dtsi ([U2]).
 - **The asymmetry decides it.** `dma-coherent` on a master that is not coherent corrupts data
   silently. Leaving it off a master that is coherent is always correct and only slower, because
   the kernel then does the cache maintenance itself.
-- **Nobody has measured the shape we ship.** Mainline and all three vendor trees assert the
+- **Nobody has measured coherency in the shape we ship.** Mainline and all three vendor trees assert the
   property with the SMMU **on**. We run with it off.
 - **The only DE25 evidence for an untranslated shape is non-coherent.** The public DE25 port, on
   the vendor kernel, runs `gmac0` and the SD controller with no translation and with
   `dma-coherent` deleted. U-Boot also treats its DMA as non-coherent. An earlier port's setup
   notes recorded SD ADMA corruption under `iommu.passthrough=1` after a JTAG load.
 
-A first boot that corrupts the root filesystem is the hardest failure to diagnose, so the
-property stays off. Restoring it on each master is an A/B measurement, not a default ([U2]).
+A boot that corrupts the root filesystem is the hardest failure to diagnose, so the
+property stays off. Both masters work without it. Restoring it on each master is an A/B measurement, not a default ([U2]).
 
 ---
 
@@ -601,9 +619,6 @@ Every difference a node-by-node diff against TERASIC/ALTERA/PORT turns up. D1–
 
 ## 6. What this document does **not** prove
 
-- **That the new boot path works.** It does on the owner's board since 2026-12-04
-  ([`de25-uboot.md`](de25-uboot.md) §14, §15), which is board evidence, not something this
-  document proves.
 - **That `mmc0` DMAs correctly under every shape.** §4.5 takes the safe side on coherency; [U2]
   records what is given up. §4.4's failure mode is out of reach with the SMMU off, which is a
   change of exposure, not a proof.
@@ -611,8 +626,10 @@ Every difference a node-by-node diff against TERASIC/ALTERA/PORT turns up. D1–
   stratix10 service layer hangs it permanently instead of returning an error. U-Boot's
   boot script (`de25-boot/core.scr`) checks the core's HPS IO hash against the flash's before
   loading (`de25-uboot.md` §15).
-- **PHY link.** `phy-mode = "rgmii"` with the delays on the PCB is ALTERA's claim, taken on
-  their authority and cross-checked against the other two references. Not measured.
+- **PHY timing margins.** `phy-mode = "rgmii"` with the delays on the PCB is ALTERA's claim,
+  cross-checked against the other two references. Ethernet works on the owner's board
+  (2026-12-04, commit `81b662d`); its throughput and error rate have not been recorded. The PHY is a
+  KSZ9031RNX by the board manual ([`de25-kernel-config.md`](de25-kernel-config.md) §4.3).
 
 ---
 
@@ -622,7 +639,7 @@ Every difference a node-by-node diff against TERASIC/ALTERA/PORT turns up. D1–
 
 | # | Question | Why it matters | How it is settled |
 |---|---|---|---|
-| **U2** | Are the SDMMC and gmac0 masters cache-coherent **with the SMMU off**? | `dma-coherent` on a non-coherent master is silent data corruption. The vendors' evidence is all SMMU-**on**. The reference DE25 tree's setup guide records ADMA corrupting early SD init under `iommu.passthrough=1` ([`de25-reference-implementation.md`](de25-reference-implementation.md), the "SD host needed capping at 25 MHz" finding). | Shipped non-coherent, so first boot does not depend on the answer. To restore the property: a sustained `dd` round trip with checksum on SD, and a multi-GiB checksummed transfer on Ethernet, each with and without it. |
+| **U2** | Are the SDMMC and gmac0 masters cache-coherent **with the SMMU off**? | `dma-coherent` on a non-coherent master is silent data corruption. The vendors' evidence is all SMMU-**on**. The reference DE25 tree's setup guide records ADMA corrupting early SD init under `iommu.passthrough=1` ([`de25-reference-implementation.md`](de25-reference-implementation.md), the "SD host needed capping at 25 MHz" finding). | Shipped non-coherent, so nothing depends on the answer. To restore the property: a sustained `dd` round trip with checksum on SD, and a multi-GiB checksummed transfer on Ethernet, each with and without it. |
 | **U4** | Does the SD I/O rail need ALTERA's `regulator-gpio` on `portb 3`? | ALTERA wires `vqmmc-supply` to a 1.8 V/3.3 V level shifter; we rely on `no-1-8-v` plus the boot-default state. | Only matters if UHS is ever wanted under Linux. Until then the shifter never switches. |
 | **U5** | `dr_mode` for `usb0` | Unset in all three references, so dwc2 reads OTG capability from the hardware. A MiSTer image wants host mode. | Observe `/sys/class/udc` and whether hubs enumerate; add `dr_mode = "host"` if OTG guesses wrong. |
 | **U6** | Should the root compatible say `terasic,de25-nano`? | Currently claims to be an SoCDK. Nothing on arm64 reads it, but it is wrong. | A one-line upstream patch to `Documentation/devicetree/bindings/arm/altera.yaml`, then a one-line DTS change. |
@@ -635,8 +652,8 @@ Every difference a node-by-node diff against TERASIC/ALTERA/PORT turns up. D1–
 |---|---|---|
 | U1 | Is the console `uart1`? | **Yes [V].** The DE25 U-Boot tree sets `serial0 = &uart1` and `stdout-path = "serial0:…"`, and the PORT booted Linux on that console. See "Console UART". |
 | U3 | Can default speed and the 25 MHz cap be lifted? | **Yes [V #318].** Linux runs SD high speed at 50 MHz on 7.4 (§2.8); U-Boot runs SD high speed too since 2026-12-04, because UHS wedged a SanDisk card ([`de25-uboot.md`](de25-uboot.md) §5.1). |
-| U9 | Does BL31 hand back the svc buffer we think it does? | **Yes, from source (v2.15.0 and v2.16.0):** TF-A answers `0x80400000` with length `0x1C00000` (`plat/intel/soc/agilex5/include/socfpga_plat_def.h`, `plat/intel/soc/common/socfpga_sip_svc.c`), inside `service_reserved` (`0x80000000` + 32 MiB, `no-map`). `memory-region` is dead on mainline: the driver `memremap`s whatever the SMC returns. If a BL31 ever answered outside that region the driver would map live kernel RAM, so on a changed BL31 check `dyndbg='file stratix10-svc.c +p'` against `/proc/device-tree/reserved-memory/svcbuffer@0/reg` before the first load. The shipped v2.16.0 build has not run on a board, so this check belongs to its first boot. |
-| U10 | Can mainline's svc program the fabric, SMMU off, through the patched BL31? | **Yes [V #318].** Over an HPS-first flash: once from U-Boot (T1), 20 loads in a row from Linux plus one after each of 10 warm reboots (30 loads, T3) with the tester's own 25.1.1 pair. `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset. |
+| U9 | Does BL31 hand back the svc buffer we think it does? | **Yes, from source (v2.15.0 and v2.16.0):** TF-A answers `0x80400000` with length `0x1C00000` (`plat/intel/soc/agilex5/include/socfpga_plat_def.h`, `plat/intel/soc/common/socfpga_sip_svc.c`), inside `service_reserved` (`0x80000000` + 32 MiB, `no-map`). `memory-region` is dead on mainline: the driver `memremap`s whatever the SMC returns. If a BL31 ever answered outside that region the driver would map live kernel RAM, so on a changed BL31 check `dyndbg='file stratix10-svc.c +p'` against `/proc/device-tree/reserved-memory/svcbuffer@0/reg` before the first load. The shipped v2.16.0 build runs on the owner's board and loads cores there since 2026-12-04, which it could not do with a wrong buffer window. |
+| U10 | Can mainline's svc program the fabric, SMMU off, through the patched BL31? | **Yes [V #318].** Over an HPS-first flash: once from U-Boot (T1), 20 loads in a row from Linux plus one after each of 10 warm reboots (30 loads, T3) with the tester's own 25.1.1 pair. Main loads cores this way on the owner's board since 2026-12-04. `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset. |
 | U11 | Silicon revision, revision-A workaround bit, SDM remap registers, SMMU reset state? | **Rev B [V, T0 #318]:** `POR_1` bit 1 clear, remap registers 0, SMMU off with `GBPA.ABORT` = 0. |
 | U12 | Does Linux's SDHCI reset at probe clear the SD6HC `HRS`/PHY registers U-Boot programmed? | **Yes [V, T0 #318]:** the reset zeroes `HRS07`/`10`/`16`, and 7.4's driver reprograms them (§2.8). |
 

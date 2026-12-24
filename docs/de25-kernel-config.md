@@ -1,9 +1,18 @@
 # DE25-Nano kernel configuration — the diet, and the shared MiSTer driver set
 
-**Status as of 2026-12-21.** Kernel pin 7.4 (since 2026-12-21; 7.4-rc7 from 2026-12-14), local-only.
-The new boot path has run on the owner's board since 2026-12-04, first on the rc5 pin; which runs
-since then used rc6 or rc7 is not recorded here. 7.4 final has not been booted on hardware. History of how this
-configuration came about is in [`de25-history.md`](de25-history.md).
+This page says what the DE25-Nano's kernel is built from, what each group of options is for, what is
+left out on purpose, and what to re-check when the kernel version moves.
+
+**Status as of 2026-12-23.** Kernel pin 7.4 final, since 2026-12-21. The configuration has booted on
+the tester's board (issue #318) since 2026-11-24 and on the owner's board since 2026-12-04, on 7.4
+release candidates. The sensor test of 2026-12-23 (§4.1) used options and patches added after the
+move to 7.4 final, so 7.4 final has run on the owner's board too **[I: the test record does not
+name the version]**. How the configuration came about is in [`de25-history.md`](de25-history.md).
+
+Neighbours: the patch series is [`linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md),
+the device tree is [`de25-dts-rationale.md`](de25-dts-rationale.md), core loading through the kernel is
+[`de25-fpga-reconfig.md`](de25-fpga-reconfig.md). Tags: **[V]** verified, **[I]** inference,
+**[U]** unverified.
 
 **Files this document describes**
 
@@ -13,13 +22,13 @@ configuration came about is in [`de25-history.md`](de25-history.md).
 | [`board/mister/common/linux-mister.fragment`](../board/mister/common/linux-mister.fragment) | kernel `CONFIG_*` | the **arch-neutral MiSTer personality**, shared: input/HID, Bluetooth, Wi-Fi, USB, sound, filesystems, netfilter, LEDs, RTC. |
 | [`configs/mister_de25nano_defconfig`](../configs/mister_de25nano_defconfig) | Buildroot `BR2_*` | names both of the above (§7); rationale in [`docs/buildroot-config.md`](buildroot-config.md) §6.5. |
 
-The DE10 no-op check script was removed; §6 keeps its method.
+The script that checked the fragment against the DE10 was removed; §6 keeps its method.
 
-> **Kernel pin: 7.4, local-only.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4"` in
-> `configs/mister_de25nano_defconfig`. The DE25 followed the 7.4 -rc line, and now 7.4 final, for v7.4's SD6HC driver and
-> Agilex 5 service path ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
-> The pin stays hand-managed until a board has run a DE25 build, so it is **not managed by
-> Renovate** and is not tied to the RT kernel's `linux-rt.hash`.
+> **Kernel pin: 7.4.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4"` in
+> `configs/mister_de25nano_defconfig`. The DE25 needs v7.4 for its SD6HC (SD card controller) driver and follows
+> its Agilex 5 service path ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
+> The pin is hand-managed: it is **not managed by Renovate** and is not tied to the RT kernel's
+> `linux-rt.hash`, although the RT kernel is on 7.4 too since 2026-12-21.
 > `board/mister/de25nano/patches/linux/linux.hash` is a DE25-local file holding one sha256. For a
 > release (7.4 since 2026-12-21) it is transcribed from kernel.org's signed `sha256sums.asc`; for a
 > cgit `-rc` snapshot it was hand-computed TOFU, because no signed manifest exists. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` stays, because
@@ -28,7 +37,7 @@ The DE10 no-op check script was removed; §6 keeps its method.
 > To move the pin: edit the version, put its sha256 from the `gpg --verify`'d
 > `https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc` into that file (an `-rc` pin:
 > `sha256sum dl/linux/linux-<pin>.tar.gz`), and re-run the patch series
-> (`board/mister/de25nano/linux-patches/README.md`, last section). At 7.4 all 44 patches apply at
+> (`board/mister/de25nano/linux-patches/README.md`, last section). At 7.4 the series applies at
 > zero fuzz and every requested config line survives `olddefconfig` (§8).
 
 ## 1. Why this is a MiSTer kernel and not a distro kernel
@@ -41,20 +50,15 @@ enterprise NICs and media capture, and leaves out what MiSTer needs (`hidraw`, `
 The owner's rule: *most module settings should be the same for driver support between the two
 kernels.* The result, measured:
 
-| | DE25 (7.3, 2026-10-19) [V] | DE10-Nano (6.18) |
+| | arm64 in-tree `defconfig` (what this replaced) | DE25 (7.4, 2026-12-23) [V] |
 |---|---|---|
-| modules (`=m` symbols) | 100 | 92 |
-| installed `.ko.xz` | 98 files, 3.4 MiB | 91 files, 2.23 MiB |
-| kernel image | `Image` 22.0 MB | `zImage` 9.0 MB (lz4) |
+| installed `.ko.xz` | 1,640 files, 90 MB | 120 files: 108 in-tree, 12 out-of-tree |
+| kernel image | 41.9 MB | `Image` 23.8 MB |
 
-The module name sets are identical except for the 7.x-only `rtw89` USB drivers, the DE10-only
-out-of-tree packages, and `ledtrig-timer` (pulled in by 7.3's `RTW89_LEDS`). The image also
-carries the DE10's out-of-tree drivers (xone, rtl8852cu, aic8800), in a 512 MiB rootfs
-(`BR2_TARGET_ROOTFS_EXT2_SIZE`).
-
-At 7.4-rc5 (`output-de25/`, read 2026-12-02) [V]: 109 `=m` symbols; 122 `.ko.xz` files in the
-target, 109 in-tree plus 13 out-of-tree under `updates/`; `Image` 24,162,312 B. The 7.4 module
-name set has not been compared with the DE10's [U].
+The last file-by-file comparison with the DE10 was at 7.3 (2026-10-19): the module name sets were
+identical except for the 7.x-only `rtw89` USB drivers, the DE10-only out-of-tree packages and
+`ledtrig-timer`. It has not been repeated at 7.4 **[U]**. The image also carries the DE10's
+out-of-tree drivers (xone, rtl8852cu, aic8800), in a 512 MiB rootfs (`BR2_TARGET_ROOTFS_EXT2_SIZE`).
 
 ## 2. The split, and the one rule that defines it
 
@@ -64,7 +68,7 @@ name set has not been compared with the DE10's [U].
    │ arm64, Agilex 5 IP, boot     │            │ arm, Cyclone V IP, boot path,│
    │ path, FPGA/SDM stack,        │            │ MiSTer_fb + MiSTer audio,    │
    │ distro-cruft exclusions      │            │ Cyclone V FPGA mgr/bridges,  │
-   │      (66 setting lines)      │            │ AND all of the shared set    │
+   │      (80 setting lines)      │            │ AND all of the shared set    │
    └──────────────┬───────────────┘            │ inline                       │
                   │ merge_config -m            └──────────────┬───────────────┘
                   ▼                                           ┆ does NOT consume
@@ -72,11 +76,11 @@ name set has not been compared with the DE10's [U].
    │ board/mister/common/linux-mister.fragment      │ ┄┄┄┄┄┄┄┄┘
    │ input/HID · Bluetooth · Wi-Fi · USB · sound ·  │
    │ filesystems · netfilter · LEDs · RTC · block · │
-   │ modules · diagnostics      (434 setting lines) │
+   │ modules · diagnostics      (435 setting lines) │
    └────────────────────────────────────────────────┘
 ```
 
-Line counts are `grep` counts of setting lines on 2026-12-02. Base and fragment share **no**
+Line counts are `grep` counts of setting lines on 2026-12-23. Base and fragment share **no**
 symbol: one home per symbol, so the Buildroot merge emits no warnings by construction.
 
 At the time the fragment was written, 404 of its 409 lines appeared verbatim in the DE10's own
@@ -100,7 +104,7 @@ from being a silent no-op on one board (§9).
 
 ## 3. The shared fragment, subsystem by subsystem
 
-434 setting lines. Section numbers below match the section banners in the file.
+Section numbers below match the section banners in the file.
 
 ### 3.1 Core kernel personality (§1 of the file)
 `SYSVIPC`, `HIGH_RES_TIMERS`, the `TASK*`/`TASKSTATS`/`PROFILING`/`RELAY` accounting set,
@@ -223,7 +227,7 @@ Both boards carry 0010–0014 (the DE25's entries are symlinks into the DE10's s
 the corresponding line becomes a silent no-op on that board**, because `olddefconfig` discards
 unknown symbols without a word.
 
-The *behavioural* HID patches both boards carry (0016–0019, 0022–0024, 0032–0035, 0037–0042) add
+The *behavioural* HID patches both boards carry (0016–0019, 0022–0024, 0032–0035, 0037–0039, 0042, 0073) add
 no Kconfig symbols and need no lines of their own.
 
 ### 3.11 USB host (§12)
@@ -267,7 +271,7 @@ Samsung-symlink behaviour on both boards), `NTFS3_FS=m`, `FUSE_FS` + `CUSE`, `FS
 `ISO9660`/`JOLIET`/`ZISOFS`/`UDF` for CD images, `AFFS_FS` for Amiga media, `TMPFS`,
 `CONFIGFS_FS`, `# CONFIG_DNOTIFY is not set`, the NFS client (ADR 0022) and CIFS/SMB
 ([`netfs-parity.md`](netfs-parity.md), [`samba-parity.md`](samba-parity.md)), and the full NLS
-codepage set.
+codepage set. `NFSD` is explicitly off, so a package cannot turn the NFS server on (2026-12-04).
 
 `NLS_UTF8` is **not optional** with exfat: its default `iocharset` is `utf8`, and a missing
 codepage fails the **mount at runtime**, not the build.
@@ -296,7 +300,7 @@ oops is strictly worse than one that panics loudly.
 
 ## 4. The DE25 base: what is on, and why
 
-Section numbers match the banners in `board/mister/de25nano/linux.config`. 66 setting lines.
+Section numbers match the banners in `board/mister/de25nano/linux.config`.
 
 | § | Group | Notes |
 |---|---|---|
@@ -313,9 +317,11 @@ Section numbers match the banners in `board/mister/de25nano/linux.config`. 66 se
 | 10 | Ethernet MAC | `STMMAC_ETH` + `STMMAC_PLATFORM` + `DWMAC_SOCFPGA`, all `=y`. `DWMAC_SOCFPGA` is `default ARCH_INTEL_SOCFPGA` but tristate, so it would follow `STMMAC_ETH` to `=m` without these lines. Plus a **temporary** PHY driver set (§4.3). |
 | 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` on with `linux-patches/0104`, `0105` and TF-A patch 0003. See §4.1. |
 | 12 | low-speed IP | `GPIO_DWAPB`, `I2C_DESIGNWARE_CORE`/`_PLATFORM`, `DW_WATCHDOG`, and the SPI group (`SPI`, `SPI_DESIGNWARE`, `SPI_DW_MMIO`, `SPI_SPIDEV`, `SPI_MEM` off). |
-| 13 | USB controller | `USB_DWC2` + `USB_DWC2_HOST`. `usb0@10b00000` is `compatible = "snps,dwc2"` with a `usb-nop-xceiv` phy (`socfpga_agilex5.dtsi:161-163,483-492`): **dwc2, not dwc3, not xhci**. |
+| 13 | USB controller | `USB_DWC2` + `USB_DWC2_HOST`. `usb0@10b00000` is `compatible = "snps,dwc2"` with a `usb-nop-xceiv` phy (`socfpga_agilex5.dtsi:161-163,483-492`): **dwc2, not dwc3, not xhci**. The same section turns on three `rtw89` USB Wi-Fi drivers that exist only in 7.x (8852AU, 8852CU, 8922AU), so they cannot be in the shared fragment. |
 | 14 | `/dev/mem` policy | `STRICT_DEVMEM=y`, a sentinel for the arm64 default (§5.1). |
 | 15 | `/dev/mister`, HPS key | see §4.x. |
+| 16 | crypto | the arm64 Crypto Extensions drivers for AES and GHASH (§3.16). |
+| 17 | Bluetooth | `BT_HCIBTUSB_QCOM` (§3.6). |
 
 ### 4.1 The traps in the FPGA group
 
@@ -375,16 +381,18 @@ The block at `mmc@10808000` is a Cadence SD6HC. At 7.4 the board DTS binds `altr
 and programs the PHY per speed mode itself, so Linux does not inherit U-Boot's PHY state.
 `MMC_SDHCI_CADENCE=y` builds `sdhci-cadence-core.o` + `sdhci-cadence-phy-v6.o`; there is no
 separate symbol. The board DTS runs the card at SD high speed, 50 MHz (`max-frequency`,
-`cap-sd-highspeed`), with a caps mask for SDR50 tuning and the base-clock field. The DTS document
-records both the PHY reset at probe and 50 MHz high speed as verified on #318's bench [V]
+`cap-sd-highspeed`), with a caps mask for SDR50 tuning and the base-clock field. Both the PHY reset at
+probe and 50 MHz high speed were verified on #318's bench [V]
 ([`de25-dts-rationale.md`](de25-dts-rationale.md) §2.7, §2.8, U3, U12).
 
 ### 4.3 The temporary PHY driver set
 
-No tree names the Ethernet PHY fitted to this board. The shared fragment builds `MARVELL_PHY` and
-`MICREL_PHY`. The DE25 base adds five more, **marked temporary in the file**: `REALTEK_PHY`,
-`AT803X_PHY`, `DP83867_PHY`, `MICROSEMI_PHY`, `VITESSE_PHY`. These are the gigabit copper PHY
-drivers Terasic's own config builds in (`=y`) besides Micrel (`de25-nano.config` in
+The board's Ethernet PHY is a **KSZ9031RNX**, by Terasic's rev B user manual, fig. 3-12
+([`de25-clocks-inventory.md`](de25-clocks-inventory.md) §1). Its driver is `MICREL_PHY`, which the
+shared fragment already builds. Nobody has recorded the PHY ID a board reports **[U]**, so five more
+drivers are still in the DE25 base, **marked temporary in the file**: `REALTEK_PHY`, `AT803X_PHY`,
+`DP83867_PHY`, `MICROSEMI_PHY`, `VITESSE_PHY`. They were added on 2026-11-17, when no source we had
+named the part. They are the gigabit copper PHY drivers Terasic's own config builds in (`=y`) besides Micrel (`de25-nano.config` in
 `terasic/linux-socfpga`, branch `de25-nano-6.12.11-lts`). That config builds Marvell, Broadcom
 and a few others as modules; a part from that second group would need its own line. Its other
 built-in PHY drivers are left out as a judgement **[I]**: Aquantia and Marvell 10G are
@@ -394,9 +402,9 @@ Rockchip driver is for an SoC-internal PHY, and `FIXED_PHY` is not a PHY chip.
 - **Why it matters.** With a matching driver, `phy-mode = "rgmii"` is applied to the PHY, which is
   how the vendor kernel runs it. With only the generic driver the PHY keeps its strap defaults,
   which may or may not match the board.
-- **How to prune.** On first boot, run `cat /sys/bus/mdio_bus/devices/*/phy_id` and
-  `readlink /sys/class/net/eth0/phydev/driver`. Keep the one driver that bound and delete the
-  rest. If it is Marvell or Micrel, delete all five.
+- **How to prune.** On a running board, run `cat /sys/bus/mdio_bus/devices/*/phy_id` and
+  `readlink /sys/class/net/eth0/phydev/driver`. If the Micrel driver bound, as the manual says it
+  should, delete all five lines.
 - **Cost.** The five lines turn on exactly those five drivers plus one helper, `QCOM_NET_PHYLIB`.
 
 ### 4.4 Clock gates are whatever U-Boot left
@@ -564,12 +572,12 @@ drivers would bind and then fail at `request_firmware()`.
 
 * The selection lives in `package/mister-firmware/Config.in`, the layer shared by every board's
   image stack and by no kernel-only stack. `DE25NANO_FRAGMENTS` includes it, so the DE25 gets the
-  identical 31 symbols with no second copy to keep in step (`docs/buildroot-config.md` §12, per-symbol
+  identical symbols with no second copy to keep in step (`docs/buildroot-config.md` §12, per-symbol
   calls in §12.2).
 * `xow-firmware` (`depends on BR2_PACKAGE_XONE`) is selected with xone by
-  `package/mister-drivers`, which `configs/mister_de25nano_defconfig` enables. The 7.4-rc5 target
-  carries `xow_dongle.bin`.
-* `/lib/firmware` in the 7.4-rc5 `output-de25/` target is 71 MB (`du`, 2026-12-02). File-for-file
+  `package/mister-drivers`, which `configs/mister_de25nano_defconfig` enables. The target
+  carries `xow_dongle.bin` (2026-12-23).
+* `/lib/firmware` in the image is 79 MB (`du`, 2026-12-23). File-for-file
   parity with the DE10's tree has not been re-checked since the 2026-09-03 measurement [U].
 * The DE10 is unaffected: its resolved configuration and CI toolchain fingerprint are identical
   (`docs/buildroot-config.md` §11 and §12.3).
@@ -602,15 +610,15 @@ cat board/mister/de25nano/linux.config board/mister/common/linux-mister.fragment
   while read -r l; do grep -qxF "$l" .config || echo "DROPPED: $l"; done
 ```
 
-**Current result, 7.4-rc5: all 500 setting lines (66 base + 434 fragment) appear verbatim in the
-Buildroot build's resolved config (`output-de25/build/linux-7.4-rc5/.config`, checked 2026-12-02);
-all 42 patches apply unchanged (2026-11-30)** [V]. Earlier pins gave the same result (zero dropped
-on 7.2.2, 7.2.3, 7.3, 7.3.4 and 7.4-rc3/rc4). `merge_config.sh` prints no "redefined" warning,
+**Current result, 7.4 final: all 506 lines requested on 2026-12-21 appear verbatim in the Buildroot
+build's resolved config, and the patch series applies with no fuzz** [V]. Every earlier pin from
+7.2.2 on gave the same result. The lines added to `linux.config` on 2026-12-23 are not in that
+count; run the check again when that work settles. `merge_config.sh` prints no "redefined" warning,
 because base and fragment share no symbol (§2). At 7.2.2 the resolved config differed between a
 scratch tree and the Buildroot build only in toolchain-identity symbols (`CC_VERSION_TEXT`,
 `GCC_VERSION`, `AS_VERSION`, `LD_VERSION`, `CC_HAS_*`).
 
-Resolved facts on the DE25, in the same 7.4-rc5 config [V]:
+Resolved facts on the DE25, read in the 7.4 build's config on 2026-12-23 [V]:
 
 * The §5.1 exclusions (`EFI`, `PCI`, `VIRTUALIZATION`, `COMPAT`, `DRM`) are `not set`, and there
   is no `CONFIG_ACPI*` line at all. `MEDIA_SUPPORT=m` (from the fragment).
@@ -670,27 +678,13 @@ is otherwise silent.
    together ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
 9. **DE25: the SD6HC driver.** Confirm `mmc0` still binds `altr,agilex5-sd6hc` and check whether
    the dtsi has gained an `mmc` node.
-10. **DE25: confirm RSU, hwmon and any FCS symbol are still off** in the resolved config, and check
+10. **DE25: confirm RSU and any FCS symbol are still off** in the resolved config, and check
     whether the service driver has started creating further child devices on its own. It already
     creates RSU and hwmon without a DT node; an upstream FCS client would arrive the same way,
-    gated only by Kconfig.
-11. **DE25: prune the temporary PHY set** (§4.3) once the PHY ID has been read.
+    gated only by Kconfig. **hwmon is on**: check that `0104` and `0105` still apply, that the
+    sensors read plausible values, and that core loads still work while something reads them.
+11. **DE25: prune the temporary PHY set** (§4.3) once a board's PHY ID has been read.
 12. **DE25: `FB_MISTER=y` and the `0001`/`0070`/`0103` stack.** Confirm `FB_MISTER` resolved `=y`
     (a dropped `0001` makes it a silent no-op), the three patches apply at `-F0`, and
     `MiSTer_fb.o` still builds with no `NO_IRQ` (arm32-only) and with `MEMREMAP_WC`, never `_WT`,
     on arm64.
-
-## 11. CI wiring
-
-The DE10 no-op check needed a configured, built kernel tree (it used that tree's own
-`scripts/kconfig/conf` and `merge_config.sh`), so it did not belong in the lint job, which runs on
-a bare checkout. If the script is re-created (§6):
-
-* **Where:** the DE10 image build job, as a step after the kernel is built. `output/build/linux-[0-9]*/`
-  is then unique, so the script needs no arguments.
-* **Cost:** two `conf --olddefconfig` runs plus a `diff`: a few seconds, no compilation, no
-  download, no cache impact.
-* **Developer machines** with several kernel trees under `output/build/` fail closed by design and
-  need `--tree`.
-* **RT variant:** `--tree output/build/linux-rt-*`, only worth adding if the RT kernel adopts the
-  fragment.

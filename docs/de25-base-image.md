@@ -1,9 +1,10 @@
 # DE25-Nano base design — retired
 
-**Retired 2026-12-02.** This repo no longer holds FPGA sources. `fpga/de25-base/` (our HDMI and
-scan-out RTL, its Icarus testbenches, and the Quartus container tooling) was removed after
-`1487d75`; `git show 1487d75:fpga/de25-base/...` recovers any file, and this page's full text is
-`git show 1487d75:docs/de25-base-image.md`.
+**History. Retired 2026-12-02; nothing here is current except the links.** For what the board boots
+today, read [`de25-boot-guide.md`](de25-boot-guide.md). This repo no longer holds FPGA sources.
+`fpga/de25-base/` (our HDMI and scan-out RTL, its Icarus testbenches, and the Quartus container
+tooling) was removed after `1487d75`; `git show 1487d75:fpga/de25-base/...` recovers any file, and
+this page's full text is `git show 1487d75:docs/de25-base-image.md`.
 
 **Why.** The base design existed to give the board a phase-1 image of our own with a picture
 before Linux. Both jobs went elsewhere:
@@ -22,5 +23,6 @@ before Linux. Both jobs went elsewhere:
   bitstream with video follows: [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
 - Which Quartus, the licences, the containers and hash test 1:
   [`de25-quartus.md`](de25-quartus.md).
-- The HDL itself, and hash test 2's remaining legs, belong with the shell and the core template,
-  in their own repositories (ADR 0036 D2, as amended).
+- The HDL itself belongs with the shell and the core template, in their own repositories (ADR 0036
+  D2, as amended). [`de25-framework-docs.md`](de25-framework-docs.md) lists where they and their
+  documents are.

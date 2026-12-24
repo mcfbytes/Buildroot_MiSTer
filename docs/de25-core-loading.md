@@ -6,10 +6,10 @@ needed a reboot, and why this project loads them as files from the SD card inste
 first (§1 to §5) and a dated log second (§6). It links to the documents that hold the evidence and
 does not repeat their detail.
 
-**Status as of 2026-12-09.** The path works on the owner's board: from a plain power-on, U-Boot
-loads the Menu core and shows a picture, Main takes it over, and Linux loads other cores (NES was
-played) **[V]**. The open problem is the *first* flash write, which ends with a manual power cycle
-(§7).
+**Status, 2026-12-23.** The path works and is in routine use on the owner's board. From a plain power-on, U-Boot
+loads the Menu core and shows a picture, Main takes it over, and Main loads every other core from the card **[V]**.
+The open problem is the *first* flash write, which ends with a manual power cycle (§7). To port a core, start at
+[`de25-porting-lessons.md`](de25-porting-lessons.md); this page explains its step 3.
 
 **Tags**, as in the other DE25 documents: **[V]** verified on a board (whose is named) or against a
 source line; **[S]** built, or run in simulation or a sandbox; **[I]** inference; **[U]**
@@ -198,11 +198,14 @@ the SDM refuses that (generation 1 gives the HPS the flash, §7), with `qspiread
 command through the HPS's own QSPI controller (U-Boot patch `0004`, commit `a2f6161`). No write
 verb exists in either path at runtime ([`de25-uboot.md`](de25-uboot.md) §4.3).
 
-The same check in Linux, before a runtime load, is not written yet (task D2.11). It matters more
+At runtime the check is the host's: the framework's documentation says the card's loader, Main, checks each core's
+hash against the flash first ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md)), and the project
+said so on #318. A refusal by Main has not been shown on a board. The kernel module
+does not check, so a file written to it by hand goes to the SDM as it is (task D2.11). It matters more
 there: a load the SDM refuses through Linux hangs the kernel's service layer for good instead of
 returning an error ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12.4).
 
-### 4.4 TF-A patch `0002`
+### 4.4 TF-A patches `0002` and `0003`
 
 `board/mister/de25nano/patches/arm-trusted-firmware/0002-plat-intel-agilex5-fpga-config-address-contract.patch`
 fixes the two BL31 bugs of §3.3 in one file: `FPGA_CONFIG_WRITE` accepts the window BL31 itself
@@ -212,6 +215,10 @@ bypass, so vendor kernels keep working against the same BL31
 mainline's unmodified `stratix10-svc` and `stratix10-soc` drivers program the fabric, the SMMU
 stays off, and no DE25-specific kernel patch is on this path. The #318 tester confirmed their BL31
 carried it (2026-12-01) **[V]**.
+
+`0003-plat-intel-mailbox-sensor-requests-and-core-loads.patch` (2026-12-23, `155003f`) keeps Linux's sensor
+requests and core loads from breaking each other in the SDM's mailbox (§4.8), and asks up to four times, 100 ms
+apart, when the SDM refuses to start a configuration.
 
 ### 4.5 `de25-fpga-load` instead of overlays
 
@@ -255,11 +262,20 @@ Steps 5 to 7 are the shell's contract ([`de25-fabric-interface.md`](de25-fabric-
 | Our loader: cold load 2180 ms; first load after a warm reboot 2791 ms; four more 2106 ms each; a missing file returns `-ENOENT` and leaves the fabric untouched | #318, 2026-12-01, a 1,581,056 B core | **[V]** |
 | `S2F/LWS2F bridge enable: Timeout hdskack` from BL31 on the first load after a warm reset (it reconfigures a fabric that survived the reset); later loads clean; every such load reached "operating" | #318 | **[V]**, unexplained |
 | The Menu core loads from U-Boot with a picture on every boot, and a plain power-on reaches the MiSTer menu | owner's board, 2026-12-04 to 2026-12-08 (commits `ed51419`, `0392ec9`; [`de25-uboot.md`](de25-uboot.md) §15) | **[V]** |
+| The SDM's temperature and voltage sensors, read without pause for 25 minutes, with core loads in between: 58 of 58 loads passed | owner's board, 2026-12-23 (`155003f`) | **[V]** |
 | Separately compiled cores (Menu, NES, PSX, MemTest) load over Altera's stock phase-1; NES's Castlevania played | owner's board, 2026-12-04 to 2026-12-07 (commits `0392ec9`, `cb79538`, `c36d311`) | **[V]** |
+| The later cores (ZX-Spectrum, SNES, N64, Minimig) load the same way | owner's board for SNES, N64 and Minimig, #318's for ZX-Spectrum; 2026-12-15 to 2026-12-21 (commits `6691467`, `653d20a`, `a9b5394`, `618b0e8`, `e28d83a`) | **[V]** |
+| Our loader's own time for NES and PSX: 2115 to 2125 ms | owner's board, 2026-12-04 | **[V]** |
 | A refused load through Linux hangs the service layer (D-state in `kthread_stop`) | #318, 2026-12-01 | **[V]**; cause **[I]** |
 | Cores that use the fabric LPDDR4B add 1.19 s of memory calibration after each load | owner's board, 2026-12-06 ([`de25-memory-interfaces.md`](de25-memory-interfaces.md)) | **[V]** |
 
-Not measured: a core switch from Main on the owner's board, timed; the split of the 2.1 s between
+**The sensor fault, explained.** On 2026-12-08 the SDM sensor driver was turned off, because polling it stopped core
+loads until a power cycle. The cause was in BL31, not in the SDM. BL31 answered "not ready yet" with an error, so Linux gave the
+request up and BL31 kept it. After 32 of those the queue was full for good, and core loads use the same queue. A sensor
+request during a load also left the load hanging. Patch `0003` fixes both and refuses sensor requests while a
+core loads. The driver is on again since `155003f`.
+
+Not measured: a whole core switch from Main's menu, timed; the split of the 2.1 s between
 the card read, the copy and the SDM ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §6.3).
 
 **Why §3.5 did not repeat here [I].** The AXE5 hang and the port's warm-reboot SError did not
@@ -278,7 +294,7 @@ that nothing touches a bridge window during a load.
 | Writes to the flash | at every core switch | none | once, at the first boot |
 | Fabric at power-on | the Menu, from the flash | the Menu, from the flash | empty until U-Boot loads the Menu |
 | Kernel needs | vendor FCS mailbox driver | none beyond boot | mainline FPGA manager + a small module |
-| Firmware needs | the port's BL31 changes | stock | BL31 patch `0002` |
+| Firmware needs | the port's BL31 changes | stock | BL31 patches `0002` and `0003` |
 | Pairing risk | low: images are built with the flash | as ours | managed: one base generation and a hash check before the boot load |
 
 ## 6. Log
@@ -301,7 +317,13 @@ Dates are commit dates; SHAs are on master.
 | 2026-12-04/05 | ADR 0037 (generation 2: SDM-owned flash, RSU layout) accepted, then on hold: G1 and G2 pass, G3 fails with Altera's SPL; the owner stays on Altera's stock generation 1 | `9083b15`, `b031e94`, `037c3d6` |
 | 2026-12-05 | A second Main loading beside a running one wedged CPU1; the loader now refuses a load while another process maps a fabric window | `8e9db5b` |
 | 2026-12-07 | NES core on the card; Castlevania played | `c36d311` |
-| 2026-12-08 | The SDM hwmon driver turned off: polling it wedged the SDM mailbox that core loads use, until a power cycle. The flash update reads an HPS-owned flash with `qspiread` and boots on; on the board both reads matched and nothing was written | `094130d`, `15c64cc`, `ba60434`, `35a6038` |
+| 2026-12-08 | The SDM hwmon driver turned off: polling it wedged the SDM mailbox that core loads use, until a power cycle (explained and fixed 2026-12-23, §4.8). The flash update reads an HPS-owned flash with `qspiread` and boots on; on the board both reads matched and nothing was written | `094130d`, `15c64cc`, `ba60434`, `35a6038` |
+| 2026-12-14 | One package, `package/de25-cores`, holds every core on the card except the Menu | `d581039` |
+| 2026-12-15 | Route A: PSX and MemTest rebuilt with their clocks on the fixed 50 MHz pin; Main v0.7.5 sets the pixel clock per video mode; ZX-Spectrum, a third party's core, joins the card | `3b04b52`, `dbf73e8`, `6691467` |
+| 2026-12-16 | Menu and NES on route A; U-Boot accepts route-A shells (capabilities `0x19F`); Main v0.7.7 keeps 1080p60 on older shells | `53a9a23`, `09c35ab` |
+| 2026-12-17 | The kernel boots from `linux/` on the exFAT partition, beside `menu.rbf` | `921fb16` |
+| 2026-12-18 to 12-21 | SNES, N64 and Minimig pinned in `package/de25-cores` | `653d20a`, `a9b5394`, `618b0e8`, `e28d83a` |
+| 2026-12-23 | The sensor and core-load fault found and fixed in BL31 (TF-A patch `0003`); sensors on again | `155003f` |
 
 ## 7. Current limits
 
@@ -326,10 +348,9 @@ board (§4.8). What is open:
    (2026-12-05).
 4. **The first write has a power-cut window.** Between the erase and the end of the write, a cut
    needs a JTAG reflash. The window is not yet measured (ADR 0035 gate B4).
-5. **No pairing check in Linux** (D2.11): §4.3. Until it exists, a wrong core given to the loader
-   can hang the service layer until a reboot.
-6. **Unexplained:** the `hdskack` timeouts after a warm reset (§4.8), and the hwmon mailbox wedge
-   (commit `094130d`; cause not isolated).
+5. **No pairing check in the kernel module** (D2.11): §4.3. A wrong core written to the loader by hand
+   can hang the service layer until a reboot (seen 2026-12-01 and 12-02; not tried again since).
+6. **Unexplained:** the `hdskack` timeouts after a warm reset (§4.8).
 
 ## 8. For core and Main developers
 

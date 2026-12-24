@@ -1,10 +1,15 @@
 # DE25-Nano PSX core: porting its SDRAM controller, and why it is not a "memory swap"
 
-**Status as of 2026-12-05.** Working notes from the owner's bench. With the changes described here
-the core boots on the DE25-Nano (fork `mcfbytes/PSX_MiSTer`, branch `de25-psx-cl3`). It then ran
-at about 37% speed, which the SDRAM path does not explain: the cause was the core's video clock,
-a PLL that never locked ([`de25-core-clocks.md`](de25-core-clocks.md)). Line numbers refer to the
-fork's `rtl/sdram.sv` at commit 02be685 unless another file is named.
+**Status, 2026-12-23: done, and released.** This is a worked example. It covers how a controller that takes requests from a
+slower clock was moved to the DE25-Nano's SDRAM, what failed, and how it was found. The released PSX core
+(`de25-psx-20261215`) uses the last form below: the DE10's timing at CAS latency 2 (CL2). It has played on the board
+since 2026-12-06. The sections before "Back to the DE10's timing" describe the earlier forms, as of 2026-12-05.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there; section 3.1 has the SDRAM faults of the
+other cores), [`de25-memory-interfaces.md`](de25-memory-interfaces.md) (every memory path),
+[`de25-core-clocks.md`](de25-core-clocks.md) (the clocks). **For a new port, go to the
+[checklist](#checklist-for-porting-a-mister-cores-sdram-controller-to-this-board).** Line numbers refer to the fork's
+`rtl/sdram.sv` at commit 02be685 unless another file is named.
 
 ## Short version
 
@@ -16,13 +21,17 @@ fork's `rtl/sdram.sv` at commit 02be685 unless another file is named.
   latency 2 at a 9.85 ns cycle.
 - The DE25-Nano's SDRAM (two IS42VM16320G-6, 1.8 V mobile SDRAM; grade read off the owner's
   board) is rated for a 10 ns cycle at CL2. At 9.85 ns the datasheet asks for CL3. That is one extra 3x cycle per read, and because of where it
-  falls it costs a whole 1x cycle.
+  falls it costs a whole 1x cycle. The release runs CL2 all the same: the DE10's access cost was the requirement, and CL2
+  tested clean on the board.
 - On the board, requests that arrived while the controller was busy were lost. The core hung with
   a black screen. Replacing the request latch with one that does not depend on the 1x/3x phase
   marker fixed the hang.
 - The core's PLL is not the cause of the lost requests. The DE25 PLL produces the same integer-related, zero-phase clocks as
   the DE10 PLL, and the timing analyzer treats the crossing as synchronous on both. Why the
   original latch missed on this board is not yet established.
+
+- NES later turned out not to be a plain swap: its one-clock ACTIVE-to-READ gap corrupts data on these chips
+  (2026-12-07, next section).
 
 ## Why NES was a memory swap
 
@@ -44,7 +53,12 @@ clock boundary. A request cannot be missed, because a level stays up until it is
 The cycle is 11.64 ns, which is inside the IS42VM16320G-6's CL2 limit (10 ns minimum). The
 controller stays at CL2. What had to change was the board side: 1.8 V pins, registers in the I/O
 cells, a tristate built from separate out/enable registers, and the phase of the SDRAM clock,
-which was found by measurement (+90 degrees for this core).
+which was found by measurement.
+
+**Corrected 2026-12-07.** That build played, but it was not clean. The controller issues READ one clock after ACTIVE
+(11.6 ns). The DE10's modules take it; these chips want about 18 ns, and data was corrupt at every phase, the +90
+degrees first chosen included. The release waits two clocks, at 208 degrees
+([`de25-memory-interfaces.md`](de25-memory-interfaces.md) section 1).
 
 ## What the PSX controller assumes
 
@@ -126,8 +140,8 @@ has nothing to do with the SDRAM ([`de25-core-clocks.md`](de25-core-clocks.md)).
 | | DE10-Nano (Cyclone V) | DE25-Nano (Agilex 5) |
 |---|---|---|
 | PLL | fractional PLL, direct mode | IOPLL, integer-N, direct mode |
-| 1x / 2x / 3x | 33.8688 / 67.7376 / 101.6064 MHz | 33.8542 / 67.7083 / 101.5625 MHz |
-| Output dividers from one VCO | 1x : 2x : 3x | 72 : 36 : 24 from 2437.5 MHz |
+| 1x / 2x / 3x | 33.8688 / 67.7376 / 101.6064 MHz | 33.8688 / 67.7376 / 101.6064 MHz (+0.05 ppm) in the release, from two PLLs in cascade; 33.8542 / 67.7083 / 101.5625 MHz in the builds described here |
+| Output dividers from one VCO | 1x : 2x : 3x | 66 : 33 : 22 in the release; 72 : 36 : 24 from 2437.5 MHz in these builds |
 | Phase of 1x, 2x, 3x | 0 ps each | 0 ps each |
 | SDRAM clock | separate output | fourth output, 3x shifted |
 
@@ -149,50 +163,42 @@ From the IS42VM16320G datasheet, -6 grade:
 | Access time from clock | 8 ns | 5.5 ns |
 
 `clk_3x` is 9.846 ns. The upstream controller is fixed at CL2 (its comment says "2 for < 100MHz,
-3 for >100MHz", and it uses 2). On the DE25 the fork selects CL3:
-
-```verilog
-`ifdef MISTER_DE25
-localparam CAS_LATENCY = 3'd3;
-`else
-localparam CAS_LATENCY = 3'd2;     // 2 for < 100MHz, 3 for >100MHz
-`endif
-```
+3 for >100MHz", and it uses 2). The fork's first working builds selected CL3 on the DE25. The release is back at 2, and
+the macro `MISTER_DE25_SDRAM_CL3` selects 3 for a bench build.
 
 **Measured margin.** A MemTest port to this board (fixed clock, build-time CAS latency) ran 131 full
 passes over all 128 MB at 101.5625 MHz, CL2, SDRAM clock at 180 degrees, with no error, on one
 board at room temperature. A PSX build at CL2 boots and renders the BIOS menu without corruption.
-So CL2 at this clock works on that board, 1.5% outside the rating; it is a bench choice, not a
-datasheet one.
+So CL2 at this clock works on that board, 1.5% outside the rating; it rests on the bench, not on the
+datasheet. The current MemTest release ran 263 passes in 28 minutes at 101.606 MHz without an error (2026-12-15).
 
 ### Checking a board: MemTest
 
 The card carries a MemTest core (`_Utility/MemTest`) so that a user can check this on their own
-board. It tests the board's SDRAM at exactly the PSX core's setting: 101.5625 MHz, CL3, the SDRAM
-clock at 180 degrees, through the same pins and I/O registers.
+board. It tests the board's SDRAM at exactly the PSX core's setting: 101.606 MHz, CL2, the SDRAM
+clock at 180 degrees, through the same pins and I/O registers (`de25-memtest-20261215`).
 
-- **Why CL3 and not the stricter CL2.** A test at CL2 is outside the chip's rating, so a board
-  that failed it would not be faulty and might run the PSX core without error. At CL3 a pass
-  means the setting the PSX core uses works, and a failure means it does not.
+- **CL2 at this clock is just outside the chip's rating.** So a board that fails is not necessarily faulty, but the
+  PSX core cannot be trusted on it.
 - **What it cannot show.** MemTest has its own SDRAM controller. It proves the chips, the solder
   joints, the 1.8 V bank, the clock and its phase. It does not exercise the PSX core's controller.
 - **Running it.** Open the menu, choose Utility, then MemTest. The test starts by itself. The
   clock is fixed, so Up, Down and auto mode do nothing; Enter, A or Start restarts the test.
 - **Reading it.** The screen shows minutes run, the clock (about 101 MHz), the memory size (3),
   passes and failures. It is a pass while the passes counter climbs and failures stays at 0. One
-  pass covers all 128 MB and takes about 3 s (22 passes a minute, measured on the CL2 build).
+  pass covers all 128 MB and takes about 3 s (22 passes a minute).
   Run it 10 minutes for a quick check, or 1-2 hours to be sure, with the board as warm as it
   gets in use.
 - **A failure** means this board's SDRAM cannot hold that timing, so the PSX core cannot be
   trusted on it.
 
 Source: fork `mcfbytes/MemTest_MiSTer`, branch `de25-memtest`; `MEMTEST_CL` in `memtest_DE25.qsf`
-selects the CAS latency. A bench build (`de25-memtest-diag`) also puts the result in scan-out
-word 11, `{0xE7, passes 7:0, errors 15:0}`, for runs nobody watches.
+selects the CAS latency. Testers that drive another core's own controller are on the branches `de25-memtest-nesctl`,
+`-snesctl` and `-n64ctl`.
 
 The read-capture shift registers are sized from `CAS_LATENCY`, so the capture point moves by one
 cycle without further edits. The SDRAM clock is the 3x clock shifted by 4923 ps (180 degrees).
-That value is a board measurement for this core, as the NES value was for that one. The two are
+(4921 ps in the release.) That value is a board measurement for this core, as the NES value was for that one. The two are
 not the same, and neither is derived from constraints: the SDRAM pins are registered in the I/O
 cells and are not constrained in the SDC.
 
@@ -201,10 +207,10 @@ fabric registers, separate output and output-enable registers, and a clock-forwa
 
 ### DDR3 behind a bridge
 
-Video RAM and sound RAM live in DDR3. On the DE10 the core talks to the HPS memory port. On the
-DE25 it goes through an Avalon-to-AXI bridge with clock-crossing FIFOs, shared with the scaler,
-where the core is the lowest-priority client. Single reads take noticeably longer. This does not
-affect the hang described below, but it matters for speed.
+Video RAM and sound RAM live in DDR3 on the DE10. In the builds described here they went through the shared port to
+the HPS's memory, behind the scaler. The release keeps them in the fabric's own memory, `DDRAM2`. Single reads take more
+than twice as long as on the DE10 on either path ([`de25-ddr-latency.md`](de25-ddr-latency.md)). This does not affect the
+hang described below.
 
 ## How the failure presented
 
@@ -292,7 +298,7 @@ Two things add up in the committed fix. The toggle is registered on `clk_1x`, wh
 request by a whole 1x cycle before the 3x side can see it. The flops add three more 3x cycles.
 With CL3 the ready flag is then raised exactly on a 1x edge, so it is seen a full cycle later.
 
-The last row is now the fork's working tree, built and run on the board: it boots to the BIOS menu.
+The last row was built and run on the board next: it boots to the BIOS menu.
 It drops the 1x toggle and samples the pulse itself with a single flop:
 
 ```verilog
@@ -310,7 +316,7 @@ edge, back to where the DE10 design has it.
 ### Back to the DE10's timing: take the edge in the idle state, at CL2
 
 The one-flop path is still one 3x cycle later than the DE10, and CL3 is one more. A third form
-removes both. It keeps the DE10's idle-state test (serve a request in the very cycle the 3x clock
+removes both, and is the one that was released (PSX 1abe287). It keeps the DE10's idle-state test (serve a request in the very cycle the 3x clock
 sees it) but tests the pulse's rising edge instead of the pulse and the marker:
 
 ```verilog
@@ -328,8 +334,9 @@ again, and `MISTER_DE25_SDRAM_CL3` selects 3 for a bench build.
 
 This was simulated against the DE10 controller text, both driven by the same 300,000 random
 requests over 10 million 3x cycles: every SDRAM pin and every output is the same in every cycle.
-The counts are the DE10's (4, 5 and 2). The simulation says nothing about the board: whether CL2
-holds at 9.85 ns is the margin question above, and a run on the board is still owed.
+The counts are the DE10's (4, 5 and 2). The board run followed on 2026-12-06: a game plays with picture and sound,
+savestates work, and the save-room freeze that remained turned out to be a synthesis difference, not the SDRAM
+([`de25-synthesis-differences.md`](de25-synthesis-differences.md)).
 
 ## What is still open
 
@@ -364,19 +371,24 @@ trap on the way are in [`de25-core-clocks.md`](de25-core-clocks.md).
 
 1. Count the clocks in the controller. One clock with level requests is a memory swap. A
    controller on a multiple of the core clock that takes pulses is not.
-2. Look for a phase marker (`clk1xToggle`, `clkNxIndex`, a divider that is compared across
+2. **Check the command timing against the datasheet, before any phase sweep.** ACTIVE to READ or WRITE (tRCD) needs
+   about 18 ns: two clocks at 85.9 MHz. No READ or WRITE may go to a bank with an auto precharge pending. The DE10's
+   modules forgive both, these chips do not, and no clock phase fixes either: NES failed on the first, N64 on the
+   second ([`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.1).
+3. Look for a phase marker (`clk1xToggle`, `clkNxIndex`, a divider that is compared across
    domains). Each use is a place where a pulse must be seen exactly once.
-3. Check the CAS latency against the datasheet at the controller's clock. For the IS42VM16320G-6:
+4. Check the CAS latency against the datasheet at the controller's clock. For the IS42VM16320G-6:
    CL2 down to 10 ns, CL3 down to 6 ns (a -5 part: CL2 down to 8 ns). Then check where the extra cycle lands relative to the
    slower clock.
-4. Check whether the read-capture delay follows the CAS latency parameter or is written as
+5. Check whether the read-capture delay follows the CAS latency parameter or is written as
    constants.
-5. Find the SDRAM clock phase by measurement, per core. Do not carry it over from another core or
+6. Find the SDRAM clock phase by measurement, per core, with a tester that wraps the core's own controller. Do not carry it over from another core or
    from the DE10's value.
-6. Check what happens if one request is lost. If nothing times out, a single miss looks like a
+7. Check what happens if one request is lost. If nothing times out, a single miss looks like a
    dead core.
-7. Check which RAMs are in DDR3 and how much the core depends on DDR3 latency.
-8. Keep generated-clock relationships in the SDC. Do not cut the paths between the related core
+8. Check which RAMs are in DDR3 and how much the core depends on DDR3 latency
+   ([`de25-ddr-latency.md`](de25-ddr-latency.md)).
+9. Keep generated-clock relationships in the SDC. Do not cut the paths between the related core
    clocks; the design needs them timed.
-9. Measure the core's real speed early, not by feel: time a fixed event (the BIOS menu) and count
+10. Measure the core's real speed early, not by feel: time a fixed event (the BIOS menu) and count
    frames from the scaler's frame header. Memory latency changes are easy to over-credit.

@@ -7,6 +7,10 @@ Decision 6, not to any build work yet.
 **Amended by:** [ADR 0036](0036-de25-scope-and-base-generations.md) (Proposed 2026-11-28) —
 Decision 6's bare developer OS becomes the first stage, not the deliverable, and work toward a
 card that boots MiSTer no longer waits for an upstream framework.
+*Status note, 2026-12-23:* the DE25 lives in this repository as Decision 1 says. Since 2026-12-01 the
+card carries a prebuilt Main and the Menu core. The cards published so far are `de25-test-*`
+pre-releases; no `de25-YYYYMMDD` release, `db-de25nano.json` or DE25 updater (Decision 4) exists yet.
+Current state: [`docs/de25-nano-overview.md`](../de25-nano-overview.md).
 **Impact (when acted on):** `configs/`, `board/mister/`, `scripts/` (board
 parameterization), `.github/` (a manual DE25 lane), `docs/` (this plan suite).
 **Related:** [ADR 0021](0021-rt-kernel-first-class-ci.md) (the variant machinery this

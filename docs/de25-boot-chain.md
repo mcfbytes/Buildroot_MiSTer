@@ -1,46 +1,51 @@
 # DE25-Nano boot chain — QSPI, SD, and what can brick or strand a board
 
-**Status as of 2026-12-09.** The new path (flash write, U-Boot Menu load, picture, Main on the
-DE25, TF-A v2.16) has run on the owner's board since 2026-12-04; the flash write ends with a power
-cycle, because the SDM refuses the reload (§0, ADR 0037 §1). Bench evidence below is from #318's
-tester unless noted. How cores load, as a guide: [`de25-core-loading.md`](de25-core-loading.md). How the plan evolved:
-[`de25-history.md`](de25-history.md).
+**What this covers.** The evidence for each link of the DE25-Nano's boot, and the register of
+everything that could leave a board unable to start. **New to this board?** Read
+[`de25-boot-guide.md`](de25-boot-guide.md) first: it explains the same chain in plain language, step by
+step, with the options at each step.
 
-Tags: **[V]** verified against a named source or a bench result, **[U]** unverified (what is
-missing is named), **[P]** plan, **[S]** a source says so, **[I]** inference. Decisions:
-[ADR 0027](decisions/0027-de25-nano-multi-board-readiness.md),
-[ADR 0034](decisions/0034-de25-fpga-service-path.md),
-[ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md),
-[ADR 0036](decisions/0036-de25-scope-and-base-generations.md). The DE10 baseline this is
-contrasted against: [`boot-chain.md`](boot-chain.md). The chain as a table:
+**Status as of 2026-12-23.** The chain runs on two boards, the owner's and #318's. The first-boot flash
+write has run once over a factory flash (the owner's board, 2026-12-04). It ends with a power cycle,
+because the SDM refuses the reload (§0, ADR 0037 §1). Bench evidence below is from #318's tester
+unless noted. How cores load, as a guide: [`de25-core-loading.md`](de25-core-loading.md). The boot
+loader in detail: [`de25-uboot.md`](de25-uboot.md). The card: [`de25-sdcard.md`](de25-sdcard.md). How
+the plan evolved: [`de25-history.md`](de25-history.md).
+
+Tags: **[V]** verified against a named source or a bench result, **[U]** unverified (what is missing
+is named), **[P]** plan, **[S]** a source says so, **[I]** inference. Decisions: [ADR
+0027](decisions/0027-de25-nano-multi-board-readiness.md), [ADR
+0034](decisions/0034-de25-fpga-service-path.md), [ADR
+0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md), [ADR
+0036](decisions/0036-de25-scope-and-base-generations.md), [ADR
+0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold), [ADR
+0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (proposed). The DE10 baseline this
+is contrasted against: [`boot-chain.md`](boot-chain.md). The chain as a table:
 [`de25-nano-overview.md`](de25-nano-overview.md) §3.
-
-**New to this board?** Read [`de25-boot-guide.md`](de25-boot-guide.md) first. It explains the same
-chain in plain language, step by step, with the options at each step. This page is the evidence
-ledger and the risk register behind it.
 
 The goal (ADR 0036): a user writes an SD card, powers on and reaches the MiSTer menu, with no PC
 step. JTAG is the recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 
-## 0. The chain as it stands (2026-12-02; board results to 2026-12-09)
+## 0. The chain as it stands (2026-12-23)
 
 | Link | State |
 |---|---|
-| Kernel | 7.4 (local pin since 2026-12-21; the board runs to 2026-12-09 were on 7.4-rc5) |
-| TF-A | v2.16.0 with our patch 0002 (FPGA service path, ADR 0034). The tester confirmed on 2026-12-01 that the BL31 in their loads carried it **[V]** |
-| U-Boot | 2026.07. Our `u-boot.itb` is on the card's hidden FAT p1 (type `0x1c`). The root is `linux/linux.img` on the exFAT p2 |
-| SPL | Before the first-boot write: Terasic's factory SPL (`2025.01-gd0f8813fd6bf`), which loads our `u-boot.itb` by name: 10 of 10 cold boots **[V]**. After it: the SPL inside Altera's 26.3 image, which loads our `u-boot.itb` on every boot **[V, owner's board, 2026-12-04]**; the tester's own 25.1.1 GHRD SPL did too **[V]**. Our own SPL is deferred (ADR 0035 gate B6) |
+| Kernel | 7.4 (local pin since 2026-12-21; the published test cards to 2026-12-18 carry 7.4-rc7 or older) |
+| TF-A | v2.16.0 with patch 0002 (FPGA service path, ADR 0034) and patch 0003 (SDM mailbox: sensor requests and core loads, 2026-12-23, bench-tested on the owner's board **[V]**; [`de25-uboot.md`](de25-uboot.md) §8). The tester confirmed on 2026-12-01 that the BL31 in their loads carried 0002 **[V]** |
+| U-Boot | 2026.10 since 2026-12-04 (Buildroot 2026.11), with four patches. Our `u-boot.itb` is on the card's hidden FAT p1 (type `0x1c`). The root is `linux/linux.img` on the exFAT p2 |
+| SPL | Before the first-boot write: Terasic's factory SPL (`2025.01-gd0f8813fd6bf`), which loads our `u-boot.itb` by name: 10 of 10 cold boots **[V]**. After it: the SPL inside Altera's 26.3 image, which loads our `u-boot.itb` on every boot **[V, owner's board, 2026-12-04]**; the tester's own 25.1.1 GHRD SPL did too **[V]**. Our own SPL is not built into any flash image; ADR 0039 proposes it |
 | QSPI | Written once, by U-Boot on the card's first boot (§6). Ran on the owner's board over the factory flash, 2026-12-04 **[V]**. Generation 1 then hands the flash to the HPS, so the SDM refuses `QSPI_OPEN` (`0x81`) and the card cannot write it again (ADR 0037 §1) |
 | Base generation 1 (candidate) | Quartus Prime Pro 26.3.0 Build 114. Altera baseline `terasic-de25-nano-devkit/baseline-a55`, tag `QPDS26.3_REL_BASELINE_PR`, commit `8d88fc5`. HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374` in a core `.rbf` (at `0x200348` in the flash) |
 | Every boot | U-Boot's preboot runs `de25-boot/core.scr`, which loads the Menu core (§2 step 5) **[V, owner's board]** |
 | Main | A prebuilt Main (`package/de25-main`, static aarch64) ships as `/media/fat/MiSTer`. It adopts the Menu core U-Boot loaded **[V, owner's board]** |
-| Menu core | `package/de25-menu-core`, release `de25-menu-20261207` from the Menu_MiSTer fork. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
-| Runtime loader | `package/de25-fpga-load` passed on #318's bench 2026-12-01 (cold, after a warm reboot, missing file) **[V]**; Main loads cores through it on the owner's board **[V]**. The pairing check is not done (task D2.11) |
+| Menu core | `package/de25-menu-core`, release `de25-menu-20261216` from the Menu_MiSTer fork. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
+| Runtime loader | `package/de25-fpga-load` passed on #318's bench 2026-12-01 (cold, after a warm reboot, missing file) **[V]**; Main loads cores through it on both boards **[V]**. Main checks the pairing before a load, by the framework's documentation and the project's statement on #318; a refusal by Main has not been shown on a board. The loader itself does not check (task D2.11). It refuses a load while another process maps a fabric window (`8e9db5b`) **[V, owner's board]** |
 | HDL in this repo | None. The scan-out block's register map and rules are in [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
 
 Hash tests ([`de25-quartus.md`](de25-quartus.md) §5): test 1 passed 2026-11-28. Test 2 passed
 partly (a framework core keeps the hash, 2026-11-30). Separately built cores (Menu, NES, PSX,
-MemTest) load over Altera's stock phase-1 on the owner's board **[V]**.
+MemTest, ZX-Spectrum) load over Altera's stock phase-1 on a board, which is the leg test 2 still
+owed **[V]**.
 
 **Bench facts that still hold [V].**
 
@@ -51,14 +56,18 @@ MemTest) load over Altera's stock phase-1 on the owner's board **[V]**.
 | Does a core load over an HPS-first flash? | Yes: once from U-Boot; 20 in a row from Linux, plus one after each of 10 warm reboots (30 loads) with the tester's own 25.1.1 pair. Each core came from the same compile as its phase-1 |
 | Does a warm reset keep the fabric image? | Yes. A power cycle clears it. With an HPS-first image nothing configures the fabric at power-on, so a boot-time core needs an explicit load |
 | Does the Programmer version matter? | Yes. After a flash with the 26.3.0 Programmer, 25.1.1 cores were refused (`0xf0010056`). The same `.jic` flashed with the 25.1.1 Programmer fixed it. The SDM refuses a core built for a different SDM firmware version even with a matching hash. Flash with the generation's Programmer version |
-| Must MSEL move to `111` to flash over JTAG? | No, on one board: both of the tester's `.jic` flashes used the on-board USB-Blaster III at the factory `001`. Whether `111` fails was not tried |
-| Device name | `A5EB013BB23BE4SCS`, JTAG ID `0x4362C0DD` (one board) |
+| Must MSEL move to `111` to flash over JTAG? | No: the tester's two `.jic` flashes and the owner's recovery drill (2026-12-04) all ran at the factory `001`. `111` was not tried |
+| Device name | `A5EB013BB23BE4SCS` (#318's board); JTAG ID `0x4362C0DD` on both boards |
+| Which JTAG device is the FPGA? | Device 1 with the SPL stopped or looping; device 2 when an HPS-first image's SPL is running, because the HPS debug port is then device 1 (ADR 0037 §5). Run `jtagconfig --enum` first **[V, owner's board]** |
+| Does the 26.3 Programmer accept Terasic's `golden_top_hps.jic`? | Not on the owner's board (2026-12-04): it refused before writing, because it expected JTAG ID `0xC362C0DD` for the device that file names. A readback of the same flash, made with 26.3, programmed fine. The 25.1.1 Programmer was not tried there **[V, owner's board]** |
 | Does a load work through Linux when the SDM refuses it? | No error comes back: the stratix10 service layer hangs permanently. Check the pairing before loading |
 | Bridge enable | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset |
-| Reboots after a flash | The SDM refuses the reload request (`sdmflash reconfig 0`) with `0xc` on the factory image and on generation 1 **[V, owner's board, 2026-12-04]** (ADR 0037 §1), so the script ends by asking the user to power-cycle |
+| Reboots after a flash | The SDM refuses the reload request (`sdmflash reconfig 0`) with `0xc` on the factory image and on generation 1 **[V, owner's board, 2026-12-04]** (ADR 0037 §1), so the script ends by asking the user to power-cycle. On an RSU-layout image the reset path works: TF-A sends the slot offset at `reset` and the board restarts from it (one run, ADR 0039 §6 R2) **[V, owner's board, 2026-12-17]** |
 
-Test pre-releases (not user releases): `de25-test-20261128` and `de25-test-20261202`. The DE25
-release workflow (`de25-build.yml`) had its first, unpublished run on 2026-12-02.
+Test pre-releases (not user releases): `de25-test-20261128`, `-20261202`, `-20261208`, `-20261215`
+and `-20261218`, all built locally. The DE25 release workflow (`de25-build.yml`) ran twice on
+2026-12-02. The first run failed in the build. In the second the build, the card check and the
+packaging passed and the QEMU leg failed. Nothing was published.
 
 **Sources.** Terasic DE25-Nano User Manual rev. 2025-09-05 (*UM*); Altera Agilex 5 E-series GHRD
 Linux boot examples, rel-25.1 (*GHRD*); RocketBoards "Building Bootloader for Agilex 5"
@@ -82,16 +91,17 @@ writes Altera's stock 26.3 DE25-Nano image once, through the SDM, after saving t
 (§6, ADR 0035 D4). Routine use never writes QSPI. Nothing else we ship may: not U-Boot's
 environment, not Linux, not an updater (§5, §7). The DIP switches stay at the factory default.
 
-**RSU is not used [V for the sizing].** Altera's RSU example uses a 2 Gbit flash with three 16 MB
-application slots; one slot is the DE25-Nano's whole flash (§8.4). The factory image occupies
-about 3.3 MiB, so a fallback slot would fit by size, but the factory layout is not an RSU
-layout and RSU cannot protect the write that converts it (ADR 0035 D6). The one write is
-therefore protected by the gates in §6 and the JTAG recovery, not by RSU.
+**RSU is not used.** RSU (Remote System Update) is Altera's flash layout with a fallback image and
+update slots. An RSU image with two slots builds for this 16 MiB flash and boots on the owner's
+board (§8.4), but no card writes one. The factory layout is not an RSU layout, and RSU cannot
+protect the write that converts it (ADR 0035 D6). The one write is therefore protected by the gates
+in §6 and the JTAG recovery, not by RSU.
 
-**Recovery needs a PC [V].** JTAG through the on-board USB-Blaster III with Quartus Programmer, the
-correct board revision's package and an archived copy of the image (vendor URLs rot). The
-published `golden_top_hps.jic` restores the factory image (*GSG*); the current flow restores the
-generation's `.jic` instead ([`user/de25-recovery.md`](user/de25-recovery.md)).
+**Recovery needs a PC [V].** The owner's drill on 2026-12-04 took 31 s. The route is JTAG through
+the on-board USB-Blaster III with Quartus Programmer, the correct board revision's package and an
+archived copy of the image (vendor URLs rot). The published `golden_top_hps.jic` restores the
+factory image (*GSG*); the current flow restores the generation's `.jic` instead
+([`user/de25-recovery.md`](user/de25-recovery.md)).
 
 ## 2. Boot chain, link by link
 
@@ -142,12 +152,12 @@ generation's `.jic` instead ([`user/de25-recovery.md`](user/de25-recovery.md)).
 6. **Linux** boots: U-Boot's `bootcmd` loads `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb`
    from the exFAT p2 (as on the DE10) and boots them with `CONFIG_BOOTARGS ${de25_boot} ${v}`; if
    either is missing (the install boot, the ext4 card, recovery) it runs distro boot, where
-   `extlinux.conf` on p1 names p1's `Image` and DTB (2026-12-17; hardware run owed for the exFAT
-   branch). The root is `linux/linux.img` on the exFAT p2, loop-mounted by stage 1. Main adopts the Menu core: it takes over `RUN` and the
-   scan-out and moves `BASE` to fb0 at `0xA000_1000`. It uses `/dev/fb0` and the `/dev/mister`
-   UIO nodes (`ddr-aperture` for its three 8 MiB slots), never `/dev/mem`. Before reboot or
-   shutdown the fabric DDR master is stopped (the installer runs `boot-core quiesce`;
-   `/etc/init.d/S13fabric-quiesce` at shutdown).
+   `extlinux.conf` on p1 names p1's `Image` and DTB. Both branches ran on the owner's board
+   (2026-12-17, `921fb16`) **[V]**. The root is `linux/linux.img` on the exFAT p2, loop-mounted by
+   stage 1. Main adopts the Menu core: it takes over `RUN` and the scan-out and moves `BASE` to fb0
+   at `0xA000_1000`. It uses `/dev/fb0` and the `/dev/mister` UIO nodes (`ddr-aperture` for its
+   three 8 MiB slots), never `/dev/mem`. Before reboot or shutdown the fabric DDR master is stopped
+   (the installer runs `boot-core quiesce`; `/etc/init.d/S13fabric-quiesce` at shutdown).
 7. **Linux reconfigures the fabric at runtime** through the SDM mailbox: `stratix10-soc` FPGA
    manager, `COMMAND_RECONFIG`, full or partial
    (`include/linux/firmware/intel/stratix10-svc-client.h`, `drivers/fpga/stratix10-soc.c`)
@@ -172,7 +182,7 @@ raw-partition lore in [`boot-chain.md`](boot-chain.md) §2 does not transfer.
 | Installer payload (`mister-payload/`) | SD, the shipped FAT p2 `MISTERSETUP`; removed by the install | ours, per release |
 | Menu core `menu.rbf`, `menu.json` | `/media/fat` on exFAT p2; on the install boot, `mister-payload/` on the shipped p2 | ours, per release |
 | Rootfs | `linux/linux.img` on exFAT p2 | ours, per release |
-| Main | `/media/fat/MiSTer` | prebuilt, per release |
+| Main and the cores | `/media/fat/MiSTer`, and `_Console/`, `_Computer/`, `_Utility/` | prebuilt (`package/de25-main`, `package/de25-cores`), per release |
 
 Board facts (*UM* p.9, §3.2, §3.8.4): 128 Mbit (16 MB) QSPI, ASx4, named `SEC_Device(MT25QU128)` in
 Terasic's `flash.cdf` **[V RP-A]**; USB-Blaster III on board (USB-C); 1 GB LPDDR4 on the HPS (the
@@ -183,7 +193,7 @@ reading `u-boot.itb` (step 4), not a second SDM path (§8.1).
 
 The device name the board carries: *UM* p.8 and the demo `flash.cdf` print `A5EB013BB23BE4SR1`;
 the Terasic BSP record and #318's board read `A5EB013BB23BE4SCS`, which Altera's baseline also
-targets. The owner's board is the second data point **[U]**. It matters when choosing which
+targets. The owner's board has the same JTAG ID as #318's. It matters when choosing which
 `.jic` to program (§7 row 14).
 
 ## 4. MSEL and the QSPI plan
@@ -198,10 +208,10 @@ targets. The owner's board is the second data point **[U]**. It matters when cho
 There is no SD/MMC scheme on this board. Whether Agilex 5 silicon has one is **[U]** (813773's
 body is 403-blocked) and does not change the answer.
 
-**The plan [P, ADR 0035].** We ship our own QSPI content: Altera's stock 26.3 image (HPS-first
-phase-1, SDM firmware, SPL) with our `u-boot.itb` on the card. It is written by the card's first
+**What ships [V, ADR 0035].** The card brings the QSPI content: Altera's stock 26.3 image (HPS-first
+phase-1, SDM firmware, SPL), with our `u-boot.itb` on the card. It is written by the card's first
 boot, once. What that costs us: DDR, pinmux and the SPL are Altera's, and any change to them is a
-new base generation (ADR 0036), not a card release. Our own SPL is deferred (gate B6).
+new base generation (ADR 0036), not a card release.
 
 **Pinned to Altera [V].** We do not control DDR timings, pin assignments or the SPL's FIT policy.
 The one interface we control is a FIT named `u-boot.itb` on the FAT boot partition. The factory
@@ -233,19 +243,21 @@ by §7 row 5.
 - **DDR is not ours.** Our U-Boot must not re-init or re-tune DDR; the handoff is inside the QSPI
   bitstream **[V RB-boot]**.
 - **Only the first-boot write touches QSPI, by any mechanism.** Enforced by code, in part:
-  `external.mk`'s `MISTER_UBOOT_DE25_QSPI_AUDIT` hook fails the U-Boot build if a fragment asks
-  for a QSPI-write symbol ([`de25-uboot.md`](de25-uboot.md) §7's list), if the resolved `.config`
+  `external.mk`'s `MISTER_UBOOT_DE25_QSPI_AUDIT` hook fails the U-Boot build if a fragment asks for
+  a QSPI-write symbol ([`de25-uboot.md`](de25-uboot.md) §7's list), if the resolved `.config`
   carries one, if `CONFIG_ENV_IS_IN_FAT` is not `y`, or if `strings u-boot.itb` contains an
-  erase/write/probe verb (`sf probe`, `ubi part`, `mtdparts` and eight more). One pinned,
-  gate-closed exception is allowed: the `linux_qspi_enable=` line, inert because `CADENCE_QSPI`
-  is compiled out. If `sdmflash` is compiled in, `CONFIG_PREBOOT` must be the one pinned line
-  ([`de25-uboot.md`](de25-uboot.md) §14). `scripts/ci-tests.sh` fails if the rootfs ships an
-  `fw_env.config` naming an MTD device (§7 row 11).
+  erase/write/probe verb (`sf probe`, `ubi part`, `mtdparts` and eight more). One pinned exception
+  is allowed: the `linux_qspi_enable=` line, inert because `sf` is compiled out and the preboot line
+  deletes the variable. The QSPI driver itself has been in the build since 2026-12-04, for the
+  read-only `qspiread` ([`de25-uboot.md`](de25-uboot.md) §4.3). If `sdmflash` is compiled in,
+  `CONFIG_PREBOOT` must be the one pinned line ([`de25-uboot.md`](de25-uboot.md) §14).
+  `scripts/ci-tests.sh` fails if the rootfs ships an `fw_env.config` naming an MTD device (§7 row
+  11).
 - **Board identity.** `install.sh` and the DE10 updater refuse any device tree without
   `altr,socfpga-cyclone5` (`scripts/test-board-identity.sh`;
   [`downloader-contract.md`](downloader-contract.md) §13). The reverse direction needs a DE25
-  updater keyed on `intel,socfpga-agilex5`, which does not exist **[U]**. Until it does, "no
-  release writes QSPI" is policy, partly enforced.
+  updater keyed on `intel,socfpga-agilex5`, which does not exist (2026-12-23). Until it does, "only
+  the first-boot write touches QSPI" is policy on the Linux side, partly enforced.
 - **No raw `dd` updater.** The DE10 habit (whole-disk `dd` plus env wipe,
   [`downloader-contract.md`](downloader-contract.md) §8) must not be ported: it cannot reach QSPI
   (§7 row 3) but is release-fatal for the card.
@@ -266,21 +278,29 @@ by §7 row 5.
   writes once more.
 - The write is on by default. Deleting `de25-qspi/write-on-boot.rpd` before the first boot skips
   it.
-- HPS LED: blinking = working, steady = done but not restarted (power-cycle), slow blink = stopped before erase,
+- If the SDM refuses to open the flash because the image in it gives the flash to the HPS, as
+  generation 1 does, the script reads it with `qspiread` instead. Equal to the image: boot on.
+  Different: say it cannot be updated from here and boot on. Nothing is written either way **[V for
+  the equal case, both boards; the other case is U]**.
+- HPS LED: blinking = working, steady after blinking = done, power-cycle now (on an already updated
+  board it is on without blinking during the check, then off), slow blink = stopped before erase,
   fast blink = failed after erase (JTAG restore).
 - There is no Linux-side QSPI handover (gate B3 is not needed). After the verify the script asks
   the SDM to reload the chip (`sdmflash reconfig 0`); if the SDM does not act, the user is asked
   to power-cycle. On the owner's board the SDM refuses that reload (`0xc`), so the power cycle is
   the normal end (gate B8, 2026-12-04).
-- The guards are ADR 0035 D4: a known-image gate, a write order that keeps the exposed window
-  short, verify before any reset, and a rehearsed JTAG recovery. The power-cut campaign and gates
-  B4 and B8 are owed.
+- The guards are a full backup read twice, a test write, verify before any reset, and a rehearsed
+  JTAG recovery (ADR 0035 D4 as amended). The whole update takes about 3 minutes on a factory flash
+  **[V, owner's board]**. The window is from the erase to the end of the verify, about half a minute by
+  calculation ([`de25-uboot.md`](de25-uboot.md) §14). The power-cut campaign is owed.
 
 **Recovery is at a bench [V].** The USB-Blaster III is on board (*UM* §3.2). Terasic's *GSG* restore
 is `flash_program.bat`, which is `quartus_pgm -m jtag -c 1 -o "pvi;..\golden_top_hps.jic"`. Our
 recovery flashes the generation's `.jic` with the generation's Programmer version
-([`user/de25-recovery.md`](user/de25-recovery.md)). MSEL `001` worked on one board; the owner's
-recovery drill tries both.
+([`user/de25-recovery.md`](user/de25-recovery.md)). MSEL `001` worked on both boards. On the owner's
+board, JTAG with the 26.3.0 Programmer restored the factory contents from a readback of that board's
+own flash (2026-12-04, 31 s) and later generation 1 (ADR 0037 G3) **[V]**. Terasic's published
+`golden_top_hps.jic` with the 25.1.1 Programmer has not been tried there (§0).
 
 **Ordering rule for any bench write (fail-closed).** (1) Verify-only against the intended `.jic`;
 (2) read back and archive the flash; (3) only then write. Never run Terasic's `flash_erase.bat` as
@@ -297,20 +317,20 @@ own save to p1 is the same rule.
 | # | Action | Consequence | Guard |
 |---|---|---|---|
 | 1 | Raw or partial QSPI overwrite, interrupted | **Brick-class.** No SDM configuration, so no boot from AS; recovery by JTAG only. This is the risk the first-boot write takes on | §5 and §6: one write, behind the ADR 0035 D4 guards and a rehearsed JTAG recovery. RSU is not available |
-| 2 | Shipping a `u-boot.itb` the resident SPL cannot parse | **Strand-class.** QSPI is untouched; re-imaging with a previous release boots, but the same release fails identically and, without serial, looks like a bad card | The four-term contract (§5) and a per-release boot test on a board. That test matrix does not exist yet **[U]** |
+| 2 | Shipping a `u-boot.itb` the resident SPL cannot parse | **Strand-class.** QSPI is untouched; re-imaging with a previous release boots, but the same release fails identically and, without serial, looks like a bad card | The four-term contract (§5) and a boot test on a board for each published card. Test cards have been run on the owner's board before publishing since 2026-12-08; there is no written test matrix |
 | 3 | Porting DE10 `updateboot` (raw `dd`, env wipe at fixed sectors) | **Strand-class.** `/dev/mmcblk*` is the HPS SD controller; QSPI is a separate Cadence controller behind the SDM (`spi@108d2000`). Sector arithmetic on `mmcblk0` cannot reach boot flash. The env-wipe leg can, via row 5 or 11 | Board-identity assertion before any flash step (§5, unimplemented for the DE25), plus rows 5 and 11 |
 | 4 | MSEL switched away from `001` by a user following DE10-era lore | No boot until switched back; no damage | [`user/de25-first-boot.md`](user/de25-first-boot.md) tells the user to leave SW5 alone; [`user/de25-recovery.md`](user/de25-recovery.md) covers the recovery case |
 | 5 | `saveenv` or any env write with `ENV_IS_IN_UBI` compiled in and no `uboot.env` on FAT | **Brick-class.** `env_save()` writes where the env loaded from; on a FAT miss that is the UBI volume in QSPI | Build with `CONFIG_ENV_IS_IN_UBI` unset, so FAT is the only env driver and a save can only go to FAT; the build audit enforces it (§5). The log must say `Saving Environment to FAT` (§8.5) |
-| 6 | Factory SPL built with FIT signature required, and we ship an unsigned `u-boot.itb` | Every release strands at SPL, indistinguishable from a bad card | Tests negative for the factory SPL: its published DTB has no signature node or keys, the factory SD image's `u-boot.itb` is unsigned, and the factory SPL loads our unsigned `u-boot.itb` (10 of 10 cold boots) **[V]**. The 26.3 image's SPL is untested **[U]** (§9) |
+| 6 | Factory SPL built with FIT signature required, and we ship an unsigned `u-boot.itb` | Every release strands at SPL, indistinguishable from a bad card | Tests negative for the factory SPL: its published DTB has no signature node or keys, the factory SD image's `u-boot.itb` is unsigned, and the factory SPL loads our unsigned `u-boot.itb` (10 of 10 cold boots) **[V]**. The 26.3 image's SPL loads it too, on every boot **[V, owner's board]** |
 | 7 | Any QSPI write with no archived known-good image | The JTAG path has nothing to restore from if the vendor URL rots | Archive both revisions' Resource Packages and the generation's `.jic` with hashes, locally and durably; the first-boot script saves the old flash to p1 |
-| 8 | A QSPI write as an OTA or field step | **Brick-class.** No power-loss-safe layout for 16 MB is demonstrated or documented | The only write is the one first-boot write (§6). It is not an update channel yet: the owner wants later flash updates delivered like other updates (ADR 0035 D6a), and until D6a's six items and gate B9 are settled nothing may publish a flash request. Its gates are ADR 0035 B4 and B8 and the power-cut campaign |
+| 8 | A QSPI write as an OTA or field step | **Brick-class.** The flash we write has no power-loss-safe layout (an RSU one is only a bench experiment, §8.4) | The only write is the one first-boot write (§6). It is not an update channel yet: the owner wants later flash updates delivered like other updates (ADR 0035 D6a), and until D6a's six items and gate B9 are settled nothing may publish a flash request. Gate B9 answered no: generation 1's flash cannot be written from the card (ADR 0037 §1) |
 | 9 | Assuming our `u-boot.itb` can set or repair DDR or pinmux | It cannot: the handoff is inside the QSPI bitstream **[V RB-boot]** | DDR and pinmux are QSPI-owned; any change is a new base generation (§5) |
-| 10 | A DTB that exposes QSPI as a writable MTD, then `flash_erase /dev/mtdX` | **Brick-class**, bypassing every `dd` and env guard: one userspace command erases SDM firmware and phase-1 | Our DTS leaves the QSPI node out or read-only. The SoC `.dtsi` ships `spi@108d2000` disabled; the board DTS would have to enable it (the SoCDK one does, writable) **[V]**. [U] whether the SDM grants the HPS flash access |
+| 10 | A DTB that exposes QSPI as a writable MTD, then `flash_erase /dev/mtdX` | **Brick-class**, bypassing every `dd` and env guard: one userspace command erases SDM firmware and phase-1 | Our kernel DTS never mentions the QSPI node. The SoC `.dtsi` ships `spi@108d2000` disabled; the board DTS would have to enable it (the SoCDK one does, writable) **[V]**. This guard matters more since generation 1: the HPS owns that flash and can reach it (U-Boot's `qspiread` does) **[V]** |
 | 11 | `fw_setenv` or libubootenv with an `fw_env.config` naming an MTD device | **Brick-class and silent.** Linux-side env writes reach QSPI without U-Boot | `fw_env.config`, if shipped, names only the FAT `uboot.env`; `scripts/ci-tests.sh` greps the rootfs for MTD-pointing configs |
-| 12 | Booting a U-Boot with `ENV_IS_IN_UBI` against a QSPI whose `root` MTD partition is blank: the env load runs `ubi part root`, and a UBI attach on an empty MTD may auto-format it | QSPI written on an env load miss, with no user action. Mechanism **[U]** (`env/ubi.c`, `cmd/ubi.c` not read) | Same guard as row 5, mandatory: `CONFIG_ENV_IS_IN_UBI=n` |
+| 12 | Booting a U-Boot with `ENV_IS_IN_UBI` against a QSPI whose `root` MTD partition is blank: the env load runs `ubi part root`, and a UBI attach on an empty MTD may auto-format it | QSPI written on an env load miss, with no user action. Mechanism traced in the U-Boot source ([`de25-uboot.md`](de25-uboot.md) §4.2) **[V]** | Same guard as row 5, mandatory: `CONFIG_ENV_IS_IN_UBI=n` |
 | 13 | A user runs a Terasic demo's `flash_program.bat` from the Resource Package | **Strand-class with a bench recovery.** Demos ship full-flash fabric-only JICs (for example `…/HDMI_ASx4/demo_batch/golden_top.jic`, 16,777,447 B). Programming one erases the SPL and phase-1, so SD Linux boot is dead until the restore is run. The factory `golden_top_hps.jic` is itself FPGA-first (§0); the distinction is fabric-only versus an image that also carries the SPL | User docs: never run any demo `flash_program.bat`; the recovery page carries the restore recipe and the image hash |
 | 14 | Recovery or bench flash with the wrong board revision's or wrong name's `.jic` | Programming succeeds, but the DDR/pinmux handoff is wrong for the board: no boot or subtly wrong DDR, and the previous image is gone. Terasic ships revA and revB separately | Archive both revisions with hashes, keyed to device and board revision; read the device name over JTAG and the revision off the PCB before any write; never substitute "any Agilex 5 JIC" |
-| 15 | Shipping a phase-2 `core.rbf` that does not match the phase-1 in QSPI | The SDM refuses it. The pairing is by HPS IO hash, which also moves with the Quartus version ([`de25-quartus.md`](de25-quartus.md) §5), and by SDM firmware version. At U-Boot the load fails (the board still boots, dark); through Linux a refused load hangs the service layer | The boot script checks the hash against the flash before loading (§2 step 5). The runtime pairing check is task D2.11 **[U]**. Cores are built against the base generation |
+| 15 | Shipping a phase-2 `core.rbf` that does not match the phase-1 in QSPI | The SDM refuses it. The pairing is by HPS IO hash, which also moves with the Quartus version ([`de25-quartus.md`](de25-quartus.md) §5), and by SDM firmware version. At U-Boot the load fails (the board still boots, dark); through Linux a refused load hangs the service layer | The boot script checks the hash against the flash before loading (§2 step 5), and Main checks it before a load (documented, but a refusal by Main has not been shown on a board, §0). The loader itself does not (task D2.11). Cores are built against the base generation |
 | 16 | `flash_erase.bat` (or `flash_program.bat`, which erases) as the first act of a bench session | The board's current contents are destroyed unsaved | The §6 ordering rule |
 
 ### 7b. Field notes from other DE25-Nano ports
@@ -321,19 +341,19 @@ Vendor-kernel evidence unless a bench result is named: **[V there, U here]**.
 
 | # | Observation | Bears on |
 |---|---|---|
-| F1 | Loading a fabric bitstream from U-Boot (`fpga load`) wedged the SDM on the PORT's image; that launcher was retired for loading from Linux. Not reproduced on #318's HPS-first image: one U-Boot `fpga load` succeeded with a matching IO hash. Expect a failed attempt to need a power cycle | §2 step 5, `de25-fpga-reconfig.md` §3 |
+| F1 | Loading a fabric bitstream from U-Boot (`fpga load`) wedged the SDM on the PORT's image; that launcher was retired for loading from Linux. Not reproduced on #318's HPS-first image: one U-Boot `fpga load` succeeded with a matching IO hash. Nor on the owner's board, which loads the Menu core this way on every boot (since 2026-12-04). Expect a failed attempt to need a power cycle | §2 step 5, `de25-fpga-reconfig.md` §3 |
 | F2 | An HPS-first flash image that leaves the fabric unconfigured gave a fatal asynchronous bus error on the first fabric access after warm reboots; an image that configures a full design at every reset was stable. Not reproduced on #318's HPS-first image: 10 warm reboots, each with an LW-bridge read, gave no SError | §4; HPS-first is our shape (ADR 0035 D2) |
 | F3 | After a JTAG load of a full `.sof`, boot needs `sdhci.debug_quirks=0x60` and must not use `iommu.passthrough=1`, or SD host ADMA corrupts early SD init. QSPI cold boots are unaffected | Our SMMU-off DTS and default-speed SD; bench sessions that use JTAG |
-| F4 | The HPS MAC is unfused and random on every boot (`NET_RANDOM_ETHADDR`); the OS must provision a persistent one | First-boot MAC provisioning |
+| F4 | The HPS MAC is unfused and random on every boot (`NET_RANDOM_ETHADDR`); the OS must provision a persistent one | Seen on the owner's board too. Fixed 2026-12-04 (`81b662d`): the installer writes one random MAC to `linux/u-boot.txt`, and U-Boot imports it |
 | F5 | Unsigned, locally compiled bitstreams are accepted by the SDM (no VAB). Full reconfiguration takes about 3 s of SDM time, about 8 s end to end with settle windows; repeated switching works only with those windows | §7 row 15, `de25-fpga-reconfig.md` §5–§6 |
 | F6 | An "HPS-first launcher" image that holds the fabric in reset gives a dark board with no serial; recovery is reflashing the correct image over JTAG. Not tested; #318's HPS-first image booted normally | §6 |
 
 The public port also found that with peripherals translated by the SMMU, the SMMU command queue
 stops after a full fabric load, so it translates only the SDM's stream and runs everything else
 untranslated and non-coherent. Our image ships with the SMMU disabled and SD DMA treated as
-non-coherent, the conservative side of F3. BL31 carries one local patch, 0002 (the FPGA service
-path; [`de25-uboot.md`](de25-uboot.md) §8); its console is moved to UART1 by a build option, not a
-patch. Neither touches QSPI.
+non-coherent, the conservative side of F3. BL31 carries two local patches, 0002 (the FPGA service
+path) and 0003 (sensor requests and core loads; [`de25-uboot.md`](de25-uboot.md) §8). Its console is
+moved to UART1 by a build option, not a patch. None of them writes QSPI.
 
 ## 8. Settled questions
 
@@ -367,8 +387,10 @@ whether the `HPS_SD_*` pins can mux to SDM_IO.
   (about 3.3 MiB). It holds four 420 KiB Altera-signed firmware sections (CMF 1–4) at `0x0`,
   `0x80000`, `0x100000` and `0x180000`, and a 1.3 MiB configuration payload at `0x200000`,
   leaving about 12.7 MiB.
-- Whether a given physical board's flash equals the published JIC is **[U]**: Terasic documents
-  no readback. The first-boot script's twice-read save (§6) gives us one per board.
+- A board's flash can be read back over JTAG with the Programmer (*Examine*), although Terasic does
+  not document it. On the owner's board the 16 MiB read that way equalled Terasic's published
+  `golden_top_hps.jic`, and `sdmflash read` returned the same bytes (2026-12-04) **[V]**. The
+  first-boot script's save (§6) gives one such copy per board.
 
 ### 8.3 Will the factory SPL boot a mainline-built `u-boot.itb`? Yes [V]
 
@@ -380,14 +402,21 @@ Bench: factory SPL `2025.01-gd0f8813fd6bf` loads ours by name from a hidden type
 `CMD_MTD=y` / `CMD_UBI=y` (§7 row 11; off in our build, §5). `board_fit_config_name_match()` for socfpga/agilex5 was
 never read **[U]**.
 
-### 8.4 Does RSU fit in 16 MB? Not at reference sizing [V]
+### 8.4 Does RSU fit in 16 MB? Yes, but not at reference sizing [V]
 
 Altera's rel-25.1 RSU example for Agilex 5 E-series uses a 2 Gbit (`QSPI02G`) flash, a ~7 MB
 factory image and three 16 MB application slots plus BOOT_INFO, SPT0-1 and CPB0-1 overhead
 **[V RSU-ex]**. Those are the example's choices, not documented minima; Intel 852610, where
 minima would live, is 403-blocked. The measured factory layout (§8.2) is a standard one, not an
-RSU one, so RSU cannot protect the write that converts it (ADR 0035 D6). Still open, ADR 0035
-B5: that `quartus_pfg` builds an RSU layout and that the SPL boots it. The kernel RSU driver
+RSU one, so RSU cannot protect the write that converts it (ADR 0035 D6). Two questions were open
+(ADR 0035 B5), and both are answered on the owner's board:
+
+- `quartus_pfg` builds an RSU image for this flash, with a factory image and two 4 MiB slots
+  (ADR 0037 G2).
+- With the HPS owning the flash, Altera's SPL boots that image to Linux from slot P1 (ADR 0039 R1,
+  2026-12-17). With the SDM owning it, the same SPL fails and loops (ADR 0037 G3); why is not known.
+
+No card writes an RSU image today. ADR 0039 proposes one. The kernel RSU driver
 exists; it is off by choice, `# CONFIG_INTEL_STRATIX10_RSU is not set`
 ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1).
 
@@ -419,14 +448,14 @@ the recovery kit (§7 row 14).
 
 | Item | Needed to close | Owner |
 |---|---|---|
-| A first boot that ends without a power cycle; later flash updates from the card | The SDM refuses the reload on a standard layout and generation 1 hands the flash to the HPS; [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold) | owner |
-| `reset` in U-Boot and `reboot` in Linux under TF-A v2.16.0, each recorded | A plain reboot came back on the owner's board (commit `a2f6161`); which, and how often, is not recorded ([`de25-uboot.md`](de25-uboot.md) §14) | bench |
-| Power-cut campaign for the first-boot write | ADR 0035 gates B4, B8 | bench |
-| Runtime pairing check | Task D2.11 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) |
-| `quartus_pfg` builds an RSU layout and the SPL boots it | ADR 0035 B5 | optional |
-| Own SPL | ADR 0035 B6 | deferred |
+| A first boot that ends without a power cycle; later flash updates from the card | The SDM refuses the reload on a standard layout, and generation 1 hands the flash to the HPS. [ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) is on hold; [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) is proposed, gates R3 to R7 open | owner |
+| Own SPL | ADR 0035 B6, ADR 0039 R3 | owner |
+| `reset` at the U-Boot prompt under TF-A v2.16.0, recorded | `reboot` from Linux is proven by every install; `reset` is not recorded on its own ([`de25-uboot.md`](de25-uboot.md) §14) | bench |
+| Power-cut campaign for the first-boot write | ADR 0035 gate B4 and its D4 | bench |
+| Pairing check in the loader itself | Task D2.11 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) |
 | DE25 updater with the board-identity assertion (`intel,socfpga-agilex5`) | Write the updater (§5) | open |
-| Per-release boot test matrix on a board | Create before the first release (§7 row 2) | open |
-| MSEL `111` for JTAG flashing | Owner's recovery drill | [`user/de25-recovery.md`](user/de25-recovery.md) |
-| Durable archive of both Resource Packages with hashes | Move off the scratchpad (§7 row 7) | open |
+| Written boot test matrix per release | Create before the first user release (§7 row 2) | open |
+| MSEL `111` for JTAG flashing | Not needed so far; never tried | [`user/de25-recovery.md`](user/de25-recovery.md) |
+| Terasic's factory `.jic` with the 25.1.1 Programmer on the owner's board | §0's row on the 26.3 Programmer | bench |
+| Durable archive of both Resource Packages with hashes | §7 row 7 | open |
 | Rev A vs rev B GHRD diff | Desk task (§8.6) | open |

@@ -1,8 +1,15 @@
 # DE25-Nano: bench methods for a core under test
 
 How a core is loaded, measured and photographed on the bench board without a logic analyser.
-Everything here runs from a shell on the board next to Main. The methods were worked out on the
-PSX port (2026-12-04 and 12-05); nothing in them is specific to that core.
+Everything here runs from a shell on the board next to Main.
+
+**Status, 2026-12-23.** The rules (§1) and the methods are in use. They were worked out on the PSX port
+(2026-12-04 and 12-05), and its readings are the examples; nothing in them is specific to that core. The probe macro of
+§3 is not in the framework's main branch: take it from the public Template_MiSTer branch `de25-framework-diag`.
+
+**Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) section 4 (the debugging method, step by step, on the
+N64 port), [`de25-core-loading.md`](de25-core-loading.md) (what a load is),
+[`de25-fabric-interface.md`](de25-fabric-interface.md) (the registers read here).
 
 The tools named below are small C programs kept with the bench notes, not in this repository.
 Each is described closely enough to rewrite, and the one that guards a fatal mistake is listed
@@ -14,6 +21,7 @@ in full (§6).
 |---|---|
 | **Never read or write a fabric window while a core is being loaded.** | The access never completes. The kernel reports an asynchronous SError and panics; the board needs a power cycle. Seen on 2026-12-05: a second load started 1.3 s before a `devmem` read. See [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §7.5. |
 | **Count the loads.** After asking for a core, check that the kernel log has exactly one new `loaded in N ms` line, and wait about 10 s before the first register read. | Main can load again on its own (it did twice on 2026-12-05, 25 ms and 36 s after the load that was asked for). A reading taken across two loads describes neither. |
+| **Use `devmem` only inside the DDR aperture**, CPU `0x9E00_0000` to `0xBFFF_FFFF`, with the full 8-digit address. | That range is memory, so it is safe even during a load. A mistyped address, or a fabric window at the wrong moment, panics the kernel. |
 | **A reading is not trusted until a second, independent number agrees.** | The first clock probe of the PSX port reported 96 MHz for a clock that ran at 19.85 MHz (§3.3). |
 | **Bench logic sits under one macro, `MISTER_DE25_PROBE`.** | The clean build is then the same source with the macro off, and nothing has to be removed by hand. |
 
@@ -52,9 +60,9 @@ as words 11 to 15 of the scan-out page, which read 0 in a build without the macr
 |---|---|---|---|
 | `0x2001202C` | 11 | the core's video clock | 53.70 MHz |
 | `0x20012030` | 12 | `clk_ddr`, 100 MHz | `0x80000` in the low 20 bits |
-| `0x20012034` | 13 | `clk_hdmi`, 148.5 MHz | `0xBE148` |
+| `0x20012034` | 13 | `clk_hdmi`, 148.5 MHz at 1080p60 | `0xBE148`; on route A it follows the video mode, and a trim moves it by a few ppm |
 | `0x20012038` | 14 | `clk_audio`, 24.576 MHz | `0x1F752` |
-| `0x2001203C` | 15 | the core's main clock | 33.854 MHz, `0x2B555` |
+| `0x2001203C` | 15 | the core's main clock | 33.8688 MHz, `0x2B5A2`, since `de25-psx-20261215`; 33.854 MHz, `0x2B555`, in the builds of §5 |
 
 | Bits | Meaning |
 |---|---|
@@ -162,7 +170,7 @@ Two traps:
 
 ## 5. Reading the results together
 
-The PSX port's slow motion is the worked example. Details: [`de25-core-clocks.md`](de25-core-clocks.md).
+The PSX port's slow motion (2026-12-05) is the worked example. Details: [`de25-core-clocks.md`](de25-core-clocks.md).
 
 | Measurement | Slow build | Fixed build | NTSC |
 |---|---|---|---|
@@ -229,7 +237,7 @@ which this cannot close.
 
 `scanstat` reads the scan-out block and the shell's DDR status on any core that has the block,
 release builds included. It keeps its mapping and checks for a load in the same way as
-`probeget`. Source: `scanstat.c`, beside `probeget.c` in the bench directory.
+`probeget`. It is kept beside `probeget`.
 
 | Call | Prints |
 |---|---|
@@ -237,5 +245,5 @@ release builds included. It keeps its mapping and checks for a load in the same 
 | `scanstat -c ...` | first clears the two sticky bits of `STATUS` and the read-timing words |
 | `scanstat -f seconds` | a flip log: every change of `BASE` with the time and the frames since the change before it. Two changes inside one frame are flagged, because the first of them is never shown |
 
-A healthy block counts 60 frames a second, keeps `DDR_STAT` at `0x00060000` on a core that uses
+A healthy block counts the output mode's frame rate (60 at 1080p60), keeps `DDR_STAT` at `0x00060000` on a core that uses
 both DDR ports, and never sets `STATUS` bit 1.

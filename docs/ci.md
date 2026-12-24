@@ -1393,9 +1393,11 @@ which helper function was used.
 
 `de25-build.yml` runs `make de25`, then `check-sdcard-de25.sh` and
 `test-initramfs.sh --board de25nano`, and uploads the card image (14 days).
-The DE25 card does not embed stage 1 yet (ADR 0029 D11). So after the card is
-built, the lane turns on `BR2_PACKAGE_MISTER_INITRAMFS` and builds only that
-package, which gives the QEMU leg its cpio without touching the card.
+The card's kernel embeds stage 1, the installer included, since 2026-11-24
+(`BR2_LINUX_KERNEL_EXT_MISTER_INITRAMFS` in `mister_de25nano_defconfig`). After
+the card is built, the lane still builds the `mister-initramfs` package by itself.
+That step only makes sure the QEMU leg has its cpio; it does not touch the card.
+The workflow's comment there ("does not embed stage 1 yet") is older than this.
 It exists because the DE25 build broke silently twice while nothing built it:
 a kernel bump dropped the 7.2.3 hash line, and ADR 0030's `linux-rt.mk`
 registered a rule on the shared `linux.config`.

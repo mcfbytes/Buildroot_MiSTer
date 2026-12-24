@@ -2,7 +2,9 @@
 
 **Status:** On hold (2026-12-05). Accepted 2026-12-04, then G3 failed on the board with Altera's SPL
 (§5), and the owner chose to stay on Altera's stock generation 1, preferring vendor firmware to our
-own build. The board runs generation 1.
+own build. The board runs generation 1. *2026-12-23:* still on hold. G3's cause is narrower since
+2026-12-17: an RSU image whose flash the HPS owns boots with Altera's SPL (ADR 0039 §6, R1), so SDM
+ownership is the remaining suspect.
 **Amended by:** [ADR 0039](0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (proposed): our own SPL, built in CI.
 **Amends:** [ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md) D6, D6a and D6b. This turns
 D6b from a goal into a plan with gates, for the owner to accept or reject.

@@ -5,8 +5,10 @@ bytes and wait, so the answer time is what they feel. This page has the measurem
 we considered, and the plan. The memory paths themselves are in
 [`de25-memory-interfaces.md`](de25-memory-interfaces.md) and [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
 
-Status, 2026-12-22: measured on one board of each kind. The new memory port works on the board in a test core and in two
-N64 test builds. No released core uses it, and it is not in the published framework yet.
+Status, 2026-12-23: measured on one board of each kind, 2026-12-22. The new memory port, `ddr_ll`, works on the board in a
+test core and in two N64 test builds. It is in the published framework since 2026-12-23, off by default
+([how to build it](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md)). No released
+core uses it. To port a core, start at [`de25-porting-lessons.md`](de25-porting-lessons.md).
 
 Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E]** estimated.
 
@@ -19,6 +21,8 @@ Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E
   With the new port and a console's waits, the N64's ordinary CPU reads came within about a cycle of the console, with no
   cache [M].
 - NES and SNES keep their game memory in SDRAM and are not affected.
+- **For a porter:** put what the machine waits for in SDRAM or block RAM first. If it must be DDR, work out the longest wait
+  the machine allows before writing RTL, and compare it with the table below.
 
 ## 2. Measured latency
 

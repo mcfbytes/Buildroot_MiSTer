@@ -80,13 +80,16 @@ The result is that no DE25-specific kernel patch is needed for any wave-1 functi
   the behaviour we need is the Agilex one.
 - **`socfpga-hwmon` stays off.** Under `intel,agilex-svc` it would use the Agilex 7 channel
   table. `linux.config` says so explicitly.
+  *2026-12-23:* no longer true. Kernel patch `0104` selects the Agilex 5 table under this compatible,
+  TF-A patch `0003` stops sensor requests from blocking core loads, and the driver is on
+  ([`de25-kernel-config.md`](../de25-kernel-config.md) §4.1). The decision itself is unaffected.
 - **On 7.4 the node gains a PSCI notifier** that offlines secondary CPUs on a warm reboot. It
   acts only with `reboot=warm` **[V]**.
 - **BL31 carries a second local patch.** It is an upstream candidate; whether to send it is the
   owner's decision.
 - **A loader is still needed.** Mainline has no userspace trigger. A draft external module is in
   [`de25-vendor-kernel-delta.md`](../de25-vendor-kernel-delta.md) Appendix A; it is not in the
-  tree.
+  tree. *2026-11-27:* it landed as `package/de25-fpga-load`.
 
 ## 5. What confirms or reverses this
 

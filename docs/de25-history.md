@@ -15,8 +15,12 @@ written, and its finished rows; Waves 1 to 6 (2026-09-02 to 2026-11-17), with th
 record inside Wave 4; "What to do next — 2026-08-22"; the overview's state table and open
 questions as they stood before its rewrite.
 
-The last section, "How the plan evolved", holds the history moved out of the subject documents
-when they were rewritten on 2026-12-02 to state only current facts and the plan.
+"How the plan evolved" holds the history moved out of the subject documents when they were
+rewritten on 2026-12-02 to state only current facts and the plan.
+
+The last sections were added in the cleanup of 2026-12-23: the overview and task list as they
+stood on 2026-12-09; the plan for publishing `DDRAM2` and the PSX core; the status lines, SDRAM and
+clock history of the core documents; and what the boot and Linux documents said before.
 
 ---
 
@@ -1548,3 +1552,650 @@ From [`de25-dts-rationale.md`](de25-dts-rationale.md).
   passed 2026-11-26. Reserved regions: "same addresses, our names". Video layout: the scaler
   scratch covered the old `ddr-low`/handoff addresses, so those moved down 32 MiB to
   `0x9DF0_0000` and `0x9DFF_F000`, and `mem=` went from `511M` to `479M`.
+
+## The overview and task list as they stood on 2026-12-09 (moved 2026-12-23)
+
+The parts of [`de25-nano-overview.md`](de25-nano-overview.md) and
+[`de25-nano-tasks.md`](de25-nano-tasks.md) that were finished or replaced by 2026-12-23. The text is
+unedited: statuses, "owed" lists and step numbers are of their own dates (2026-11-28 to 2026-12-16).
+
+### Overview, 2026-12-09: the state table
+
+**Tester's board** = one remote DE25-Nano, issue #318. **Owner's board** = on the bench since
+2026-12-04.
+
+| Piece | Desk / QEMU | Tester's board | Owner's board |
+|---|---|---|---|
+| TF-A and U-Boot under the factory SPL | built, FIT checked | **boots, 10/10 cold boots** (TF-A v2.15.0) | — |
+| TF-A v2.16.0 | built | not run | **boots; carried the flash write** |
+| Kernel, DTS, SD at high speed, OCRAM node | built | **boots to a login; full-card read clean** | — |
+| Two-stage card and first-boot installer | QEMU, with a power cut | **installs and reboots once (ADR 0035 B0 a–c)** | Windows view (d) owed |
+| Core load over an HPS-first flash | — | **once from U-Boot; from Linux 20 in a row, and one after each of 10 warm reboots** — with the tester's own Quartus 25.1.1 pair and a bench module | — |
+| TF-A patch `0002` (the FPGA service path, [ADR 0034](decisions/0034-de25-fpga-service-path.md)) | host harness | **confirmed 2026-12-01** (the BL31 in those runs was ours, with `0002`) | — |
+| `de25-fpga-load` (our loader) | builds | **passed 2026-12-01**: cold, after a warm reboot, a missing file | — |
+| Base generation 1 (candidate): Altera's stock 26.3 image | **hash test 1 passes [V 2026-11-28]**; test 2 partly (a framework core keeps the hash, 2026-11-30) | — | **separately built cores load over it** (Menu, NES, PSX, MemTest) |
+| First-boot flash write (U-Boot through the SDM) | built and reviewed | not run | **wrote generation 1 over the factory flash (2026-12-04)**; the reload at its end is refused, so it ends with a power cycle |
+| U-Boot loads the Menu core, with the pairing check and the picture | every branch run in a sandbox U-Boot | not run | **every boot**; the hash is read with `qspiread` on generation 1 |
+| Main (prebuilt), adopting the Menu core | packaged | not run | **reaches the menu from a plain power-on; loads other cores** |
+| Menu core with the scan-out block | built against generation 1, in its own repository | not run | **1080p picture** |
+| User documentation | drafted, times unmeasured | — | — |
+
+**What the hardware results do not yet show.** A first boot that ends without the user touching
+the power: the SDM refuses the reload on a standard layout, and generation 1 hands the flash to the
+HPS, so the card cannot write it again. Generation 2 would fix both and is on hold
+([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md)). Also unmeasured: the write's
+exposed window (B4), and a timed core switch on the owner's board.
+
+### Overview, 2026-12-09: the gates and open work
+
+The bench gates for the flash image, in [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) §4–§5:
+
+| Gate | Question | State |
+|---|---|---|
+| B0 | the two-stage card boots on the factory flash | **pass** (a–c); (d) owed |
+| B1 | fuse status | not read |
+| B2 | cores load over an HPS-first image; warm reboots | **pass** |
+| B2b | the hash holds across separate compiles | test 1 **pass**; test 2 partly; the load over one phase-1 is owed |
+| B3 | the first-boot write while the SDM owns the flash | **superseded 2026-12-01:** U-Boot writes through the SDM's own flash commands, so no handover; ran on the owner's board 2026-12-04 |
+| B4 | write time, write order, the exposed window | not measured |
+| B5 | an RSU layout fits and builds | fits by size; not built |
+| B6 | our own SPL in the image | deferred: Altera's SPL ships (owner 2026-12-01) |
+| B7 | redistribution terms | Altera's stock image ships under its baseline licence (MIT-style, Altera devices only) |
+| B8 | what a reboot does after the flash is rewritten; whether the SDM reloads the chip on request | **answered 2026-12-04:** the SDM refuses the reload (`0xc`) on the factory image and on generation 1, so the card asks for a power cycle |
+| B9 | a second write on a board already updated | **no:** generation 1 hands the flash to the HPS, and the SDM refuses `QSPI_OPEN` (`0x81`) |
+
+Not on that list, and on the path to the goal: a basic UI and core loading from userspace
+(D2.15, which the prebuilt Main now covers in part), the loader's pairing check and the quiesce
+contract (D2.11), the core template (D2.14). The video contract is decided: one scan-out block at
+LW `0x1_2000` in every core with video (ADR 0036 §5 item 1;
+[`de25-fabric-interface.md`](de25-fabric-interface.md) §6). Tasks, the critical path and the
+bench order: [`de25-nano-tasks.md`](de25-nano-tasks.md).
+
+**HDMI frame rate.** The board's Si5332 clock chip is reachable from the fabric and was trimmed
+live on 2026-12-09; the framework change that puts it to use awaits the owner's decision (D2.18,
+[`de25-si5332-overview.md`](de25-si5332-overview.md)).
+
+**Known anomalies, recorded, not explained:** after a warm reset, the first core load prints
+`S2F/LWS2F bridge enable: Timeout hdskack`, and still succeeds. A load the SDM refuses through
+Linux hangs the service layer instead of failing (ADR 0035 §5).
+
+### Tasks, 2026-12-09: how the work was run
+
+The list was written for multi-agent workflow runs. Each task named the orchestration and the smallest
+model tier that could do it.
+
+**Agent tier legend**
+
+| Tier | Use for | Never for |
+|---|---|---|
+| `haiku` | mechanical inventory, single-file greps, format checks | anything requiring judgment |
+| `sonnet` | standard research legs, per-patch/per-package analysis, drafting | final verdicts on load-bearing claims |
+| `opus` | synthesis, design, cross-source reconciliation, code review | bulk fan-out legs (cost) |
+| `fable` (session model) | adversarial verification of brick-risk / flash-path / boot-contract claims; DP judge synthesis | routine legs |
+
+**Standing rules for every workflow in this plan**
+
+1. Every produced doc tags claims **[V]**/**[U]** with source (file:line, URL+date, or
+   "measured on hw <date>"). An agent that can't source a claim returns it as [U]: fail closed,
+   never fabricate.
+2. Any claim that will later justify a flash-path design, a hardware purchase, or a QSPI write
+   gets an **adversarial verify leg** (2–3 refuters, majority kills).
+3. The default workflow size guideline is ≤15 agents; tasks marked **⚠ size** exceed it
+   deliberately. Say so when launching.
+4. CI-costly steps stay out of workflows (Actions minutes are watched). Agents produce
+   scripts and configs; humans or manual dispatch run the expensive builds.
+5. Anything that writes QSPI runs first on the **owner's** board, after the recovery drill (bench
+   order, step 2), and never on the tester's board without asking.
+
+### Tasks, 2026-12-09: the live table and its open points
+
+Every flash- or QSPI-touching script gets a `fable` adversarial review before it runs on a
+board (rule 2). **O** = the owner's board, **T** = the tester's board (#318), **D** = desk.
+
+| Task | Deliverable and state | Accept | Orchestration |
+|---|---|---|---|
+| D0.4 | **Upstream watch** (recurring; a `/schedule` routine, not a workflow). Monthly: Altera's baseline and Quartus releases and knowledge-base entries for Agilex 5 HPS-first, Terasic's Resource Package, mainline `agilex5` movement, framework signals. Not started | dated entries in `docs/de25-watch.md`; an entry that moves a gate is raised, not only logged | 2–3 web-search legs |
+| D2.5 | **FPGA reconfig proof and measured full-reconfig latency.** The proof is done on #318's bench: a bench module loaded cores at about 2.1 s per 1.58 MB load, 30 loads (20 + 10), and our `de25-fpga-load` passed there on 2026-12-01 ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). The latency table on our image remains (D2.11) | RBF loads via overlay from Linux; latency table (feeds DP-9) | inline + 1 `opus` analysis of results |
+| D2.9 | **Menu at boot.** Built. Every boot, U-Boot's `de25-boot/core.scr` loads `/media/fat/menu.rbf` (`mister-payload/menu.rbf` on the shipped p2 on the install boot), checks size bounds and the core's HPS IO hash against the flash's, shows a picture through the Menu core's scan-out block, loads the core, enables the bridges, checks and releases the shell, and sets `de25.boot_core=loaded`. A refused or failed load still boots Linux, dark. Every branch ran in a sandbox U-Boot ([`de25-uboot.md`](de25-uboot.md) §15). The kernel argument is `loaded`; Main checks the core against `menu.json`, which ships beside it. Runs on the owner's board on every boot since 2026-12-04; the hash is read with `qspiread` on generation 1 (`a2f6161`) | cold boot with the pair: Menu configured before the kernel, picture shown, Main adopts it; a mismatched pair refuses at the guard | design: `opus`; the U-Boot script and guard got a `fable` review |
+| D2.10 | **Our own QSPI image** ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)). Built and on by default: the first boot writes Altera's stock 26.3 `ghrd.hps.jic` once (`package/de25-qspi-image`; [`de25-uboot.md`](de25-uboot.md) §14), with the HPS LED progress pattern. Gates passed: B0 (a)–(c), B2, B5 by size. Owed: the first run on the owner's board with JTAG at hand (B4 the write time and order, B8 the reset after the write); B0 (d) on Windows; B1 fuse status; B7 licence. B3 (Linux-side write) is not needed and B6 (our own SPL) is deferred: Altera's SPL ships | B0–B2, B4, B5, B7, B8 recorded (B3 not needed, B6 deferred); `flash.scr` ends in `sdmflash reconfig 0` (2026-12-03); if B8.5 passes, the user's power-cycle step is removed from the user page; the installer step passes a power-cut campaign; the user told beforehand ([`user/de25-first-boot.md`](user/de25-first-boot.md)) and the recovery guide rehearsed | design: `opus`; the writer gets a `fable` adversarial review |
+| D2.11 | **Runtime core loader.** `package/de25-fpga-load` (out-of-tree kmod; [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12) passed on #318's bench on 2026-12-01: cold, after a warm reboot, missing file. Owed: the HPS-IO-hash pairing check before a load, the quiesce contract Main needs around a switch, and the 20-load loop and 10 warm reboots on our image | the loader loads a matching core from `/lib/firmware`, refuses a mismatched one with a readable error, and survives the 20-load loop and 10 warm reboots | design: `opus`; the loader gets a `fable` review |
+| D2.13 | **Core artifact pipeline.** The phase-1 is Altera's stock image and this repo holds no HDL ([`de25-base-image.md`](de25-base-image.md)), so the pipeline only builds cores against generation 1. A self-hosted runner with its owner's licences builds them and publishes them with a manifest (generation, HPS IO hash, Quartus build, SHA-256, `quartus_pfg -i` output). A Buildroot package fetches them by hash. Never runs a pull request from a fork | `make de25` builds a card with the pinned core and no Quartus; a second machine with its own licences reproduces the hash | design: `opus`; the runner's trigger rules get a `fable` review |
+| D2.14 | **Core template and Menu core** against generation 1, in their own repositories. The Menu core is done: release `de25-menu-20261204` (MENU_CORE bursts, the 1080p shimmer fix; tested on a board), pinned in `package/de25-menu-core`. The core template is not done. It carries the hash rules of [`de25-quartus.md`](de25-quartus.md) §6 and fails a build with the wrong hash | a Menu core with generation 1's hash loads from U-Boot and from Linux and shows a picture | tracked here; built elsewhere |
+| D2.15 | **A basic UI and core loading from userspace.** A prebuilt Main (`package/de25-main`) adopts the Menu core U-Boot loaded and draws through `/dev/fb0` and `/dev/mister/ddr-aperture`. To show: loading other cores from it and the wrong-generation refusal. A load the SDM refuses through Linux hangs the service layer, so the check must run before the loader (D2.11) | on the owner's board: pick a core, it loads, pick another, it loads; a wrong-generation core is refused with a readable message | design: `opus` |
+| D2.16 | **The update path for the flash.** How a later release changes the phase-1 or adds a generation: an RSU layout (ADR 0035 B5) or a guarded rewrite. *Owner direction 2026-12-03:* delivered with the kernel, Main and core updates and applied at the next boot (ADR 0035 D6a lists the six things missing). A possible future state, generations in RSU slots with U-Boot choosing the slot the card needs, is a goal pending testing and review (D6b). Not needed for the first test cards; if D6b is adopted, it belongs in the first public release | a design note, then B5 and B9 on the owner's board | design: `opus`; `fable` review |
+| D2.17 | **Faster SD under Linux (UHS-I).** Linux and U-Boot run SD high speed at 3.3 V, 50 MHz (24.6 MB/s measured on the owner's board, 2026-12-04). UHS SDR50/SDR104 needs the 1.8 V switch: Altera's DE25 tree drives the SD level shifter through a `regulator-gpio` `vqmmc` on `<&portb 3>`, which our DTS leaves out, and `no-1-8-v` comes off. There is no `vmmc`, so a failed switch wedges the card until a power cycle ([`de25-uboot.md`](de25-uboot.md) §5.1) | a test DTB on the owner's board: both bench cards (SanDisk Ultra A1, ASTC) reach UHS under Linux on 20 cold boots, a full-card `dd` is clean and faster, and U-Boot (no UHS) still boots after each warm reboot | inline; `opus` review of the regulator wiring |
+| D2.18 | **A steerable HDMI pixel clock from the Si5332.** The board's clock chip answers on the FPGA's `CAM_I2C` and V16 was trimmed live by ±10 to ±1000 ppm and back on the owner's board on 2026-12-09, behind a write guard ([`de25-si5332-overview.md`](de25-si5332-overview.md), [`de25-si5332.md`](de25-si5332.md) §9.2). Pending the owner's decision: the pin swap (`pll_pix` alone on V16, the rest on BF23) and the per-mode plan (reconfigure `pll_pix` per video mode, trim V16 for the rest). Both compile, neither has run on a board; the reconfiguration sequencer is not built ([`de25-clocks-inventory.md`](de25-clocks-inventory.md) §4.4, §5). A second-board check is requested on #318. Not built: the loop for `vsync_adjust=2` and the host Main restoring V16 before a core load | the read-only dump matches on a second board; after the owner's decision, the pin swap runs on a board and a trim moves only the HDMI frame rate | tracked here; built in the Template fork |
+
+**Rules and open points for the rows above.**
+
+- **D2.9 guard.**
+  - It finds the core's hash offset by parsing the file (pointer at `0x408`) and compares it with
+    the manifest's `hps_io_hash_offset` ([`de25-quartus.md`](de25-quartus.md) §6).
+  - It must compare against the phase-1 that is running, which after a flash write may not be the
+    one in the flash (ADR 0035 B8).
+  - It must also cover a core already running, because a warm reboot keeps the loaded fabric.
+  - The SDM refuses a core built for a different SDM firmware version even with a matching hash
+    (error `0xf0010056`, [V] #318 2026-12-01), and through Linux the refusal hangs the service layer for good
+    ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). So the check needs the firmware
+    version too (a `generation` key, ADR 0036 §7). The shipped guard compares the hash only
+    (`board/mister/de25nano/de25-boot-core.cmd`); the version check is owed, in D2.11's loader too. The running version
+    is readable through BL31's `INTEL_SIP_SMC_FIRMWARE_VERSION` (the service layer's
+    `COMMAND_FIRMWARE_VERSION`); its encoding needs one readout per version. The kernel hang is a
+    candidate upstream fix.
+  - Whether a refused load leaves the SDM healthy decides how strong the check must be: bench
+    order, step 6.
+  - Relocated U-Boot runs from inside `mister-core@b0000000`, so the boot core must not write to
+    that window before Linux starts. Alternatively U-Boot moves below it
+    ([`de25-uboot.md`](de25-uboot.md) §6.3).
+  - First board: record the address in U-Boot's `Loading Device Tree to` line. It must be below
+    `0x9DF0_0000` ([`de25-uboot.md`](de25-uboot.md) §11); the #318 notice about it is done.
+- **D2.10 write.** The known-image gate is in `de25-qspi/flash.scr`: it reads the flash twice,
+  compares, and saves the old image to p1 as `de25-qspi/saved-<crc32>.rpd` before it erases.
+  B4's order must cover the four SDM firmware sections (`0x0`–`0x1E8FFF` on the factory image),
+  not only the phase-1; after a power cycle the running firmware version confirms the write took
+  (ADR 0035 B4). Self-flash is the user path (ADR 0036 D4).
+- **D2.11 interface.** The loader takes only a bare file name under `/lib/firmware`
+  (`package/de25-fpga-load/src/de25-fpga-load.c`), and cores live in folders on the exFAT
+  volume. Decide the interface a host needs (the bitstream as written data, or a path) before a
+  host is written against it.
+
+### Tasks, 2026-12-09: the critical path
+
+In order. Items 6 to 8 and 12 can run side by side on the owner's board once 5 is done; 9, 10
+and 14 are desk work beside them.
+
+| # | Where | What | Needs |
+|---|---|---|---|
+| 1 | D | Accept or amend ADR 0036; read the 26.3 release notes' device-support table and the Quartus licence's output-file clause | — |
+| 2 | O | Recovery drill and factory archive (bench order, steps 1–2) | the board |
+| 3 | O | ADR 0035 B0 (d) on Windows; B1, the fuse status | 2 |
+| 4 | O | B4 timed on scratch data at the U-Boot prompt; B8.1 and B8.2 (`sdmflash reconfig 0` on the factory flash, nothing written); then the first boot of the card on the factory flash: the write (B8.3 reset; B8.4 to B8.6 on a second write), the LED pattern, Altera's SPL loading our `u-boot.itb` afterwards, then the cold and warm matrix | 2 |
+| 5 | D, O | Hash test 2 (B2b); declare base generation 1 | 1, 4 |
+| 6 | O | D2.9: U-Boot loads the Menu core, the guard, a failed load still boots, the picture (scan-out block at LW `0x1_2000`, framebuffer at `0xA100_0000`, pixel phase) | 5 |
+| 7 | O | Main on the DE25: adopts the Menu core, draws on `/dev/fb0`, the fabric DDR master stops before reboot and shutdown | 6 |
+| 8 | O | D2.11: the loader's interface, a 20-load loop, a truncated file, settle times, the quiesce contract | 5 |
+| 9 | D | D2.13: the core pipeline | 1, 5 |
+| 10 | D | D2.14: the core template. The longest item; it sets the date | 5, 6 |
+| 11 | D, O | D2.15: core loading from Main | 7, 8 |
+| 12 | O | D2.10 write robustness: the write order and its window (B4), the known-image gate, a restore from the saved copy | 4, 5 |
+| 13 | O | The power-cut campaign on the real installer step: at least 20 cuts at random points, each recovered by the documented procedure | 12 |
+| 14 | D | The user docs filled with measured times | 2, 12, 13 |
+| 15 | T | Acceptance: the board restored to factory, a release-candidate card, the user doc only, no serial. Then again with a deliberate power cut and the recovery guide | 13, 14 |
+| 16 | D | ADR 0035 B7 closed; the first pre-release that writes the flash | 15 |
+| 17 | later | D2.16 | 16 |
+
+### Tasks, 2026-12-09: the bench order for the owner's first sessions
+
+1. **Before any write:** read the device and JTAG ID over JTAG; verify-only against
+   `golden_top_hps.jic`; read the flash back and archive it; record the board revision, the
+   device name and the SW5 positions ([`de25-boot-chain.md`](de25-boot-chain.md) §6's rule).
+2. **Recovery drill:** flash the factory `.jic` back with the stand-alone Programmer, timed,
+   with MSEL at `001` and at `111`. MSEL `001` is known to work for JTAG flashing. This becomes
+   [`user/de25-recovery.md`](user/de25-recovery.md).
+3. **B4 on scratch data, before the real write** (owner, 2026-12-02). Delete
+   `de25-qspi/write-on-boot.rpd` from p1, boot the card on the factory flash and stop at the
+   U-Boot prompt (serial). Read the whole flash and keep it. Check that `0xC00000`–`0xFFFFFF` is
+   all `0xFF`, then time `sdmflash` on that range with `timer start`/`timer get`: erase 4 MiB,
+   write a pattern, read it back and `cmp.l`, erase it again. This exercises `sdmflash` and TF-A
+   v2.16.0's asynchronous calls on hardware while no boot data is touched. Scale the times to
+   the full 16 MiB erase and the image write, then put `write-on-boot.rpd` back.
+4. Boot the card again. The first boot now writes the flash: watch the HPS
+   LED (blinking = working, steady = done, slow blink = stopped before erase, fast blink = failed
+   after erase), power-cycle when asked, and keep the saved copy. Deleting
+   `de25-qspi/write-on-boot.rpd` from p1 before that boot skips the write. Also B0 (d) on a Windows PC;
+   B1.
+5. After the write, every boot: does Altera's SPL load our `u-boot.itb` from the hidden p1, does
+   `core.scr` load the Menu core, does the picture show, does Main adopt it? Cold boots and warm
+   reboots. After each load from Linux, read sysid at `0x2001_0000`, not `0x2000_0000`: Altera's
+   LW peripherals start at `+0x1_0000`, and an undecoded LW address may answer with a decode
+   error (an SError). Three facts host programs need:
+   - **`V16`'s real frequency.** Terasic's manual (Table 3-6) says `CLOCK1_50`, 50 MHz, from a
+     clock generator; Altera's baseline calls it `pll_refclk_100` and its IOPLL assumes a 100 MHz
+     reference with a 1:1 output. Count the heartbeat LED (LED 7, bit 22 of a counter on that
+     clock) over ten seconds of video: about 119 blinks means 100 MHz, about 60 means 50 MHz.
+     The Si5332's register plan sets that output to 50 MHz ([`de25-si5332.md`](de25-si5332.md) §13.3).
+     The bridge-side system clock follows from it. The shell's 50 MHz `TICKS` check
+     ([`de25-uboot.md`](de25-uboot.md) §15) is the U-Boot-side view [U].
+   - **`h2f_reset` on a warm reboot, and on a watchdog reboot.** With a core whose counter is
+     reset by `h2f_reset`, read it, reboot, read it again; repeat with a reboot forced by the
+     watchdog (open `/dev/watchdog`, stop feeding it). A small second value proves the fabric
+     reset happened; the fabric itself survives a warm reboot.
+   - **`nINIT_DONE` around a load from Linux.** A core that counts `nINIT_DONE` (user-mode entry)
+     transitions into a register read after the load shows whether it asserts after every load,
+     including over a running core after a warm reboot, and whether it does so before the FPGA
+     manager reports `operating`. A fabric reset gated on it depends on the answer. In Altera's
+     baseline the bridge clock's PLL is held in reset by `nINIT_DONE` [U].
+6. Hash test 2, then the HDMI checks ([`de25-uboot.md`](de25-uboot.md) §15, what is owed on hardware).
+7. **Fan and thermals.** First on the current card, before the fan-curve Menu core: the fan's
+   sound and speed from power-on (the AMC6821's own default, one fixed duty with no temperature
+   loop), and `sensors` (the SDM die temperatures and voltages, kernel patch 0104) idle and under
+   a core load. Then with a Menu core built from the framework's `de25-fan-curve` commit
+   (`e510d0a`), which starts the AMC6821's auto temperature-fan mode from the first HDMI walk:
+   - STATUS bit 9 (`0x1_2024`) reads 0: the fan controller ACKed all ten writes.
+   - The fan follows temperature: quieter than before at idle, faster under load. If it does
+     the reverse, CONF1's PWMINV is wrong for this board (bit 3, `0x79` → `0x71`).
+   - The lowest duty (30%) does not stall the fan, and it spins up from cold.
+   - The remote reading against the SDM die temperature: the table assumes the AMC6821's raw
+     remote reads about 21 °C above the die, per Terasic's demo; the curve's start (68 °C raw)
+     moves with the real offset.
+   - The ARMv8 Crypto Extensions: `aes pmull sha1 sha2` in `/proc/cpuinfo` on all four cores.
+8. A deliberately mismatched core, several times, then a matching one.
+9. The rest of B4 (the write order and the exposed window; erasing only what the image needs,
+   not all 16 MiB, would shrink it), the reset after a write (B8: steps B8.1 and B8.2 belong
+   before the first write, the rest after it), the
+   loader's 20-load loop, and the power-cut campaign.
+
+**The tester's board** stays the second unit and the Quartus 25.1.1 reference, and becomes the
+factory-state acceptance board (critical path, item 15). Two cheap questions for it: which MSEL
+position its two JTAG flashes used, and `printenv qspi_clock` at the U-Boot prompt on the factory
+flash (non-zero means the factory SPL already took the flash from the SDM).
+
+### Tasks, 2026-12-09: open items on the scan-out contract
+
+The Menu core's scan-out block must meet the contract in
+[`de25-fabric-interface.md`](de25-fabric-interface.md) §6. Open on a board:
+
+| ID | Open | Where it is written |
+|---|---|---|
+| H1 | **A core load and a warm reboot with the reader running** (`CTRL` 1). The rule "write `CTRL` 0, wait for idle" is in place; what happens without it has never been tried, and an abandoned burst may hang the HPS | [`de25-fabric-interface.md`](de25-fabric-interface.md) §4, §6 |
+| M4 | **1080p throughput.** Check `STATUS` bit 0 (underrun) after ten seconds at 1920×1080 | [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
+| L5 | The bridge state after a truncated core; the bench result is unreported | [`de25-fabric-interface.md`](de25-fabric-interface.md) §4 |
+| L6 | The ADV7513 init has no I2C bus clear. Not damaging; for the shell's owner | — |
+| — | Needs a board: the ADV7513 ACK (`STATUS` bits 7, 8), F2SDRAM reads (`STATUS` bit 1), a rehearsed JTAG restore before any `.jic` of ours | bench order, steps 2, 5 and 6 |
+
+### Tasks, 2026-12-08: core ports in design
+
+*Both ports have shipped pre-releases since: SNES 2026-12-18, N64 2026-12-19.*
+
+Each spec lives on its fork's branch; no RTL, builds or board runs yet. Each lists the owner decisions it waits for.
+
+| Core | Branch (fork) | Base | Spec | Main point |
+|---|---|---|---|---|
+| N64 | `mcfbytes/N64_MiSTer` `de25-n64` | `a3139ec` (release N64_20260726) | [`de25/SPEC.md`](https://github.com/mcfbytes/N64_MiSTer/blob/de25-n64/de25/SPEC.md) | RDRAM on `DDRAM2`; a DDRAM2 latency bench gates the first game run; the DE25 Main must copy cart ROM, IPL and 64DD images to the DE25 DDR layout |
+| SNES | `mcfbytes/SNES_MiSTer` `de25-snes` | `c61bfd4` (release SNES_20260823) | [`de25/SPEC.md`](https://github.com/mcfbytes/SNES_MiSTer/blob/de25-snes/de25/SPEC.md) | the SNES SDRAM controller on the 1.8 V parts, swept with a MemTest variant first; all coprocessors in one image (M20K tight) |
+
+Saturn waits for SDRAM add-on boards: each 3.3 V 40-pin GPIO header fits one MiSTer SDRAM board (36 pins), so three buses
+are possible, but the framework refuses `MISTER_DUAL_SDRAM` on the DE25 today and Saturn's fit is the larger risk.
+
+### Tasks: Phases D3 and D4 as planned in 2026-08
+
+**Phase D3, parity (produces L2).**
+
+Scoped properly when the upstream framework defines fb/audio/core-loading. Standing shapes,
+sized now so the plan is costable:
+
+- **D3.1 Patch-series port** — pipeline per D0.3-portable patch: `sonnet` rebase leg →
+  compile-check leg → `opus` review of the handful with conflicts. ~30–40 agents ⚠ size.
+- **D3.2 Package audit on aarch64** — pipeline over the packages targeted at DE25:
+  `haiku` build-config leg → `sonnet` verdict. azcopy is **excluded from the DE25 set**
+  (owner disposition 2026-08-19: Microsoft publishes linux-arm64 binaries, so we do not
+  package or publish it there; the DE10 armv7 pipeline is untouched). ~25 agents ⚠ size.
+- **D3.3 Services/overlay parity** — one `sonnet` leg per existing `docs/*-parity.md`
+  (~10), each re-deriving its subsystem for DE25 → `opus` synthesis. ~12 agents.
+- **D3.4 Update channel implementation** — per plan §4.2. Small code, maximal care:
+  `opus` implement → `fable` adversarial verify ×3 on the board-identity assertion and
+  every flash step (this is the board-fatal path) → hardware dry-run with
+  `--run-only` + a deliberately mismatched db to prove the assertion fires.
+- **D3.5 Installer / full-SD analogue** — re-derive ADR 0020 for the D0.1 layout.
+- **D3.6 RT evaluation on big.LITTLE** — measurement-first (cyclictest matrix across
+  CPU/IRQ placements) before any variant fragment exists; feeds DP-6 ADR.
+
+**Phase D4, decision points to ADRs.**
+
+Owner dispositions are in plan §6: DP-4/DP-5 decided, DP-1/DP-9 decided in direction, the rest
+tabled. Only tabled DPs graduate here: DP-2/3/8 with D3.4, DP-6 with D3.6, DP-10 with L0/community
+adoption. DP-9's direction is validated by D0.2, and DP-1's residual (MiSTer-binary inclusion)
+waits on adoption (D2.7). Uniform shape: **judge panel** — 3 `opus` independent position drafts
+(different priors: conservative / mainline-first / robustness-first) → `fable` synthesis into a
+Proposed ADR → owner decides. ~4–5 agents per DP. Never batch multiple DPs into one workflow;
+each is a separate decision with its own evidence base.
+
+## Publishing DDRAM2 and the PSX core: the plan and its checks (2026-12-06, done 2026-12-07)
+
+Moved on 2026-12-23 from [`de25-ddram2-publication-plan.md`](de25-ddram2-publication-plan.md), which keeps the measured results. The plan was carried
+out on 2026-12-07: Template `de25-framework` (`01f868c`) and `de25-framework-diag` (`03f9b08`), PSX
+`de25-psx-20261206` (`4f02cfd`), MemTest `de25-memtest-20261206` (`fe359be`). The text below is as written before
+that. Branch names, "local" and "does not exist yet" describe 2026-12-06. The two per-core packages it names were
+merged into `package/de25-cores` on 2026-12-14 (`d581039`), and `de25/core_casc` was replaced by `de25/core_up` when
+route A came (2026-12-15).
+
+### What exists
+
+| Repository | Local branch | On top of | Content |
+|---|---|---|---|
+| `Template_MiSTer` | `de25-fw-ddram2-casc`, tip `3c22673`, to publish as `de25-framework` | the published `de25-framework` (`e510d0a`) | seven commits, the last two `de25/core_casc` and the board results in the README. The first five (to `b6963bf`, local `de25-fw-ddram2`): `PLL_REFCLK`/`PLL_REFRST` and `de25/vid_mhz`; `HDMI_TX_CLK` at 5008 ps; `DDRAM2`; a fix to `tb/de25/lp4b.sh`'s verdict under Icarus 12; `de25/vid_alt_mhz`, a second fixed rate and the clock selector |
+| `Template_MiSTer` | `de25-framework-diag`, tip `4d1e44e` | the tip above | one bench commit (`c69304c` on the older tip is the same before the move): `MISTER_DE25_PROBE`, the PLL frequency and lock words and the scaler's read timing. With the macro off the DE25 text is the same |
+| `PSX_MiSTer` | `de25-psx-r4-casc`, tip `6dc4262`, to publish as `de25-psx` | the published `ocram-trims-psx` (`96b573d`) | nine commits, below: the release (build `r4`). The first seven are `de25-psx-r2` (`f5ce33b`, build `r3`), the fallback |
+| `PSX_MiSTer` | `de25-psx-r3-diag`, tip `a31acd0` | `de25-psx-r2` | two bench commits: the Template diagnostic branch's files, then the core's probe words with the macro on (build `r3-vbp2`; `r3-vbp`, which ran on the board, is the same probes before a tidy-up) |
+| `PSX_MiSTer` | `de25-psx-r1`, tip `b452420` | `ocram-trims-psx` | the first six with the SDRAM at CL3, one cycle slower per access, and no PAL: the fallback only |
+| `MemTest_MiSTer` | `de25-memtest-r1`, tip `06b4611` | upstream `master` (`86f8956`) | three commits: the Template's `sys/` as the DE25 work was cut from it; the framework at the Template tip above; the DE25 revision at the PSX core's SDRAM setting (CL2, 101.5625 MHz, the same clock phase). Build `r1` |
+| `MemTest_MiSTer` | `de25-memtest-vidfix` | upstream `master` | the bench line on an older framework copy. `d436f20` is what is on the bench card as `MemTest_20261206`; its tip adds a host-readable counter. Not for publication |
+| `MemTest_MiSTer` | `de25-memtest-r2-casc`, tip `273796b`, to publish as `de25-memtest` | upstream `master` (`86f8956`) | five commits: the three of `de25-memtest-r1` below, then the framework's `de25/core_casc` files and the tester on the cascaded clock (build `r2`) |
+| `PSX_MiSTer`, `MemTest_MiSTer` | `de25-psx-cascade-pix-trial`, `de25-psx-casc-pix-diag`, `de25-memtest-casc-trial`, `de25-psx-cascade-trial` | | the cascade's trial branches, bench only |
+| this one | uncommitted | `master` | `package/de25-psx-core`, its `Config.in` line and defconfig line, pinned to a tag that will not ship; the draft above replaces it |
+
+The PSX branch, oldest first:
+
+1. `sys, de25:` the framework, copied from the Template revision the message names.
+2. `rtl:` integers that can be negative no longer reach `numeric_std` `NATURAL` operands. Shared
+   with the DE10 build; a correctness fix under Quartus Prime Pro's stricter reading.
+3. `de25:` Agilex 5 forms of the core's RAMs.
+4. `rtl/sdram.sv:` the board's SDRAM at CL2 and the DE10's access cost; CL3 is a bench macro.
+5. `PSX_DE25:` the project, without the fabric memory.
+6. `de25:` the video RAM in `DDRAM2`; the savestate slots stay in `DDRAM`.
+7. `de25:` the video clock at the PAL rate for a PAL disc, from a second fixed PLL and a
+   selector ([`de25-core-clocks.md`](de25-core-clocks.md) §7.3).
+8. `sys, de25:` the framework's `de25/core_casc`, the seven files of the Template commit that
+   adds it.
+9. `de25:` the core clocks from a reference `pll_pix` makes, 11.2 ppm below the DE10's
+   ([`de25-core-clocks.md`](de25-core-clocks.md) §7.2). The tip, `6dc4262`, build `r4`.
+
+Each commit builds on the one before, and `tb/de25/de10_same.sh` passes on the tip (355 checks):
+every difference in a file the DE10 build reads is inside `MISTER_DE25`. `tb/de25/psx_sdram.sh`
+runs the SDRAM controller as the DE10 builds it beside the DE25 build on one random traffic:
+over 300,000 requests every SDRAM pin and every output is the same in every cycle.
+
+#### Checks run so far
+
+| Check | Result |
+|---|---|
+| Template `tb/de25/run.sh`, shell arms C, P, Q and S | pass, including the new status words |
+| Template `tb/de25/lp4b.sh` (shell path and splitter) | pass; its three mutants each turn it red |
+| Template `tb/de25/de10_same.sh` | pass, 325 checks |
+| Template `tb/de25/top.sh` | pass (15 arms) on the branch tip `b6963bf`, and before it on the `DDRAM2` commit with the audio fix. It has no arm with the memory built |
+| Template `lint-a5.sh` before the fit | pass |
+| Template build, memory off, one commit before the tip | pass: no negative slack, `HDMI_TX_CLK` setup +0.310 ns and hold +0.797 ns at the usual site and 5008 ps, HPS IO hash unchanged |
+| PSX `tb/de25/de10_same.sh`, `lint-a5.sh` before the fit | pass |
+| PSX builds `r1` (CL3), `r1-vbp` (CL3 with the probes) and `r2` (CL2) | pass: no negative slack, `HDMI_TX_CLK` setup +0.083 ns and hold +0.942 ns in `r1` and `r2`, HPS IO hash unchanged, about 44,240 ALMs (95%) |
+| `r1` and `r1-vbp` on the board | the audio fix passes: `STATUS` bit 7 set, both ports open, the audio PLL locked at 24.576 MHz. No picture or sound checked by eye yet |
+| `r2` on the board | the same checks pass (`STATUS` bit 7 set, both ports open, no error bits), and it ran 75 s at the BIOS |
+| The SDRAM at CL2 on the board, with MemTest's bench build at `r2`'s setting | pass: 112 passes over 128 MB, 0 errors (243 with the day before). This covers the chips, the pins and the clock phase, not the PSX core's controller |
+| MemTest at CL2 (`de25-memtest-vidfix`, `d436f20`) on the board | pass: 2 minutes on the screen, no errors |
+| PSX build `r3` (CL2 and PAL, `f5ce33b`) | pass: no negative slack, `HDMI_TX_CLK` setup +0.130 ns and hold +0.907 ns, HPS IO hash unchanged, 44,131 ALMs (94%), 8 of 11 PLLs. sha256 `1562e756…f1644a` |
+| `r3` on the board, the bench checklist | pass, below, but for the "DDR3 Framebuffer" option |
+| MemTest `r1` (the clean branch, `06b4611`) | builds: no negative slack, HPS IO hash unchanged, the same PLL setting and sites as the build above. sha256 `e5b6b51e…ed95b9`. On the board: 2 minutes on the screen, no errors |
+| The closer core clock, PSX build `r4` (`6dc4262`; the trial build `casc6` is the same file) | builds: no negative slack with the `permit_cal` path untimed, `HDMI_TX_CLK` setup +0.137 ns and hold +0.904 ns, HPS IO hash unchanged, 44,293 ALMs (95%), the same eight PLL sites. sha256 `a2f36071…0a2ee8`. `de10_same.sh` and `lint-a5.sh` pass. On the board: below |
+| The closer core clock, MemTest build `r2` (`273796b`; the trial build `r2c` is the same file) | builds: no negative slack, `HDMI_TX_CLK` setup +0.344 ns and hold +0.771 ns, HPS IO hash unchanged. sha256 `64a9dc52…c28c31`. On the board: 2 minutes on the screen, no errors |
+| The closer core clock with the bench probes (`casc6p`, `casc6p2`) | two fits miss `HDMI_TX_CLK` setup, by 0.089 and 0.110 ns at the hot corner; everything else meets. Usable on the bench for the PLL words, not a pass |
+| Template tip `3c22673` and the diagnostic tip `4d1e44e` | `de10_same.sh` (327 and 329 checks) and `lint-a5.sh` pass; the IP generator's new branch checked against the trial's parameters; with the probe macro off the diagnostic branch preprocesses to the clean tip's tokens. No bench arm has the cascade macro. `tb/de25/top.sh` passes on `3c22673` (15 arms) |
+
+The Template tip differs from the built commit only inside the memory's own `ifdef`, in
+documents, in `lp4b.sh`, and in the IP generation for a project that has `de25/vid_alt_mhz`
+(the Template project has none).
+
+### The order
+
+| Step | Where | What | Before it |
+|---|---|---|---|
+| 0 | bench | the release build on the board | `r4` boots a game; a PAL disc and the memory card are owed on it, and a cold power-on on any build |
+| 1 | `Template_MiSTer` | `de25-framework` moves forward by seven commits, a fast-forward from `e510d0a` to `3c22673`; the diagnostic branch `de25-framework-diag` (`4d1e44e`) beside it | step 0; the owner's approval |
+| 2 | `PSX_MiSTer` | the branch `de25-psx` (`6dc4262`) is pushed; a release tag `de25-psx-YYYYMMDD` carries `PSX_DE25.core.rbf` and `.json` | step 1, so the commits can cite a public revision |
+| 2m | `MemTest_MiSTer` | the fork is made; the branch (`273796b`) is pushed; a release tag `de25-memtest-YYYYMMDD` carries `memtest_DE25.core.rbf` and `.json` | step 1 |
+| 3 | this repository | `package/de25-psx-core` and `package/de25-memtest-core` pin the tags and hashes; `Config.in` and the defconfig select them | steps 2 and 2m |
+| 4 | releases | a `de25-test-YYYYMMDD` card with PSX in `_Console` and MemTest in `_Utility` | step 3; the card boots on the bench |
+| later | `Menu_MiSTer` | sync `sys/` from the Template, rebuild, new `de25-menu-*` tag, new pin here | its next release; see the decisions |
+
+Step 3 goes straight to `master`: it is DE25-only and changes nothing for the DE10-Nano.
+
+The names are the owner's, approved on 2026-12-06. Three of them are already taken locally by
+older work, so each push names its commit, not a local branch: the local `de25-framework` is
+another worktree's and behind the published branch, the local `de25-psx` (`5a69451`) and
+`de25-memtest` (`a4aa6da`) are earlier unpublished lines. 
+The PSX and MemTest commit messages name the Template revision by its commit and by the local
+branch name it had (`de25-fw-ddram2`, `de25-fw-ddram2-casc`). The commits are the same ones
+that become `de25-framework`; only those two names will not exist in public.
+
+**MemTest's fork.** `mcfbytes/MemTest_MiSTer` does not exist. The plan: fork
+`MiSTer-devel/MemTest_MiSTer`, push the branch (five commits on upstream `master`), tag its
+tip, and attach the `r2` build's two files with their sums. The branch's first commit replaces `sys/` with
+the Template's, as the DE25 work started from it, so the framework commit after it is the same
+kind of copy as in the PSX branch and `de10_same.sh` passes against that first commit (323
+checks). That first commit changes what the DE10-Nano project compiles; the DE10 project was
+compiled once to check it (see the known gaps).
+
+#### Step 0 in detail
+
+On the fixed build, in this order. Done on `r3` on 2026-12-06 unless a line says otherwise:
+
+1. `STATUS` bit 7 is set and `DDR_STAT` shows both ports open. This proves the fix.
+2. `SHELL_STAT` shows ready, and `CRAM_STAT` shows the core's port open with no error bits.
+3. A game boots from the BIOS, with picture and sound.
+4. Savestates: save, reset, load. Main's side is unchanged, so this checks the address steer.
+5. "DDR3 Framebuffer" on and off: the scaler reads the core's frames from the fabric memory.
+   The picture is broken; see below.
+6. A warm reboot of the HPS with the core loaded, then the same game. Run on the earlier
+   builds, not repeated on `r3`.
+7. A cold power-on, then one load: calibration time. Not yet measured with the shorter
+   calibration. Still owed.
+8. The probe variant: the audio PLL's lock and frequency words, and the scaler's tear figures.
+
+### Decisions for the owner
+
+1. **The SDRAM: decided, and the gate passed.** The owner ruled on 2026-12-05 that the release
+   matches the DE10's SDRAM access cost. So the release is the CL2 form (`de25-psx-r2`), which
+   takes a request in the cycle the DE10 does. The clock's cycle is 9.85 ns and the chip is
+   rated for CL2 down to 10 ns, so the gate was a pass on the board. MemTest at the same setting
+   passed on 2026-12-06 and a game plays on `r3`. CL3 stays as a bench macro.
+2. **One `HDMI_TX_CLK` phase for every core.** The phase is a property of a generated IP that all
+   projects share, so it moved from 4840 ps to 5008 ps for both video PLL sites. The Menu picks
+   it up at its next sync. The alternative is a per-project phase, which the build tools do not
+   have today.
+3. **The Menu's own framework changes.** The released Menu (`de25-menu-20261204`) changed
+   framework files in ways the Template does not have: the scaler's output is on from reset, and
+   there is a bench probe for the scaler's reads. Either they go into the Template before the
+   Menu's next sync, or the sync would drop them. (Its 2 KiB scaler bursts are a setting of the
+   Menu's own project and are not affected.)
+4. **Names: decided.** Approved on 2026-12-06: Template branches `de25-framework` (the clean
+   one, a fast-forward) and `de25-framework-diag`; PSX branch `de25-psx` and tag
+   `de25-psx-YYYYMMDD`; MemTest tag `de25-memtest-YYYYMMDD`; the card `de25-test-YYYYMMDD`. The
+   date is still to fix. MemTest's branch name was not given; `de25-memtest` is assumed.
+5. **PAL: decided and done.** The owner ruled on 2026-12-06 that PAL goes in before the
+   release. A second fixed video PLL (50 MHz x 83 / 2 / 39 = 53.205128 MHz, 32 ppm above PAL's
+   53.203425) and a selector driven by the core's region flag are in `r3`, and a PAL disc ran
+   on the board at 49.9 fields a second ([`de25-core-clocks.md`](de25-core-clocks.md) §7.3).
+   The DE10's third rate, 85 MHz while fast-forward is held, is not built: it would be a third
+   PLL and selector input for a convenience. The release notes say so.
+6. **Whether the PSX release waits for a cold power-on run.**
+7. **The core clocks: decided.** One PLL from 50 MHz gives -432 ppm (`r3`). The owner asked for
+   a trial of a second PLL stage on 2026-12-06 and, after it ran on the board, chose it for
+   the release: PSX `r4` and MemTest `r2`, -11.2 ppm
+   ([`de25-core-clocks.md`](de25-core-clocks.md) §7.2). It adds one opt-in piece to the
+   framework (`de25/core_casc`). With it the core clock is right only while the HDMI pixel
+   clock stays at 148.5 MHz, and one path between the two PLLs is declared untimed.
+8. **"DDR3 Framebuffer": decided.** It ships as a known problem (above).
+9. **Publishing.** Approved and done 2026-12-07 (status line at the top).
+
+### Known gaps
+
+- A cold power-on followed by a first load has not been run on `r3` or `r4`.
+- On `r4`: a PAL disc and the memory card have not been run, the PLL lock words have not been
+  read, and no session longer than a few minutes has been played.
+- `HDMI_TX_CLK`'s setup margin is thin, +0.13 ns in `r3`, and it moves between fits. Two fits of
+  the bench probe variant on the closer-clock trial missed it by 0.09 and 0.11 ns at the hot
+  corner (the pixel clock's network came out 0.25 ns different); the clean variant of the same
+  trial met it by +0.14 ns. `build.sh` reports it each time, so a release build cannot miss it
+  unseen, but a core this full can need a second fit.
+- "DDR3 Framebuffer" shows a broken picture (above). Fast-forward does not speed up
+  ([`de25-core-clocks.md`](de25-core-clocks.md) §6). Video filters, gamma and shadow masks
+  are not loaded by Main for this board yet.
+- The DE10-Nano project of the MemTest branch compiles (Quartus 17.0.2), but one path inside
+  the tester's own SDRAM data register misses its 167 MHz constraint by 0.8 ns in that fit;
+  upstream's tree met it by 0.08 ns. The path is not in `sys/`. A DE10 release from that
+  branch would need a different fitter seed; none is planned from it.
+- `tb/de25/top.sh` has no arm with the memory built. The shell path is covered by `lp4b.sh` on a
+  stand-in for the controller.
+- The Template's `docs/DE25-PIXEL-CLOCK.md` still gives 4840 ps and the old lint window in three
+  places. Another line of work owns that file.
+- A Template branch for the pixel-clock work touches the same lint lines as the phase commit; the
+  second to merge resolves it by hand.
+- The Template's "not yet shown on a board" lists predate the December bench runs.
+- No PLL's lock is reported to the host. The fault above would have been one register read.
+- `CRAM_STAT` bit 0 has not been seen set on hardware.
+- MemTest's fork does not exist yet, so its branch, tag and package are local drafts.
+- The Template has no bench arm with `MISTER_DE25_CASC`: the cascade is checked by the two
+  cores' builds and on the board, not by a simulation.
+
+## Status lines and plans dropped from the fabric documents, 2026-12-23
+
+What each document said before the cleanup, where it no longer held:
+
+- **`de25-quartus.md`, 2026-12-02:** "None of this has run on a board yet", and "no core has been ported here". The first
+  separately compiled core ran on the owner's board on 2026-12-04. The Quartus helper scripts were in this repo's
+  `fpga/de25-base/tools` until they moved to the framework (`git show 1487d75:fpga/de25-base/tools/<name>`).
+- **`de25-fabric-interface.md`, 2026-12-09:** the fabric memory was "planned, not shipped" (PSX had shipped with it on
+  2026-12-07); the output was "a fixed 1080p60" (until route A, 2026-12-15); the pair page and the shell map were
+  "not yet run on a board". An open item asked how a host should hand over cores that live outside `/lib/firmware`: Main copies
+  them to `/run/fpga`.
+- **`de25-fabric-lpddr4.md`, 2026-12-06:** "the shell is written, the bench is in progress; nothing here is in a released
+  image". PLL sites then, for a core with the memory: video PLL `IOPLL_X63_Y0_N0` (moved from `N84`), audio PLL
+  `IOPLL_X121_Y6_N846`, DDR-clock PLL `IOPLL_X106_Y53_N346`, with `IOPLL_X121_Y31_N846` and `IOPLL_X1_Y3_N346` free.
+- **`de25-memory-interfaces.md`, 2026-12-05 to 12-07:** "a DE10 bench run has not been approved", so no DE10 figure was
+  measured; the DE10's `DDRAM` latency was measured on 2026-12-22. "Whether a release uses CL2 or CL3 is not decided":
+  CL2, decided 2026-12-05 and released 2026-12-07.
+- **`de25-core-loading.md`, 2026-12-09:** the wedge of the SDM mailbox by sensor polling was "cause not isolated".
+  Found and fixed in BL31 on 2026-12-23 (`155003f`).
+
+## PSX SDRAM: why MemTest was first planned at CL3 (2026-12-05)
+
+The first plan for the card's MemTest core was the PSX core's then setting, 101.5625 MHz at CAS latency 3. The
+reasoning: a test at CL2 is outside the chip's rating, so a board that failed it would not be faulty and might run the PSX core
+without error, while a pass at CL3 means the setting in use works. The owner then ruled that PSX must have the DE10's access
+cost, which needs CL2. MemTest followed, so that it still tests the setting in use. Both were released at CL2 on
+2026-12-07. The CL3 form of the PSX controller was selected by:
+
+```verilog
+`ifdef MISTER_DE25
+localparam CAS_LATENCY = 3'd3;
+`else
+localparam CAS_LATENCY = 3'd2;     // 2 for < 100MHz, 3 for >100MHz
+`endif
+```
+
+A bench build of MemTest (`de25-memtest-diag`) put its result in scan-out word 11, `{0xE7, passes 7:0, errors 15:0}`, for
+runs nobody watched.
+
+## The clocks before route A (until 2026-12-15)
+
+Every framework PLL ran from V16 through a clock gate. BF23 and DJ35 were unused.
+
+| Clock | Source then |
+|---|---|
+| `clk_br` | V16 through a gate |
+| `CLK_50M` | V16 through a second gate |
+| `clk_ddr` 100 MHz | `pll_ddr`, reference `clk_br` |
+| `clk_hdmi` 148.5 MHz, fixed | `pll_pix`, reference `CLK_50M`, at `IOPLL_X63_Y0_N84` (IO96B) |
+| `clk_audio` 24.576 MHz | `pll_audio`, reference `CLK_50M` |
+
+The HDMI output was a fixed 60.000 Hz, so a core's 59.9 fields a second repeated a frame now and then. The PSX and
+MemTest releases of 2026-12-07 took their core clock from a third output of `pll_pix` (`de25/core_casc`, 11.2 ppm low).
+Route A refuses that, because `pll_pix` now changes with the video mode; `de25/core_up` replaced it.
+
+Bench branches of the route-A work that were never published: the first PSX image (0f40329, -11.189 ppm) and the
+MemTest bench build (64847bd). The PSX image published as `de25-psx-20261215` was built from ce03a4e.
+
+## The clock chip: what was owed on 2026-12-09
+
+From `de25-si5332-overview.md` section 7, before anything was built:
+
+| Piece | State then |
+|---|---|
+| The pin swap ("route A") | compiled and met timing; never run on a board |
+| New pixel-PLL counters ("A1": M 60, N 1, C 20 from 49.5 MHz) | compiled; never run. Not adopted |
+| The loop that trims V16 each frame | not built |
+| The host Main's part: put V16 back to nominal before each core load and at shutdown | not built. The shell does the restore instead |
+| Changing video mode by moving V16 by tens of percent | an idea on paper. Not adopted |
+| More boards | owed |
+
+## Boot documents, cleaned up on 2026-12-23
+
+The boot guide, the boot chain, the U-Boot document, the card document and the two user pages were
+brought up to the state of 2026-12-23. What they said before, where it is still worth knowing, is here.
+Section numbers refer to those documents.
+
+### Flash update and boot chain
+
+- **2026-12-02 to 2026-12-04: written before the first run.** `de25-test-20261202` was published before
+  anything in it had run on a board: the flash write, the Menu load from U-Boot, the picture, Main and
+  TF-A v2.16.0. The owner's board ran all of it on 2026-12-04. Until 2026-12-23 some pages still said
+  "not yet run on a board" for these steps.
+- **The plan was a first boot that restarts itself.** `flash.scr` ends in `sdmflash reconfig 0`
+  (2026-12-03), and the pages described the restart as the normal end, with the steady LED as the
+  exception. The board answered on 2026-12-04: the SDM refuses the request (`0xc`). The pages now
+  describe the power cycle as the normal end.
+- **2026-12-04 to 2026-12-08: the slow blink on an updated board.** A card booted on a board that already
+  held generation 1 could not open the flash (`0x81`), stopped with the slow blink and cost a power cycle.
+  Commit `15c64cc` reads such a flash with `qspiread` and boots on.
+- **The HPS LED under the factory flash was an open question** (is the pin muxed to the LED before our
+  image is in the flash?). Checked from Linux on the owner's board, on the factory flash, 2026-12-04: it is.
+- **RSU, from "does not fit" to "boots".** `de25-boot-chain.md` §8.4 first said that RSU does not fit in
+  16 MB, then (2026-11-27) that it fits by size, with two open questions. ADR 0037 G2 built an image on
+  2026-12-04, and ADR 0039 R1 booted one on 2026-12-17. No card ships it.
+- **The JTAG recovery drill** was planned with MSEL at both `001` and `111`. It ran at `001` only
+  (2026-12-04, 31 s, with the 26.3 Programmer and a readback of the board's own flash).
+
+### U-Boot
+
+- **2026-12-04: U-Boot 2026.07 became 2026.10** with Buildroot 2026.11 (commit `6575a96`). The first #318
+  boots (2026-11-24) were on 2026.07.
+- **Until 2026-12-04 the QSPI driver, the SPI-NOR stack and MTD were compiled out,** and our U-Boot device
+  tree left the QSPI node disabled. The document called these the first two of three locks, and the device
+  tree a further one. `qspiread` opened them for reading (commit `a2f6161`). Patch `0001` exists because
+  the environment header did not compile without MTD.
+- **`uboot.env` and `bootcmd` before 2026-12-17:** the default was `bootcmd=run distro_bootcmd` with
+  `bootargs=console=ttyS0,115200 root=/dev/mmcblk0p2 rw rootwait`, and every boot went through
+  `extlinux.conf` on p1.
+- **`fdt_high`:** the source reading of 2026-12-01 said it was not needed, because `booti` reserves every
+  no-map region of the kernel's device tree first. The board put the device tree inside the FPGA's
+  reservation anyway (2026-12-04, on 2026.07 and 2026.10).
+
+### The card
+
+- **Until 2026-12-17 p1 was 512 MiB and held the installer payload,** and the image was about 555 MB. The
+  installer copied from p1 to p2. Commit `921fb16` moved the payload to the shipped p2, cut p1 to 63 MiB
+  and made U-Boot boot the kernel from the exFAT.
+- **The `0x1c` partition type was chosen to hide p1 from Windows.** Windows 11 shows it anyway
+  (2026-12-17). The user page said "Windows does not show that partition" until 2026-12-23.
+
+## Linux side: moved out of the live documents, 2026-12-23
+
+### Kernel configuration
+
+From [`de25-kernel-config.md`](de25-kernel-config.md).
+
+- **2026-10-19, 7.3 sizes.** 100 `=m` symbols, 98 `.ko.xz` files (3.4 MiB), `Image` 22.0 MB. The DE10 on
+  6.18 at that time: 92, 91 files (2.23 MiB), `zImage` 9.0 MB (lz4).
+- **2026-12-02, 7.4-rc5.** 109 `=m` symbols; 122 `.ko.xz` files, 109 in-tree plus 13 out-of-tree under
+  `updates/`; `Image` 24,162,312 B; `/lib/firmware` 71 MB. All 500 setting lines (66 base, 434
+  fragment) appeared in the resolved config, and all 42 patches applied unchanged (2026-11-30).
+- **2026-11-17 to 2026-12-23, the Ethernet PHY.** The document said no source named the part, which is
+  why five temporary PHY drivers were added. Terasic's rev B user manual names it: KSZ9031RNX.
+- **CI wiring section, removed 2026-12-23.** The page had a §11 on the CI use of the removed no-op
+  check script.
+
+### The SDM sensors, 2026-12-04 to 2026-12-23
+
+From [`de25-dts-rationale.md`](de25-dts-rationale.md), [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md)
+and [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md).
+
+- **2026-11-17.** The driver was kept off, because under `intel,agilex-svc` it would read the Agilex 7
+  sensor list.
+- **2026-12-04.** Kernel patch `0104` gave it the Agilex 5 list.
+- **2026-12-08.** Turned off again (`094130d`): polling it wedged the SDM mailbox that core loads use.
+- **2026-12-23.** On again (`155003f`), with TF-A patch `0003` and kernel patch `0105`. The cause was in
+  BL31. It answered "not ready yet" with an error, so Linux abandoned requests, and 32 of them blocked
+  the mailbox. A sensor request during a core load hung the load with the bridges closed. Bench test: 25
+  minutes of readings without a pause, 58 of 58 core loads.
+
+### Statements hardware overtook
+
+- **Core loading.** Until 2026-12-23 [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §11 listed the silicon
+  revision and the SMMU's reset state as open. Test T0 had answered both on 2026-11-24.
+- **Device tree.** Until 2026-12-23 [`de25-dts-rationale.md`](de25-dts-rationale.md) said the TF-A v2.16.0
+  build had not run on a board. It had, on the owner's board, since 2026-12-04.
+- **Vendor comparison.** [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) carried two status
+  paragraphs that disagreed: "since tested" (2026-11-28) and "Nothing in this document has run on a
+  DE25-Nano" (2026-11-17).
+- **Three August desk studies** ([`de25-implementation-path.md`](de25-implementation-path.md),
+  [`de25-reference-implementation.md`](de25-reference-implementation.md),
+  [`de25-readiness-ledger.md`](de25-readiness-ledger.md)) and the patch audit
+  ([`de25-patch-portability.md`](de25-patch-portability.md)) now open with what became of them.

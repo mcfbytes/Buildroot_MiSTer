@@ -1,0 +1,175 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Thu, 24 Dec 2026 00:40:00 -0600
+Subject: [PATCH] plat: intel: fpga config: keep the SDM supplied with data,
+ and end a load that stopped
+
+During an FPGA configuration BL31 passed the first block to the SDM as soon
+as the second one arrived from Linux, and every later one the same way. The
+SDM (Agilex 5 E-series, 26.3 firmware) takes about 10 ms for the first 512 KiB
+block. If no second block is waiting by then, it never answers a block again,
+and a reboot does not help, because the reset request goes through the SDM.
+Busy or slow CPUs make Linux late, so a core load hung now and then.
+
+1. Hold the blocks until all four buffers are full, or until the caller asks
+   for completions, which it does when it has no more data for now. Then send
+   them together.
+2. If no block completes for 4 s, send CANCEL, which the stopped SDM answers
+   when it is the first command it gets, and return ERROR.
+3. After an error, forget the blocks and refuse new ones. Otherwise a block
+   that Linux had queued stays "requested", and its thread polls for ever.
+
+Tested on a DE25-Nano: with every block delayed by 15 ms, 6 of 6 loads pass
+with (1) and the first one stops without it; (2) and (3) then bring the SDM
+back without a reset. 128 of 128 loads under full CPU load in two runs.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/socfpga_sip_svc.c
+index 28fb694..9deae4c 100644
+--- a/plat/intel/soc/common/socfpga_sip_svc.c
++++ b/plat/intel/soc/common/socfpga_sip_svc.c
+@@ -8,6 +8,8 @@
+  */
+ 
+ #include <assert.h>
++
++#include <arch_helpers.h>
+ #include <common/debug.h>
+ #include <common/runtime_svc.h>
+ #include <drivers/delay_timer.h>
+@@ -63,6 +65,11 @@ static uint64_t socfpga_sip_handler(uint32_t smc_fid,
+ 
+ struct fpga_config_info fpga_config_buffers[FPGA_CONFIG_BUFFER_SIZE];
+ 
++/* The first blocks are sent together; the counter's value at the last sign of progress. */
++static bool config_primed;
++static uint64_t config_progress;
++#define FPGA_CONFIG_STALL_S		4U
++
+ static int intel_fpga_sdm_write_buffer(struct fpga_config_info *buffer)
+ {
+ 	uint32_t args[3];
+@@ -91,6 +98,11 @@ static int intel_fpga_sdm_write_buffer(struct fpga_config_info *buffer)
+ 
+ static int intel_fpga_sdm_write_all(void)
+ {
++	/* The SDM never answers again if it ends the first block with no second one waiting. */
++	if (!config_primed) {
++		return 0;
++	}
++
+ 	for (int i = 0; i < FPGA_CONFIG_BUFFER_SIZE; i++) {
+ 		if (intel_fpga_sdm_write_buffer(
+ 			&fpga_config_buffers[current_buffer])) {
+@@ -177,6 +189,34 @@ static int mark_last_buffer_xfer_completed(uint32_t *buffer_addr_completed)
+ 	return -1;
+ }
+ 
++static bool intel_fpga_config_is_stalled(void)
++{
++	if ((read_cntpct_el0() - config_progress) <
++	    ((uint64_t)FPGA_CONFIG_STALL_S * read_cntfrq_el0())) {
++		return false;
++	}
++
++	for (int i = 0; i < FPGA_CONFIG_BUFFER_SIZE; i++) {
++		if (fpga_config_buffers[i].write_requested != 0) {
++			return true;
++		}
++	}
++
++	return false;
++}
++
++/* Forget the blocks of a failed configuration: Linux would ask for them for ever. */
++static void intel_fpga_config_drop_buffers(void)
++{
++	for (int i = 0; i < FPGA_CONFIG_BUFFER_SIZE; i++) {
++		fpga_config_buffers[i].size = 0;
++		fpga_config_buffers[i].size_written = 0;
++		fpga_config_buffers[i].write_requested = 0;
++	}
++
++	max_blocks = 0;
++}
++
+ static int intel_fpga_config_completed_write(uint32_t *completed_addr,
+ 					uint32_t *count, uint32_t *job_id)
+ {
+@@ -186,6 +226,9 @@ static int intel_fpga_config_completed_write(uint32_t *completed_addr,
+ 	int all_completed = 1;
+ 	*count = 0;
+ 
++	/* The caller has no more data for now: send what there is. */
++	config_primed = true;
++
+ 	while (*count < 3) {
+ 
+ 		status = mailbox_read_response(job_id,
+@@ -210,6 +253,7 @@ static int intel_fpga_config_completed_write(uint32_t *completed_addr,
+ 			status != MBOX_TIMEOUT && resp_len != 0) {
+ 			mailbox_clear_response();
+ 			request_type = NO_REQUEST;
++			intel_fpga_config_drop_buffers();
+ #if SIP_SVC_V3
+ 			mailbox_async_release();
+ #endif
+@@ -222,9 +266,22 @@ static int intel_fpga_config_completed_write(uint32_t *completed_addr,
+ 	intel_fpga_sdm_write_all();
+ 
+ 	if (*count > 0) {
++		config_progress = read_cntpct_el0();
+ 		status = INTEL_SIP_SMC_STATUS_OK;
+ 	} else if (*count == 0) {
+ 		status = INTEL_SIP_SMC_STATUS_BUSY;
++		if ((request_type != NO_REQUEST) && intel_fpga_config_is_stalled()) {
++			/* Linux asks for ever. CANCEL has to be the first command the stalled SDM gets. */
++			status = mailbox_send_cmd(MBOX_JOB_ID, MBOX_CMD_CANCEL, NULL, 0U,
++						  CMD_CASUAL, NULL, NULL);
++			NOTICE("SOCFPGA: configuration stalled, cancel: %d\n", status);
++			request_type = NO_REQUEST;
++			intel_fpga_config_drop_buffers();
++#if SIP_SVC_V3
++			mailbox_async_release();
++#endif
++			return INTEL_SIP_SMC_STATUS_ERROR;
++		}
+ 	}
+ 
+ 	for (int i = 0; i < FPGA_CONFIG_BUFFER_SIZE; i++) {
+@@ -327,6 +384,8 @@ static int intel_fpga_config_start(uint32_t flag)
+ 	current_block = 0;
+ 	read_block = 0;
+ 	current_buffer = 0;
++	config_primed = false;
++	config_progress = read_cntpct_el0();
+ 
+ 	/* Disable bridge on full reconfiguration */
+ 	if (bridge_disable) {
+@@ -385,6 +444,11 @@ static uint32_t intel_fpga_config_write(uint64_t mem, uint64_t size)
+ 	int i;
+ 	bool addr_ok;
+ 
++	/* A block queued before the configuration failed: there is nothing to send it to. */
++	if (request_type == NO_REQUEST) {
++		return INTEL_SIP_SMC_STATUS_ERROR;
++	}
++
+ 	intel_fpga_sdm_write_all();
+ 
+ 	addr_ok = is_address_in_ddr_range(mem, size);
+@@ -415,7 +479,13 @@ static uint32_t intel_fpga_config_write(uint64_t mem, uint64_t size)
+ 		}
+ 	}
+ 
++	config_progress = read_cntpct_el0();
++
+ 	if (is_fpga_config_buffer_full()) {
++		if (!config_primed) {
++			config_primed = true;
++			intel_fpga_sdm_write_all();
++		}
+ 		return INTEL_SIP_SMC_STATUS_BUSY;
+ 	}
+ 

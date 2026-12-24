@@ -271,10 +271,9 @@ Options (b) and (c) together give the boot load and the runtime switch. The modu
 | `CONFIG_FW_LOADER` | y | default y | `drivers/base/firmware_loader/Kconfig:4-7` |
 
 **[V all rows.]** `CONFIG_SOCFPGA_FPGA_BRIDGE` and `CONFIG_FPGA_MGR_SOCFPGA` are Cyclone V / Arria 10
-only and stay unset **[V `drivers/fpga/Kconfig:15`, `:112`]**. `INTEL_STRATIX10_RSU` and
-`SENSORS_ALTERA_SOCFPGA_HWMON` are explicitly off: the service driver creates the RSU device with
-no DT node, so Kconfig is the only gate, and under our service compatible the hwmon driver would
-use the Agilex 7 channel table. No vendor-only symbol (`OF_CONFIGFS`, `FPGA_MGR_DEBUG_FS`, the FCS
+only and stay unset **[V `drivers/fpga/Kconfig:15`, `:112`]**. `INTEL_STRATIX10_RSU` is
+explicitly off: the service driver creates the RSU device with no DT node, so Kconfig is the only gate.
+`SENSORS_ALTERA_SOCFPGA_HWMON` is on; BL31 refuses its requests while a core loads. No vendor-only symbol (`OF_CONFIGFS`, `FPGA_MGR_DEBUG_FS`, the FCS
 set) exists in mainline. See [`de25-kernel-config.md`](de25-kernel-config.md) §5.
 
 **The `OF_OVERLAY` trap [V].** `OF_FPGA_REGION` has no `select OF_OVERLAY` **[V

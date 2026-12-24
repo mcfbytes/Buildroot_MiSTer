@@ -1,0 +1,380 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Wed, 23 Dec 2026 21:10:00 -0600
+Subject: [PATCH] plat: intel: mailbox: sensor requests that end, and that do
+ not break an FPGA configuration
+
+Linux reads the SDM's temperature and voltage sensors through the V3
+mailbox calls, and loads the FPGA through the V1 ones. Together they
+failed in these ways:
+
+1. ASYNC_RESP_POLL answered "not ready yet" with STATUS_ERROR. Linux asks
+   again only on NO_RESPONSE or BUSY, so it gave the request up. Its command
+   descriptor stayed, and the late reply went to the next request, since
+   Linux reuses the job ID.
+2. After 32 descriptors were left behind, free_index stood at the queue
+   size, past the "== size - 1" rollover test, and no request got a
+   descriptor again, FPGA configuration included.
+3. mailbox_get_free_resp_desc() returns MBOX_BUFFER_FULL (-4) on a full
+   queue; the caller tested "!= -1" and wrote into resp_queue[-4].
+4. A reply whose header arrived before its data, and any other parser
+   error, set SRS_SYNC_ERROR, which nothing cleared.
+5. A sync request that timed out kept its descriptor.
+6. A poll for a sensor could parse the reply of a sync request. The data
+   went to resp_data and never to the sync caller's buffer. A sensor request
+   during a configuration left it hanging, with the bridges closed.
+
+Answer NO_RESPONSE and BUSY as Linux expects them; free what a reused job
+ID left; wait up to 1 ms for the data and recover from a parser error;
+copy parsed data to the sync caller; and refuse sensor requests while an
+FPGA configuration runs, after the ones under way have ended.
+
+Also retry RECONFIG up to four times, 100 ms apart. The fabric is
+isolated by then, so a refusal leaves SD, Ethernet and console cut off.
+
+Origin:       original, this repo; (3) and the idea of (RECONFIG retry)
+              from Ruben Aparicio (@raparici), Misterio-DE25 (BSD-3-Clause).
+Upstream:     not sent.
+Disposition:  carry until TF-A has the same.
+
+---
+diff --git a/plat/intel/soc/common/include/socfpga_mailbox.h b/plat/intel/soc/common/include/socfpga_mailbox.h
+index 4da318b..57dac9c 100644
+--- a/plat/intel/soc/common/include/socfpga_mailbox.h
++++ b/plat/intel/soc/common/include/socfpga_mailbox.h
+@@ -357,6 +357,7 @@ typedef struct sdm_response {
+ 	uint32_t flags;
+ 	uint32_t header;
+ 	uint16_t rcvd_resp_len;
++	bool is_data_local;	/* the data is in resp_data, not in the caller's buffer */
+ 	uint32_t resp_data[MBOX_SVC_MAX_RESP_DATA_SIZE];
+ } sdm_response_t;
+ 
+@@ -394,6 +395,9 @@ int mailbox_send_cmd_async_v3(uint8_t client_id, uint8_t job_id, uint32_t cmd,
+ 			      sdm_command_callback cb, uint32_t *cb_args,
+ 			      uint32_t cb_args_len);
+ 
++void mailbox_async_hold(void);
++void mailbox_async_release(void);
++
+ int mailbox_response_poll_v3(uint8_t client_id, uint8_t job_id, uint64_t *ret_args,
+ 			     uint32_t *ret_args_size);
+ 
+diff --git a/plat/intel/soc/common/soc/socfpga_mailbox.c b/plat/intel/soc/common/soc/socfpga_mailbox.c
+index aecc5d2..55059b8 100644
+--- a/plat/intel/soc/common/soc/socfpga_mailbox.c
++++ b/plat/intel/soc/common/soc/socfpga_mailbox.c
+@@ -973,7 +973,7 @@ static sdm_command_t *mailbox_get_free_cmd_desc(void)
+ 	static uint32_t free_index;
+ 
+ 	/* Rollover the command queue free index */
+-	if (free_index == (MBOX_SVC_CMD_QUEUE_SIZE - 1)) {
++	if (free_index >= (MBOX_SVC_CMD_QUEUE_SIZE - 1)) {
+ 		free_index = 0U;
+ 	}
+ 
+@@ -1015,6 +1015,17 @@ static inline void mailbox_free_resp_desc(uint8_t index)
+ 	spin_unlock(&mbox_db_lock);
+ }
+ 
++/* Another caller's poll may have parsed this reply before the sync caller's buffer was known. */
++static void mailbox_copy_local_data(const sdm_response_t *resp_desc, uint32_t *resp,
++				    const uint32_t *max_len)
++{
++	if ((resp != NULL) && (max_len != NULL) && resp_desc->is_data_local) {
++		for (uint32_t i = 0U; (i < resp_desc->rcvd_resp_len) && (i < *max_len); i++) {
++			resp[i] = resp_desc->resp_data[i];
++		}
++	}
++}
++
+ /*
+  * This function serves the V1 _sync_read and _async_read functionality, and it
+  * is introduced as part of V3 framework to keep backward compatible with V1
+@@ -1065,6 +1076,8 @@ static int mailbox_read_response_v3(uint8_t client_id, uint8_t *job_id,
+ 		return MBOX_NO_RESPONSE;
+ 	}
+ 
++	mailbox_copy_local_data(resp_desc, resp, resp_len);
++
+ 	/* Update the received mailbox response length, job ID and header */
+ 	*job_id = resp_desc->job_id;
+ 	*resp_len = resp_desc->rcvd_resp_len;
+@@ -1085,6 +1098,72 @@ static int mailbox_read_response_v3(uint8_t client_id, uint8_t *job_id,
+ 	return status;
+ }
+ 
++/* True while an FPGA configuration owns the mailbox. */
++static volatile bool async_is_held;
++
++static sdm_command_t *mailbox_get_waiting_async_cmd(void)
++{
++	sdm_command_t *cmd_desc = NULL;
++
++	spin_lock(&mbox_db_lock);
++	for (uint32_t i = 0U; i < MBOX_SVC_CMD_QUEUE_SIZE; i++) {
++		sdm_command_t *cmd = &mbox_svc.cmd_queue[i];
++		uint8_t tid = MBOX_GET_TRANS_ID(cmd->client_id, cmd->job_id);
++
++		if (((cmd->flags & MBOX_SVC_CMD_IS_USED) != 0U) && (cmd->cb != NULL) &&
++		    ((mbox_svc.received_bitmap[tid / MBOX_TID_BITMAP_SIZE] &
++		      (1ULL << (tid % MBOX_TID_BITMAP_SIZE))) == 0U)) {
++			cmd_desc = cmd;
++			break;
++		}
++	}
++	spin_unlock(&mbox_db_lock);
++
++	return cmd_desc;
++}
++
++/* A sensor request during an FPGA configuration breaks it: refuse new ones, let those under way end. */
++void mailbox_async_hold(void)
++{
++	sdm_command_t *cmd_desc;
++
++	async_is_held = true;
++	dsbsy();
++
++	for (uint32_t ms = 0U; ms < 100U; ms++) {
++		(void)mailbox_response_handler_fsm();
++		if (mailbox_get_waiting_async_cmd() == NULL) {
++			return;
++		}
++		mdelay(1U);
++	}
++
++	while ((cmd_desc = mailbox_get_waiting_async_cmd()) != NULL) {
++		mailbox_free_cmd_desc(cmd_desc);
++	}
++}
++
++void mailbox_async_release(void)
++{
++	async_is_held = false;
++	dsbsy();
++}
++
++/* Linux reuses a job ID once it gives up on a request, so nothing of the old request may remain. */
++static void mailbox_drop_stale(uint8_t client_id, uint8_t job_id)
++{
++	sdm_command_t *cmd_desc;
++	uint8_t di = 0U;
++
++	while ((cmd_desc = mailbox_get_cmd_desc(client_id, job_id)) != NULL) {
++		mailbox_free_cmd_desc(cmd_desc);
++	}
++
++	if (mailbox_get_resp_desc(client_id, job_id, &di) != NULL) {
++		mailbox_free_resp_desc(di);
++	}
++}
++
+ int mailbox_send_cmd_async_v3(uint8_t client_id, uint8_t job_id, uint32_t cmd,
+ 			      uint32_t *args, uint32_t args_len, uint8_t cmd_flag,
+ 			      sdm_command_callback cb, uint32_t *cb_args,
+@@ -1100,6 +1179,8 @@ int mailbox_send_cmd_async_v3(uint8_t client_id, uint8_t job_id, uint32_t cmd,
+ 		mmio_write_32(MBOX_OFFSET + MBOX_URG, cmd);
+ 		mmio_write_32(MBOX_OFFSET + MBOX_DOORBELL_TO_SDM, 1U);
+ 	} else {
++		mailbox_drop_stale(client_id, job_id);
++
+ 		/* Get a free command descriptor */
+ 		cmd_desc = mailbox_get_free_cmd_desc();
+ 		if (cmd_desc == NULL) {
+@@ -1113,6 +1194,13 @@ int mailbox_send_cmd_async_v3(uint8_t client_id, uint8_t job_id, uint32_t cmd,
+ 		cmd_desc->cb_args = cb_args;
+ 		cmd_desc->cb_args_len = cb_args_len;
+ 
++		/* The descriptor is in place first, so that mailbox_async_hold() sees it or we see the hold. */
++		dsbsy();
++		if (async_is_held) {
++			mailbox_free_cmd_desc(cmd_desc);
++			return MBOX_BUSY;
++		}
++
+ 		/* Push the command to mailbox FIFO */
+ 		status = fill_mailbox_circular_buffer(
+ 					MBOX_FRAME_CMD_HEADER(client_id, job_id,
+@@ -1195,6 +1283,8 @@ static int mailbox_poll_response_v3(uint8_t client_id, uint8_t job_id,
+ 
+ 			uint16_t header = resp_desc->header;
+ 
++			mailbox_copy_local_data(resp_desc, resp, resp_len);
++
+ 			/* Update the return response length */
+ 			if (resp_len != NULL) {
+ 				*resp_len = resp_desc->rcvd_resp_len;
+@@ -1216,6 +1306,11 @@ static int mailbox_poll_response_v3(uint8_t client_id, uint8_t job_id,
+ 		sdm_loop--;
+ 	}
+ 
++	/* A late answer has no one to collect it, but the command slot is ours to give back. */
++	if (is_cmd_desc_fill) {
++		mailbox_free_cmd_desc(cmd_desc);
++	}
++
+ 	INFO("%s: Timed out waiting for SDM\n", __func__);
+ 	return MBOX_TIMEOUT;
+ }
+@@ -1257,7 +1352,7 @@ static void mailbox_response_parser(void)
+ 
+ 			/* Allocate a new response descriptor */
+ 			di = mailbox_get_free_resp_desc();
+-			if (di != -1) {
++			if (di >= 0) {
+ 				mbox_svc.curr_di = di;
+ 				mbox_svc.resp_queue[di].header = resp_hdr;
+ 				mbox_svc.resp_queue[di].client_id = MBOX_RESP_CLIENT_ID(resp_hdr);
+@@ -1319,11 +1414,21 @@ static void mailbox_response_parser(void)
+ 		} else {
+ 			read_buff = (uint32_t *)mbox_svc.resp_queue[mbox_svc.curr_di].resp_data;
+ 			read_max_len = MBOX_SVC_MAX_RESP_DATA_SIZE;
++			mbox_svc.resp_queue[mbox_svc.curr_di].is_data_local = true;
+ 		}
+ 
+ 		rin = mmio_read_32(MBOX_OFFSET + MBOX_RIN);
+ 		rout = mmio_read_32(MBOX_OFFSET + MBOX_ROUT);
+ 
++		/* The header can arrive before its data: wait up to 1 ms, then leave it for the next call. */
++		for (timeout = 100U; (rin == rout) && (timeout != 0U); timeout--) {
++			udelay(10U);
++			rin = mmio_read_32(MBOX_OFFSET + MBOX_RIN);
++		}
++		if (rin == rout) {
++			break;
++		}
++
+ 		while ((read_len < mbox_resp_len) && (rin != rout) && (read_len < read_max_len)) {
+ 			timeout = 10000U;
+ 
+@@ -1391,6 +1496,14 @@ static void mailbox_response_parser(void)
+ 	{
+ 		mbox_svc.resp_state = SRS_SYNC_ERROR;
+ 		INFO("MBOX: Error in response handling\n");
++
++		/* The caller gets this error once; drop what is left so that later replies parse again. */
++		mmio_write_32(MBOX_OFFSET + MBOX_ROUT, mmio_read_32(MBOX_OFFSET + MBOX_RIN));
++		if (mbox_svc.curr_di >= 0) {
++			mailbox_free_resp_desc((uint8_t)mbox_svc.curr_di);
++			mbox_svc.curr_di = -1;
++		}
++		mbox_svc.next_resp_state = SRS_WAIT_FOR_RESP;
+ 		break;
+ 	}
+ 
+@@ -1469,7 +1582,7 @@ int mailbox_response_poll_v3(uint8_t client_id, uint8_t job_id,
+ 	 * client ID and job ID
+ 	 */
+ 	resp_desc = mailbox_get_resp_desc(client_id, job_id, &di);
+-	if (resp_desc == NULL) {
++	if ((resp_desc == NULL) && !async_is_held) {
+ 		/* Not available in the local queue, let's read mailbox FIFO */
+ 		status = mailbox_response_handler_fsm();
+ 		if (status != MBOX_RET_OK) {
+diff --git a/plat/intel/soc/common/socfpga_sip_svc.c b/plat/intel/soc/common/socfpga_sip_svc.c
+index e783f29..28fb694 100644
+--- a/plat/intel/soc/common/socfpga_sip_svc.c
++++ b/plat/intel/soc/common/socfpga_sip_svc.c
+@@ -127,6 +127,9 @@ static uint32_t intel_mailbox_fpga_config_isdone(uint32_t *err_states)
+ 			return INTEL_SIP_SMC_STATUS_BUSY;
+ 		} else {
+ 			request_type = NO_REQUEST;
++#if SIP_SVC_V3
++			mailbox_async_release();
++#endif
+ 			return INTEL_SIP_SMC_STATUS_ERROR;
+ 		}
+ 	}
+@@ -136,6 +139,9 @@ static uint32_t intel_mailbox_fpga_config_isdone(uint32_t *err_states)
+ 		bridge_disable = false;
+ 	}
+ 	request_type = NO_REQUEST;
++#if SIP_SVC_V3
++	mailbox_async_release();
++#endif
+ 
+ 	return INTEL_SIP_SMC_STATUS_OK;
+ }
+@@ -204,6 +210,9 @@ static int intel_fpga_config_completed_write(uint32_t *completed_addr,
+ 			status != MBOX_TIMEOUT && resp_len != 0) {
+ 			mailbox_clear_response();
+ 			request_type = NO_REQUEST;
++#if SIP_SVC_V3
++			mailbox_async_release();
++#endif
+ 			return INTEL_SIP_SMC_STATUS_ERROR;
+ 		}
+ 
+@@ -240,6 +249,10 @@ static int intel_fpga_config_start(uint32_t flag)
+ 	unsigned int size = 0;
+ 	unsigned int resp_len = ARRAY_SIZE(response);
+ 
++#if SIP_SVC_V3
++	mailbox_async_hold();
++#endif
++
+ #if PLATFORM_MODEL == PLAT_SOCFPGA_AGILEX5
+ 	/*
+ 	 * To trigger isolation
+@@ -269,17 +282,32 @@ static int intel_fpga_config_start(uint32_t flag)
+ 	intel_smmu_hps_remapper_init(0U);
+ #endif
+ 
+-	mailbox_clear_response();
++	/* The fabric is isolated by now: a refusal leaves SD, Ethernet and console cut off, so try again first. */
++	for (int attempt = 1; attempt <= 4; attempt++) {
++		if (attempt > 1) {
++			mdelay(100U);
++		}
+ 
+-	mailbox_send_cmd(MBOX_JOB_ID, MBOX_CMD_CANCEL, NULL, 0U,
+-			CMD_CASUAL, NULL, NULL);
++		mailbox_clear_response();
+ 
+-	status = mailbox_send_cmd(MBOX_JOB_ID, MBOX_RECONFIG, &argument, size,
+-			CMD_CASUAL, response, &resp_len);
++		mailbox_send_cmd(MBOX_JOB_ID, MBOX_CMD_CANCEL, NULL, 0U,
++				CMD_CASUAL, NULL, NULL);
++
++		resp_len = ARRAY_SIZE(response);
++		status = mailbox_send_cmd(MBOX_JOB_ID, MBOX_RECONFIG, &argument, size,
++				CMD_CASUAL, response, &resp_len);
++		if (status >= 0) {
++			break;
++		}
++		NOTICE("SOCFPGA: RECONFIG refused, status %d, attempt %d\n", status, attempt);
++	}
+ 
+ 	if (status < 0) {
+ 		bridge_disable = false;
+ 		request_type = NO_REQUEST;
++#if SIP_SVC_V3
++		mailbox_async_release();
++#endif
+ 		return INTEL_SIP_SMC_STATUS_ERROR;
+ 	}
+ 
+@@ -1158,6 +1186,11 @@ static uintptr_t sip_smc_handler_v3(uint32_t smc_fid,
+ 						  GET_JOB_ID(x1),
+ 						  ret_args,
+ 						  &ret_args_len);
++		/* Linux asks again on this status and gives the request up on any other. */
++		if (status == MBOX_NO_RESPONSE) {
++			SMC_RET1(handle, INTEL_SIP_SMC_STATUS_NO_RESPONSE);
++		}
++
+ 		/* Always reserve [0] index for command status. */
+ 		ret_args[0] = status;
+ 
+@@ -1396,6 +1429,10 @@ static uintptr_t sip_smc_handler_v3(uint32_t smc_fid,
+ 						   NULL,
+ 						   0);
+ 
++		if ((status == MBOX_BUSY) || (status == MBOX_BUFFER_FULL)) {
++			status = INTEL_SIP_SMC_STATUS_BUSY;
++		}
++
+ 		SMC_RET1(handle, status);
+ 	}
+ 

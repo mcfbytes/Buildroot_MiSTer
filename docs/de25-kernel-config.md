@@ -311,7 +311,7 @@ Section numbers match the banners in `board/mister/de25nano/linux.config`. 66 se
 | 8 | SD boot | `MMC` → `MMC_SDHCI` → `MMC_SDHCI_PLTFM` → `MMC_SDHCI_CADENCE`, all `=y` because the stage-1 initramfs **loads no modules**, so a driver that is a module cannot be loaded before the root filesystem it is needed to reach exists. See §4.2. |
 | 9 | IOMMU | `ARM_SMMU_V3=y`, kept even though the board DTS ships `&smmu { status = "disabled"; }`, so the SMMU-on fallback is a DTS change with **no kernel rebuild** ([`de25-dts-rationale.md`](de25-dts-rationale.md) §4). |
 | 10 | Ethernet MAC | `STMMAC_ETH` + `STMMAC_PLATFORM` + `DWMAC_SOCFPGA`, all `=y`. `DWMAC_SOCFPGA` is `default ARCH_INTEL_SOCFPGA` but tristate, so it would follow `STMMAC_ETH` to `=m` without these lines. Plus a **temporary** PHY driver set (§4.3). |
-| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` off (`linux-patches/0104` kept for its return). See §4.1. |
+| 11 | FPGA stack | `FPGA` + `FPGA_BRIDGE` + `FPGA_REGION` + `OF_FPGA_REGION` + `FPGA_MGR_STRATIX10_SOC` + `INTEL_STRATIX10_SERVICE` + `FW_LOADER` + **`OF_OVERLAY`**; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` on with `linux-patches/0104`, `0105` and TF-A patch 0003. See §4.1. |
 | 12 | low-speed IP | `GPIO_DWAPB`, `I2C_DESIGNWARE_CORE`/`_PLATFORM`, `DW_WATCHDOG`, and the SPI group (`SPI`, `SPI_DESIGNWARE`, `SPI_DW_MMIO`, `SPI_SPIDEV`, `SPI_MEM` off). |
 | 13 | USB controller | `USB_DWC2` + `USB_DWC2_HOST`. `usb0@10b00000` is `compatible = "snps,dwc2"` with a `usb-nop-xceiv` phy (`socfpga_agilex5.dtsi:161-163,483-492`): **dwc2, not dwc3, not xhci**. |
 | 14 | `/dev/mem` policy | `STRICT_DEVMEM=y`, a sentinel for the arm64 default (§5.1). |
@@ -334,11 +334,14 @@ only gate: no `intel,stratix10-rsu` DT node exists or is needed, because the ser
 creates the `stratix10-rsu` platform device itself at probe (7.3.4
 `drivers/firmware/stratix10-svc.c:2099`). With the symbol on, the driver would bind on every boot.
 
-**`SENSORS_ALTERA_SOCFPGA_HWMON` is off (2026-12-08); its one-hunk patch is kept.** On the bench,
-with btop and htop polling the sensors, the readings stopped after about 11 minutes, the kernel logged
-about 450 "Failed to send async message" errors, and core loads, which use the same SDM mailbox, failed
-until a power cycle. Cause not isolated (polling alone was never re-run); nothing in the image needs the
-readings, so the driver is off until it is understood. When it was on: Mainline has an SDM temperature
+**`SENSORS_ALTERA_SOCFPGA_HWMON` is on again (2026-12-23), with two small patches and a TF-A patch.**
+It was off from 2026-12-08: btop and htop polling the sensors had wedged the SDM mailbox that core loads
+use, until a power cycle. The causes were in BL31. It answered "not ready yet" with an error, so Linux
+gave each such request up; 32 abandoned requests blocked its queue for good. A sensor request during a
+core load also left the load hanging with the bridges closed. TF-A patch 0003
+(`board/mister/de25nano/patches/arm-trusted-firmware`) fixes both, and refuses sensor requests while a
+core loads: a read then returns `EAGAIN` for about two seconds. Bench test: four readers without a pause
+for 25 minutes, 58 of 58 core loads, 586,000 readings, none out of range. Mainline has an SDM temperature
 and voltage driver, also instantiated by the service driver with no DT node. It chooses its
 channel table from the service node's compatible. v7.4 has an Agilex 5 table (SDM plus corner
 sensors 0, 1, 3, 4), but keys it on `intel,agilex5-svc`, which we do not use with the SMMU off.
@@ -348,6 +351,13 @@ node on an `intel,socfpga-agilex5` machine. The voltage tables are identical. Th
 appear under `/sys/class/hwmon`. Nothing polls them, so the SDM is asked only when something
 reads them. Drop the patch if the service compatible ever moves back to
 `intel,agilex5-svc` ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
+
+**`CPU_FREQ` with `CPUFREQ_DT` (2026-12-23)** puts each core's clock under
+`/sys/devices/system/cpu/cpu*/cpufreq`, for htop and btop. Mainline has no Agilex 5 driver, so the generic
+one runs on operating points in our DTS. There is one per cluster, 800 MHz, the rate the boot image sets, so
+no governor changes anything yet. The rate shown is computed from the clock manager's registers. Quartus
+limits this device's speed grade 4 to 1400 MHz (A76), 1250 (A55) and 933 (DSU). Faster points need a
+clock driver that can write the dividers.
 
 `FPGA_BRIDGE=y` is required even though **no bridge driver is used**: the Cyclone V
 `fpga_bridge0..3` shape has no Agilex analogue and must not be transliterated. It is on purely
@@ -461,7 +471,7 @@ Every one of these is a judgement call, listed so the next reader can overturn i
 | `FB`, `FB_MISTER`, `FRAMEBUFFER_CONSOLE{,_DETECT_PRIMARY}` | Both boards set them, each in its own board file. Moving them into the fragment would change the fragment's DE10 input for no gain, and `FB_MISTER` needs a different patch set per board (`0103` is DE25-only). |
 | `SND_MISTER_AUDIO` | same shape: `linux-patches/0002`, not carried on the DE25 (its exclusion is an open owner decision, tasks item 5). |
 | `CMA`, `CMA_AREAS=7` | not driver support. On the DE10 it is a stock-parity carry-over. Nothing on the DE25 allocates from it: `MiSTer_fb` maps a fixed `no-map` region and never calls the DMA allocator, and there is no DRM. `CMA_SIZE_MBYTES` would reserve DRAM for no consumer. |
-| `CPU_FREQ` + its six governors, `CPU_IDLE`, `CPU_IDLE_GOV_MENU` | the DE10's cpufreq exists to host the Cyclone V overclock driver (`linux-patches/0003`). Mainline has **no cpufreq driver for Agilex 5** (none under `drivers/cpufreq` at 7.4-rc5) and the board DTS has no OPP table or idle-states, so the subsystem would be a userland-visible interface with nothing behind it. |
+| `CPU_FREQ` + its six governors, `CPU_IDLE`, `CPU_IDLE_GOV_MENU` | the DE10's cpufreq exists to host the Cyclone V overclock driver (`linux-patches/0003`). The DE25 has `CPU_FREQ` in its own file, on the generic driver (§4.1). It has no idle-states in the DTS, so `CPU_IDLE` would have nothing behind it. |
 | `COREDUMP` | the DE10's own file marks this a **temporary** debug divergence from stock, to be reverted as one block ([`debug-tooling.md`](debug-tooling.md)). Carrying a temporary divergence into a shared file entrenches it. (It is `default y` in `fs/Kconfig.binfmt` anyway, so the DE25 gets it regardless.) |
 | `FRAME_WARN=1024` | word-size dependent: 1024 is the 32-bit default and would emit `-Wframe-larger-than` noise on arm64, where the default is 2048. |
 | `KERNEL_LZ4` | arm64 does not select `HAVE_KERNEL_LZ4`; there is no self-decompressing arm64 kernel. `Image` vs `Image.gz` is a separate open decision (tasks item 3). |
@@ -605,7 +615,7 @@ Resolved facts on the DE25, in the same 7.4-rc5 config [V]:
 * The §5.1 exclusions (`EFI`, `PCI`, `VIRTUALIZATION`, `COMPAT`, `DRM`) are `not set`, and there
   is no `CONFIG_ACPI*` line at all. `MEDIA_SUPPORT=m` (from the fragment).
 * `RESET_SIMPLE=y`; `SECCOMP=y`; `STRICT_DEVMEM=y`; `OF_OVERLAY=y`; `FB_MISTER=y`;
-  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON` off (0104 kept).
+  `MODULE_COMPRESS_XZ=y`; `INTEL_STRATIX10_RSU` off; `SENSORS_ALTERA_SOCFPGA_HWMON=y` (+ 0104, 0105).
 * `REALTEK_PHY`, `AT803X_PHY`, `DP83867_PHY`, `MICROSEMI_PHY`, `VITESSE_PHY` and
   `QCOM_NET_PHYLIB` are `=y`. At 7.3.4 the five temporary PHY lines were shown to change exactly
   these six symbols and nothing else.

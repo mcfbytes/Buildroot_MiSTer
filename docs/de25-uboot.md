@@ -83,7 +83,7 @@ downstream `socfpga_v2.12.0` plus **one change**: the boot and crash console mov
 UART1 (`plat/intel/soc/common/include/platform_def.h`). We make the same change with the v2.16.0
 build option `SOCFPGA_UART_CONFIG=1`, so BL31's banner and any panic show on the header UART (§11).
 Upstream already carries the rest of Altera's Agilex 5 downstream work (the `mailbox_init()` re-init
-in `bl31_plat_setup.c`, the handoff offsets), so nothing else is carried but patch `0002` (§8).
+in `bl31_plat_setup.c`, the handoff offsets), so nothing else is carried but patches `0002` and `0003` (§8).
 
 The factory SPL's config, from the same public branch: `SPL_FIT_SIGNATURE=y` with no keys
 (hash-only), `SPL_LOAD_FIT_ADDRESS=0x82000000`, `SPL_ATF_NO_PLATFORM_PARAM=y`, `HANDOFF=y` +
@@ -116,6 +116,7 @@ The #318 boot log reported four A76 workarounds as "missing" on this silicon: 19
 | `board/mister/de25nano/patches/uboot/0002-mmc-sdhci-cadence-pulse-resets-in-probe.patch` | SD reset pulse (§8) |
 | `board/mister/de25nano/patches/uboot/0003-arm-socfpga-sdmflash-command.patch` | the `sdmflash` command (§8, §14) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/0002-…fpga-config-address-contract.patch` | the carried TF-A patch (§8) |
+| `board/mister/de25nano/patches/arm-trusted-firmware/0003-…sensor-requests-and-core-loads.patch` | SDM mailbox: sensor requests that end, and that do not break a core load (§8) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` | hashes for the v2.16.0 git tarball and the dtc release its `contrib/dtc` needs (§8) |
 | `board/mister/de25nano/de25-qspi-flash.cmd`, `de25-boot-core.cmd` | the preboot scripts, wrapped to `de25-qspi/flash.scr` and `de25-boot/core.scr` by `post-image.sh` (§14, §15) |
 | `package/de25-qspi-image` | Altera's stock flash image, converted to an `.rpd` (§14) |
@@ -651,7 +652,7 @@ is inert on the DE10 tree. It checks three things, and the build fails on any:
 
 ---
 
-## 8. The carried patches — three U-Boot, one TF-A
+## 8. The carried patches — three U-Boot, two TF-A
 
 ### U-Boot `0001`: guard `mtdids`/`mtdparts` in the env
 
@@ -756,6 +757,16 @@ decision in [ADR 0034](decisions/0034-de25-fpga-service-path.md).
   behaviour, outside what this patch needs, and reported in
   [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §3.2.
 - **Upstreamable**, not submitted. Sending it is the owner's call.
+
+### TF-A `0003`: sensor requests and core loads
+
+`patches/arm-trusted-firmware/0003-plat-intel-mailbox-sensor-requests-and-core-loads.patch`. The SDM mailbox
+serves the sensors, the QSPI commands and core loads. The patch's header lists the six faults it fixes; the effect
+is in [`de25-kernel-config.md`](de25-kernel-config.md) §4.1. The out-of-bounds fix and the idea of asking
+again when the SDM refuses a load come from Ruben Aparicio (@raparici).
+
+- **For `sdmflash`:** a job still running now reads 3 (`NO_RESPONSE`), not 4. The command polls on any value but 0.
+- **Verified by:** the patched functions against a simulated SDM, and the bench test in §4.1 there.
 
 **`fpga load` at the prompt.** U-Boot's own FPGA load sends the same SMCs with a raw DDR address and
 is unaffected by either mismatch as long as the image is loaded at or above `0x82000000` and below

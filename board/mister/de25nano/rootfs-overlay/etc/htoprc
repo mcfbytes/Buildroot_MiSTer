@@ -1,0 +1,2 @@
+# htop shows CPU speeds by default; a user's own htoprc wins.
+show_cpu_frequency=1

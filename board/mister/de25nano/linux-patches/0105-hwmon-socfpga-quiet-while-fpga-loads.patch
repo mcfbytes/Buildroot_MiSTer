@@ -1,0 +1,44 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Wed, 23 Dec 2026 21:10:00 -0600
+Subject: [PATCH] hwmon: socfpga: no log lines when the firmware is busy with
+ an FPGA load
+
+Origin:       original, this repo.
+Author:       Michael C. Ferguson. DE25-local.
+Upstream:     No, at least not yet.
+Disposition:  carry -- DE25 only, with the TF-A patch 0003 that refuses sensor
+              requests during an FPGA load.
+
+Our BL31 answers BUSY to a sensor request while a core loads. That is
+expected, but it logged five lines for each read. Return -EAGAIN quietly.
+
+--- a/drivers/firmware/stratix10-svc.c
++++ b/drivers/firmware/stratix10-svc.c
+@@ -1585,7 +1585,7 @@
+ 		*handler = handle;
+ 		return 0;
+ 	case INTEL_SIP_SMC_STATUS_BUSY:
+-		dev_warn(ctrl->dev, "Mailbox is busy, try after some time\n");
++		dev_dbg(ctrl->dev, "Mailbox is busy, try after some time\n");
+ 		ret = -EAGAIN;
+ 		break;
+ 	case INTEL_SIP_SMC_STATUS_REJECTED:
+--- a/drivers/hwmon/socfpga-hwmon.c
++++ b/drivers/hwmon/socfpga-hwmon.c
+@@ -198,10 +198,15 @@
+ 						  NULL, NULL);
+ 		if (status == 0)
+ 			break;
+-		dev_warn(dev, "Failed to send async message: %d\n", status);
++		if (status != -EAGAIN)
++			dev_warn(dev, "Failed to send async message: %d\n", status);
+ 		usleep_range(HWMON_RETRY_SLEEP_US, HWMON_RETRY_SLEEP_US * 2);
+ 	}
+ 
++	/* The firmware refuses sensor requests while the FPGA is being loaded. */
++	if (status == -EAGAIN)
++		return status;
++
+ 	if (status && !handle) {
+ 		dev_err(dev, "Failed to send async message after %u retries: %d\n",
+ 			HWMON_ASYNC_MSG_RETRY, status);

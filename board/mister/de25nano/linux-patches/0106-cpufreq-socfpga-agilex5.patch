@@ -1,0 +1,236 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Wed, 23 Dec 2026 22:00:00 -0600
+Subject: [PATCH] cpufreq: a driver for the Altera Agilex 5 HPS
+
+Origin:       original, this repo.
+Author:       Michael C. Ferguson. DE25-local.
+Upstream:     No, at least not yet.
+Disposition:  carry -- DE25 only; mainline has no driver for this SoC.
+
+The Cortex-A55 and Cortex-A76 clusters each have a PLL divider of their
+own. Put the cluster on the boot clock, change its divider, and take it off
+again. The PLLs and the NoC's divider are not touched. The driver reads which
+PLL output a cluster runs from, so it fits the boot image's 800 MHz setup and
+one for the rated speeds. The speeds offered start at 800 MHz and end at
+Quartus's limits for speed grade 4: 1250 MHz (A55) and 1400 MHz (A76).
+
+--- a/drivers/cpufreq/Kconfig.arm
++++ b/drivers/cpufreq/Kconfig.arm
+@@ -205,6 +205,13 @@
+ 	  This driver uses SCMI Message Protocol driver to interact with the
+ 	  firmware providing the CPU DVFS functionality.
+ 
++config ARM_SOCFPGA_AGILEX5_CPUFREQ
++	tristate "Altera Agilex 5 CPU frequency driver"
++	depends on ARM64 && ARCH_INTEL_SOCFPGA
++	help
++	  CPU frequency scaling for the Agilex 5 HPS, by the main PLL's
++	  dividers for the Cortex-A55 and Cortex-A76 clusters.
++
+ config ARM_SPEAR_CPUFREQ
+ 	bool "SPEAr CPUFreq support"
+ 	depends on PLAT_SPEAR || COMPILE_TEST
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -80,6 +80,7 @@
+ obj-$(CONFIG_ARM_SPEAR_CPUFREQ)		+= spear-cpufreq.o
+ obj-$(CONFIG_ARM_STI_CPUFREQ)		+= sti-cpufreq.o
+ obj-$(CONFIG_ARM_ALLWINNER_SUN50I_CPUFREQ_NVMEM) += sun50i-cpufreq-nvmem.o
++obj-$(CONFIG_ARM_SOCFPGA_AGILEX5_CPUFREQ)	+= socfpga-agilex5-cpufreq.o
+ obj-$(CONFIG_ARM_TEGRA20_CPUFREQ)	+= tegra20-cpufreq.o
+ obj-$(CONFIG_ARM_TEGRA124_CPUFREQ)	+= tegra124-cpufreq.o
+ obj-$(CONFIG_ARM_TEGRA186_CPUFREQ)	+= tegra186-cpufreq.o
+--- /dev/null
++++ b/drivers/cpufreq/socfpga-agilex5-cpufreq.c
+@@ -0,0 +1,191 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * CPU frequency driver for the Altera Agilex 5 HPS.
++ *
++ * Each cluster has a PLL divider of its own: the Cortex-A55s main C1 or peripheral
++ * C0, the Cortex-A76s main C0. Only that divider changes, with the cluster on the
++ * boot clock. The PLLs and the dividers of the NoC and the peripherals stay.
++ */
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/cpufreq.h>
++#include <linux/cpumask.h>
++#include <linux/delay.h>
++#include <linux/io.h>
++#include <linux/iopoll.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/spinlock.h>
++
++#define CLKMGR_STAT		0x04
++#define STAT_BUSY		BIT(0)
++#define MAINPLL_BYPASS		0x30
++#define MAINPLL_BYPASS_SET	0x34
++#define MAINPLL_BYPASS_CLR	0x38
++#define PLLC_DIV		GENMASK(10, 0)
++#define CTR_SRC			GENMASK(18, 16)
++#define CTR_DIV			GENMASK(10, 0)
++#define CORE2CTR		0x108
++#define CORE3CTR		0x10c
++#define OSC1_KHZ		25000
++
++#define MIN_KHZ			800000
++
++/* A clock source: its PLL, that PLL's lock bit in STAT, and the divider register. */
++struct a5_src {
++	unsigned int pllglob, pllm, pllc;
++	u32 locked;
++};
++
++struct a5_cluster {
++	unsigned int first, last;	/* CPUs */
++	struct a5_src src[2];		/* indexed by the counters' source field */
++	unsigned int ctr;		/* source and a second divider, as in U-Boot and TF-A */
++	u32 bypass;
++	unsigned int max_khz;		/* Quartus's limit for speed grade 4 */
++	unsigned int pllc, vco_khz;	/* of the source in use */
++	struct cpufreq_frequency_table table[4];
++};
++
++#define MAIN(c)		{ 0x48, 0x6c, 0x5c + 4 * (c), BIT(8) }
++#define PERIPH(c)	{ 0x9c, 0xc0, 0xb0 + 4 * (c), BIT(16) }
++
++static struct a5_cluster clusters[] = {
++	{ 0, 1, { MAIN(1), PERIPH(0) }, 0x100, BIT(5), 1250000 },
++	{ 2, 3, { MAIN(0) }, 0x104, BIT(6) | BIT(7), 1400000 },
++};
++
++static void __iomem *base;
++static DEFINE_RAW_SPINLOCK(clkmgr_lock);
++
++static struct a5_cluster *to_cluster(unsigned int cpu)
++{
++	return &clusters[cpu > 1];
++}
++
++static unsigned int a5_get(unsigned int cpu)
++{
++	struct a5_cluster *c = to_cluster(cpu);
++	u32 div = readl(base + c->pllc) & PLLC_DIV;
++
++	return div ? c->vco_khz / div : 0;
++}
++
++static int wait_idle(void)
++{
++	u32 v;
++
++	return readl_poll_timeout_atomic(base + CLKMGR_STAT, v, !(v & STAT_BUSY), 1, 1000);
++}
++
++static int a5_target_index(struct cpufreq_policy *policy, unsigned int index)
++{
++	struct a5_cluster *c = policy->driver_data;
++	unsigned long flags;
++	int ret, ret2;
++	u32 v;
++
++	raw_spin_lock_irqsave(&clkmgr_lock, flags);
++	writel(c->bypass, base + MAINPLL_BYPASS_SET);
++	ret = wait_idle();
++	if (!ret) {
++		v = readl(base + c->pllc);
++		writel((v & ~PLLC_DIV) | c->table[index].driver_data, base + c->pllc);
++		readl(base + c->pllc);
++		udelay(2);
++	}
++	writel(c->bypass, base + MAINPLL_BYPASS_CLR);
++	ret2 = wait_idle();
++	raw_spin_unlock_irqrestore(&clkmgr_lock, flags);
++
++	return ret ?: ret2;
++}
++
++static int a5_init(struct cpufreq_policy *policy)
++{
++	struct a5_cluster *c = to_cluster(policy->cpu);
++	unsigned int n = 0, div;
++
++	/* The table goes from slow to fast. */
++	for (div = c->vco_khz / MIN_KHZ; div && n < ARRAY_SIZE(c->table) - 1; div--) {
++		if (c->vco_khz / div > c->max_khz)
++			break;
++		c->table[n].frequency = c->vco_khz / div;
++		c->table[n++].driver_data = div;
++	}
++	c->table[n].frequency = CPUFREQ_TABLE_END;
++
++	policy->driver_data = c;
++	policy->freq_table = c->table;
++	policy->cpuinfo.transition_latency = 20 * NSEC_PER_USEC;
++	cpumask_set_cpu(c->first, policy->cpus);
++	cpumask_set_cpu(c->last, policy->cpus);
++	return 0;
++}
++
++static struct cpufreq_driver a5_driver = {
++	.name		= "agilex5",
++	.flags		= CPUFREQ_NEED_INITIAL_FREQ_CHECK,
++	.init		= a5_init,
++	.verify		= cpufreq_generic_frequency_table_verify,
++	.target_index	= a5_target_index,
++	.get		= a5_get,
++};
++
++/* Only what this driver understands: osc1 in, a known PLL output, no second divider. */
++static int a5_check(struct a5_cluster *c)
++{
++	u32 ctr = readl(base + c->ctr), src = FIELD_GET(CTR_SRC, ctr), glob, ref;
++	const struct a5_src *s;
++
++	if ((ctr & CTR_DIV) || readl(base + CORE2CTR) || readl(base + CORE3CTR) ||
++	    src >= ARRAY_SIZE(c->src) || !c->src[src].pllc)
++		return -ENODEV;
++	s = &c->src[src];
++
++	glob = readl(base + s->pllglob);
++	ref = (glob >> 8) & 0xf;
++	if (((glob >> 16) & 3) || !ref || !(readl(base + CLKMGR_STAT) & s->locked) ||
++	    (readl(base + MAINPLL_BYPASS) & c->bypass))
++		return -ENODEV;
++
++	c->vco_khz = OSC1_KHZ / ref * (readl(base + s->pllm) & GENMASK(9, 0));
++	c->pllc = s->pllc;
++	return 0;
++}
++
++static int __init a5_cpufreq_init(void)
++{
++	struct device_node *np;
++	int ret;
++
++	if (!of_machine_is_compatible("intel,socfpga-agilex5"))
++		return -ENODEV;
++
++	np = of_find_compatible_node(NULL, NULL, "intel,agilex5-clkmgr");
++	base = of_iomap(np, 0);
++	of_node_put(np);
++	if (!base)
++		return -ENOMEM;
++
++	ret = a5_check(&clusters[0]) ?: a5_check(&clusters[1]);
++	if (!ret)
++		ret = cpufreq_register_driver(&a5_driver);
++	else
++		pr_info("agilex5-cpufreq: unknown CPU clock setup, left alone\n");
++	if (ret)
++		iounmap(base);
++	return ret;
++}
++module_init(a5_cpufreq_init);
++
++static void __exit a5_cpufreq_exit(void)
++{
++	cpufreq_unregister_driver(&a5_driver);
++	iounmap(base);
++}
++module_exit(a5_cpufreq_exit);
++
++MODULE_DESCRIPTION("CPU frequency driver for the Altera Agilex 5 HPS");
++MODULE_LICENSE("GPL");

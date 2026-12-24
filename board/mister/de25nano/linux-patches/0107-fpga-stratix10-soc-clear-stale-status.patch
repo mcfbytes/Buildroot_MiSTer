@@ -1,0 +1,21 @@
+fpga: stratix10-soc: forget the last load's status
+
+Source:       original, this repo.
+Author:       Michael C. Ferguson. DE25-local.
+Upstream:     No, at least not yet.
+Disposition:  carry -- DE25 only.
+
+The service layer's replies set bits in priv->status, and a load that fails
+leaves some set. The next load then read the old SVC_STATUS_ERROR and gave up,
+so the first load after a failed one failed too. Clear them at the start.
+
+--- a/drivers/fpga/stratix10-soc.c
++++ b/drivers/fpga/stratix10-soc.c
+@@ -192,6 +192,7 @@
+ 	}
+ 
+ 	reinit_completion(&priv->status_return_completion);
++	priv->status = 0;
+ 	ret = s10_svc_send_msg(priv, COMMAND_RECONFIG,
+ 			       &ctype, sizeof(ctype));
+ 	if (ret < 0)

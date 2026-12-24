@@ -118,6 +118,8 @@ Source of the verdicts: [`docs/de25-patch-portability.md`](../../../../docs/de25
 | 103 | `0103-fbdev-MiSTer_fb-arm64-portability` (2026-11-24) | Makes `0001` + `0070` build and map correctly on arm64: `!irq` for no IRQ (`NO_IRQ` is arm32-only), `free_irq()` with the `dev_id` `request_irq()` got, `MEMREMAP_WC` instead of `_WT` (arm64's WT is Device memory, where `memset()`'s `DC ZVA` faults), and `%lx` for the 64-bit `smem_start`. Numbered past the dropped `0101`/`0102` so no number means two things. Without it 7.4-rc4 stops at `'NO_IRQ' undeclared`. |
 | 104 | `0104-hwmon-socfpga-agilex5-table-under-agilex-svc` (2026-12-04) | `socfpga-hwmon` keys its channel table on the svc compatible; our DTS binds the svc node as `intel,agilex-svc` (SMMU off), which would pick the Agilex 7 table and its absent page-2 corner sensor. Also returns the Agilex 5 table for that compatible on an `intel,socfpga-agilex5` machine. Carry while the svc override stands; drop if the node returns to `intel,agilex5-svc` ([`docs/de25-kernel-config.md`](../../../../docs/de25-kernel-config.md) §5.1). The driver was off from 2026-12-08 to 2026-12-23. |
 | 105 | `0105-hwmon-socfpga-quiet-while-fpga-loads` (2026-12-23) | BL31 answers BUSY to a sensor request while a core loads (TF-A patch 0003). `stratix10-svc` and `socfpga-hwmon` logged five lines for each such read; now the read returns `-EAGAIN` and nothing is logged. Carry with that TF-A patch. |
+| 106 | `0106-cpufreq-socfpga-agilex5` (2026-12-24) | Our cpufreq driver: changes the speed of each CPU pair through the clock manager's bypass and divider. It knows two PLL setups and refuses any other. Default governor `powersave`. Why not `cpufreq-dt`, and the register trap in `clk-agilex5.c`: [`docs/de25-cpu-clocks.md`](../../../../docs/de25-cpu-clocks.md). |
+| 107 | `0107-fpga-stratix10-soc-clear-stale-status` (2026-12-24) | A failed core load left its error bit in the driver, and the next load gave up on it. Cleared at the start of each load. |
 
 `0102-firmware-stratix10-svc-match-agilex5-svc` was **dropped on 2026-11-17**. The board DTS
 now sets `/firmware/svc`'s compatible to `intel,agilex-svc`, which the stock driver matches, so
@@ -141,8 +143,8 @@ runs against upstream; and it would not apply at v7.4 anyway.
 | dwc2 `0069` (2026-11-10, fork #115) | 1 considered, **1** included |
 | `0070` (2026-11-24) | 1 considered, **1** included, with `0001` |
 | hid `0073` (2026-12-16, fork #125) | 1 considered, **1** included |
-| DE25-local patches | **1**, `0103` (`0101` and `0102` both dropped 2026-11-17) |
-| **Total applied here** | **44** (`0103` is DE25-local; the seven 7.4 copies are shared with the RT series since 2026-12-21). Buildroot's `apply-patches.sh` on a fresh 7.4: 44/44, zero fuzz, exit 0 (2026-12-21) |
+| DE25-local patches | **5**, `0103` to `0107` (`0101` and `0102` both dropped 2026-11-17) |
+| **Total applied here** | **47** (`0103` to `0107` are DE25-local; the seven 7.4 copies are shared with the RT series since 2026-12-21) |
 
 ## Note for the DE25 DTS
 

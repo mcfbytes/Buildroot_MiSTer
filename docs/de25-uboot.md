@@ -665,9 +665,12 @@ is inert on the DE10 tree. It checks three things, and the build fails on any:
 
 ---
 
-## 8. The carried patches — three U-Boot, two TF-A
+## 8. The carried patches — four U-Boot, four TF-A
 
 ### U-Boot `0001`: guard `mtdids`/`mtdparts` in the env
+
+*(2026-12-23: `CONFIG_MTD` is on again since 2026-12-04, for `0004`'s read path. Whether this patch
+is still needed has not been tried.)*
 
 `board/mister/de25nano/patches/uboot/0001-configs-socfpga_soc64-guard-mtdids-mtdparts-env.patch`.
 Turning MTD off breaks the build:
@@ -723,7 +726,14 @@ the SDM any command BL31 relays, the flash commands included, so it is a second 
 the flash. It adds no exposure, because whoever can type at this prompt, or write the card, already
 controls U-Boot itself. `post-image.sh` refuses a shipped script that calls `smc`.
 
-### TF-A: v2.16.0 and its two fill-ins
+### U-Boot `0004`: `qspiread`
+
+`0004-arm-socfpga-qspiread-command.patch` adds a read of the flash through the HPS's own QSPI
+controller (`CONFIG_CMD_SOCFPGA_QSPIREAD`). When the image in the flash gives the flash to the HPS,
+the SDM refuses `sdmflash`'s reads. The stock command for that path, `sf`, also erases and writes;
+`qspiread` has no other verb.
+
+### TF-A: v2.16.0 and its fill-ins
 
 BL31's boot and crash consoles go to UART1, the header UART (§2), through the build option
 `SOCFPGA_UART_CONFIG=1`, set in the defconfig; no patch is needed.
@@ -736,7 +746,7 @@ v2.16.0 builds libfdt and zlib from git submodules (`contrib/dtc`, `contrib/zlib
 git tarball leaves out (`git archive` packs no submodule content). `external.mk` fills them:
 - dtc from kernel.org's `dtc-1.8.1.tar.xz`, the exact release the submodule pins (tag `b9ba3602` →
   commit `8f48565e`), hashed in `arm-trusted-firmware.hash` from kernel.org's `sha256sums.asc`.
-  Buildroot's own dtc is 1.7.2, older than the pin, also in 2026.11-rc3.
+  Buildroot 2026.11-rc3's own dtc is 1.7.2, older than the pin.
 - zlib from Buildroot's `libzlib` source (1.4; TF-A pins 1.3.2), via
   `ARM_TRUSTED_FIRMWARE_PATCH_DEPENDENCIES` as qt5webengine does, so Buildroot's own `libzlib.hash`
   checks it. zlib reaches only BL2, which we build and do not ship: `bl31.elf` has no zlib symbol,
@@ -780,6 +790,19 @@ again when the SDM refuses a load come from Ruben Aparicio (@raparici).
 
 - **For `sdmflash`:** a job still running now reads 3 (`NO_RESPONSE`), not 4. The command polls on any value but 0.
 - **Verified by:** the patched functions against a simulated SDM, and the bench test in §4.1 there.
+
+### TF-A `0004`: keep the SDM supplied with data
+
+`patches/arm-trusted-firmware/0004-plat-intel-fpga-config-keep-the-SDM-supplied.patch`. The SDM stops for good if the
+second block of a core arrives after it has finished the first. BL31 now sends the first blocks together, cancels a
+load that makes no progress for 4 s, and refuses blocks for a load that has failed. The cause, the measurements and
+the tests are in [`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4. Upstreamable, not submitted.
+
+### TF-A `0005`: the rated clocks
+
+`patches/arm-trusted-firmware/0005-plat-intel-agilex5-rated-clocks.patch`, by Ruben Aparicio (@raparici). BL31 reprograms
+both HPS PLLs once, before U-Boot runs, so that Linux can use the rated CPU speeds
+([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §1, setup 2).
 
 **`fpga load` at the prompt.** U-Boot's own FPGA load sends the same SMCs with a raw DDR address and
 is unaffected by either mismatch as long as the image is loaded at or above `0x82000000` and below

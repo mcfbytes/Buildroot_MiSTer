@@ -45,25 +45,6 @@
 		reg = <0x0 0x80000000 0x0 0x40000000>;
 	};
 
-	/* One point each: the rate the QSPI image's clock setup leaves. Nothing changes it yet. */
-	a55_opp: opp-table-a55 {
-		compatible = "operating-points-v2";
-		opp-shared;
-
-		opp-800000000 {
-			opp-hz = /bits/ 64 <800000000>;
-		};
-	};
-
-	a76_opp: opp-table-a76 {
-		compatible = "operating-points-v2";
-		opp-shared;
-
-		opp-800000000 {
-			opp-hz = /bits/ 64 <800000000>;
-		};
-	};
-
 	/* No fpga-bridges and no config-complete-timeout-us: docs/de25-fpga-reconfig.md §4. */
 	base_fpga_region: fpga-region {
 		compatible = "fpga-region";
@@ -71,26 +52,6 @@
 		#size-cells = <0x2>;
 		fpga-mgr = <&fpga_mgr>;
 	};
-};
-
-&cpu0 {
-	clocks = <&clkmgr AGILEX5_CORE0_CLK>;
-	operating-points-v2 = <&a55_opp>;
-};
-
-&cpu1 {
-	clocks = <&clkmgr AGILEX5_CORE1_CLK>;
-	operating-points-v2 = <&a55_opp>;
-};
-
-&cpu2 {
-	clocks = <&clkmgr AGILEX5_CORE2_CLK>;
-	operating-points-v2 = <&a76_opp>;
-};
-
-&cpu3 {
-	clocks = <&clkmgr AGILEX5_CORE3_CLK>;
-	operating-points-v2 = <&a76_opp>;
 };
 
 &{/firmware/svc} {

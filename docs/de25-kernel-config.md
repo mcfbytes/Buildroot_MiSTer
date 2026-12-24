@@ -358,12 +358,11 @@ appear under `/sys/class/hwmon`. Nothing polls them, so the SDM is asked only wh
 reads them. Drop the patch if the service compatible ever moves back to
 `intel,agilex5-svc` ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
 
-**`CPU_FREQ` with `CPUFREQ_DT` (2026-12-23)** puts each core's clock under
-`/sys/devices/system/cpu/cpu*/cpufreq`, for htop and btop. Mainline has no Agilex 5 driver, so the generic
-one runs on operating points in our DTS. There is one per cluster, 800 MHz, the rate the boot image sets, so
-no governor changes anything yet. The rate shown is computed from the clock manager's registers. Quartus
-limits this device's speed grade 4 to 1400 MHz (A76), 1250 (A55) and 933 (DSU). Faster points need a
-clock driver that can write the dividers.
+**`CPU_FREQ` with our own driver (2026-12-24).** `ARM_SOCFPGA_AGILEX5_CPUFREQ` (`linux-patches/0106`) changes the
+speed of each CPU pair: 833 or 1250 MHz for the A55s (CPU 0, 1), 933 or 1400 MHz for the A76s (CPU 2, 3). The
+default governor is `powersave`, the lower speed; `schedutil` or `performance` in
+`/sys/devices/system/cpu/cpufreq/policy*/scaling_governor` gives the higher one. Clock tree, tests and traps:
+[`de25-cpu-clocks.md`](de25-cpu-clocks.md).
 
 `FPGA_BRIDGE=y` is required even though **no bridge driver is used**: the Cyclone V
 `fpga_bridge0..3` shape has no Agilex analogue and must not be transliterated. It is on purely

@@ -265,6 +265,7 @@ Pick your row, then read down.
 | [`de25-boot-chain.md`](de25-boot-chain.md) | the boot as an evidence ledger, and what would brick or strand a board |
 | [`de25-uboot.md`](de25-uboot.md) | building TF-A and U-Boot, their patches, the flash update and the boot-time core load in full |
 | [`de25-sdcard.md`](de25-sdcard.md) | the card's layout, its build, the installer and its tests |
+| [`de25-cpu-clocks.md`](de25-cpu-clocks.md) | the processor clocks, changing them at run time, and the core loads that hung |
 | [`de25-kernel-config.md`](de25-kernel-config.md), [`de25-dts-rationale.md`](de25-dts-rationale.md) | why each kernel option and each device-tree node is the way it is |
 | [`linux-patches/README.md`](../board/mister/de25nano/linux-patches/README.md) | the kernel patches the DE25 carries |
 | [`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) | the kernel's reconfiguration path in depth; §12 holds the bench results |

@@ -1,0 +1,364 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Thu, 24 Dec 2026 00:45:00 -0600
+Subject: [PATCH] plat: intel: agilex5: run the HPS at its rated clocks
+
+The SPL's handoff leaves both CPU pairs at 800 MHz and the shared cache at
+533 MHz. Program both HPS PLLs once in BL31, before the secondary CPUs start:
+main PLL 2800 MHz, peripheral PLL 2500 MHz. That gives the A76 pair 933 MHz
+(up to 1400), the A55 pair 833 MHz (up to 1250) and the DSU 933 MHz, the
+limits of speed grade 4. Linux picks the higher CPU speeds. The NoC, Ethernet
+and the SDM link's reference keep their frequencies.
+
+If the PLLs are not as the SPL is known to leave them, nothing is changed.
+
+Origin:       written by Ruben Aparicio (@raparici), Misterio-DE25 (BSD-3-Clause),
+              adapted here: the DSU divider, the CPU start speeds.
+Upstream:     not sent.
+Disposition:  carry -- DE25-Nano only.
+
+---
+--- a/plat/intel/soc/agilex5/bl31_plat_setup.c
++++ b/plat/intel/soc/agilex5/bl31_plat_setup.c
+@@ -19,6 +19,7 @@
+ #include <plat/common/platform.h>
+ 
+ #include "agilex5_cache.h"
++#include "agilex5_clock_manager.h"
+ #include "agilex5_power_manager.h"
+ #include "ccu/ncore_ccu.h"
+ #include "socfpga_dt.h"
+@@ -167,6 +168,9 @@
+ {
+ 	socfpga_delay_timer_init();
+ 
++	/* Before any other core or BL33 runs, and after the system counter starts. */
++	agx5_rated_clocks();
++
+ 	/* TODO: DTB not available */
+ 	// socfpga_dt_populate_gicv3_config(SOCFPGA_DTB_BASE, &plat_gicv3_gic_data);
+ 	// NOTICE("SOCFPGA: GIC GICD base address 0x%lx\n", plat_gicv3_gic_data.gicd_base);
+--- a/plat/intel/soc/agilex5/include/agilex5_clock_manager.h
++++ b/plat/intel/soc/agilex5/include/agilex5_clock_manager.h
+@@ -303,6 +303,8 @@
+ 
+ int config_clkmgr_handoff(handoff *hoff_ptr);
+ uint32_t clkmgr_get_rate(uint32_t clk_id);
++/* The HPS clock setup for the CPUs' rated speeds, from BL31 on the boot core */
++void agx5_rated_clocks(void);
+ 
+ /* PLL configuration data structure in power-down state */
+ typedef struct pll_cfg {
+--- a/plat/intel/soc/agilex5/soc/agilex5_clock_manager.c
++++ b/plat/intel/soc/agilex5/soc/agilex5_clock_manager.c
+@@ -5,10 +5,12 @@
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+ 
++#include <arch_helpers.h>
+ #include <assert.h>
+ #include <errno.h>
+ 
+ #include <common/debug.h>
++#include <drivers/console.h>
+ #include <drivers/delay_timer.h>
+ #include <lib/mmio.h>
+ 
+@@ -654,3 +656,297 @@
+ {
+ 	return PLAT_SYS_COUNTER_FREQ_IN_TICKS;
+ }
++
++/* The HPS clock setup for the CPUs' rated speeds, by Ruben Aparicio (@raparici): docs/de25-uboot.md section 8. */
++/* CTRL's software boot-clock control, as U-Boot's clk-agilex5.c sets it with BOOTMODE */
++#define RATED_CTRL_SWCTRLBTCLKEN		BIT(8)
++#define RATED_CTRL_SWCTRLBTCLKSEL	BIT(9)
++#define RATED_PLLGLOB_MODCLKDIV_MASK	GENMASK_32(27, 24)
++#define RATED_PLLGLOB_MODCLKDIV(x)	(((x) << 24) & RATED_PLLGLOB_MODCLKDIV_MASK)
++#define RATED_FSM_TIMEOUT_US		10000U
++#define RATED_LOCK_TIMEOUT_US		20000U
++
++/* the ping-pong counters, in register order (EXTCNTRST at 0x24 is not one) */
++static const uint32_t rated_ctr_off[] = {
++	CLKMGR_ALTERA_EMACACTR, CLKMGR_ALTERA_EMACBCTR, CLKMGR_ALTERA_EMACPTPCTR,
++	CLKMGR_ALTERA_GPIODBCTR, CLKMGR_ALTERA_S2FUSER0CTR, CLKMGR_ALTERA_S2FUSER1CTR,
++	CLKMGR_ALTERA_PSIREFCTR, CLKMGR_ALTERA_USB31CTR, CLKMGR_ALTERA_DSUCTR,
++	CLKMGR_ALTERA_CORE01CTR, CLKMGR_ALTERA_CORE23CTR, CLKMGR_ALTERA_CORE2CTR,
++	CLKMGR_ALTERA_CORE3CTR,
++};
++enum { RATED_EMACB = 1, RATED_DSU = 8, RATED_CORE01, RATED_CORE23, RATED_CORE2, RATED_CORE3, RATED_NCTR };
++
++/* the SPL's membus settings (U-Boot membus_pll[]); ATF BL2's source-synchronous mode is not in it */
++static const pll_cfg_t rated_membus[] = {
++	{ CLKMGR_PLLCFG_OVRSHOOT_FREQ_LOCK, BIT(0), BIT(0) },
++	{ CLKMGR_PLLCFG_LOCK_SETTLE_TIME, BIT(0), BIT(0) },
++	{ CLKMGR_PLLCFG_DUTYCYCLE_CLKSLICE0, 0x4A, GENMASK(6, 0) },
++	{ CLKMGR_PLLCFG_DUTYCYCLE_CLKSLICE1, 0x4A, GENMASK(6, 0) },
++};
++
++struct rated_clk {
++	uint32_t m_glob, m_fdbck, m_c[4], m_m, m_nocclk, m_nocdiv;
++	uint32_t p_glob, p_fdbck, p_c[4], p_m, p_emacctl, p_gpiodiv;
++	uint32_t ctr[RATED_NCTR];
++};
++
++static void rated_clk_read(struct rated_clk *c)
++{
++	/* PLLGLOB without power, reset and the lost-lock clear: the sequence sets those itself */
++	uint32_t glob_mask = ~(uint32_t)(CLKMGR_PLLGLOB_PD_MASK | CLKMGR_PLLGLOB_RST_MASK |
++					 CLKMGR_XPLLGLOB_CLR_LOSTLOCK_BYPASS);
++
++	c->m_glob = mmio_read_32(CLKMGR_MAINPLL(PLLGLOB)) & glob_mask;
++	c->m_fdbck = mmio_read_32(CLKMGR_MAINPLL(FDBCK));
++	c->m_c[0] = mmio_read_32(CLKMGR_MAINPLL(PLLC0)) & CLKMGR_PLLCX_DIV_MSK;
++	c->m_c[1] = mmio_read_32(CLKMGR_MAINPLL(PLLC1)) & CLKMGR_PLLCX_DIV_MSK;
++	c->m_c[2] = mmio_read_32(CLKMGR_MAINPLL(PLLC2)) & CLKMGR_PLLCX_DIV_MSK;
++	c->m_c[3] = mmio_read_32(CLKMGR_MAINPLL(PLLC3)) & CLKMGR_PLLCX_DIV_MSK;
++	c->m_m = mmio_read_32(CLKMGR_MAINPLL(PLLM));
++	c->m_nocclk = mmio_read_32(CLKMGR_MAINPLL(NOCCLK));
++	c->m_nocdiv = mmio_read_32(CLKMGR_MAINPLL(NOCDIV));
++
++	c->p_glob = mmio_read_32(CLKMGR_PERPLL(PLLGLOB)) & glob_mask;
++	c->p_fdbck = mmio_read_32(CLKMGR_PERPLL(FDBCK));
++	c->p_c[0] = mmio_read_32(CLKMGR_PERPLL(PLLC0)) & CLKMGR_PLLCX_DIV_MSK;
++	c->p_c[1] = mmio_read_32(CLKMGR_PERPLL(PLLC1)) & CLKMGR_PLLCX_DIV_MSK;
++	c->p_c[2] = mmio_read_32(CLKMGR_PERPLL(PLLC2)) & CLKMGR_PLLCX_DIV_MSK;
++	c->p_c[3] = mmio_read_32(CLKMGR_PERPLL(PLLC3)) & CLKMGR_PLLCX_DIV_MSK;
++	c->p_m = mmio_read_32(CLKMGR_PERPLL(PLLM));
++	c->p_emacctl = mmio_read_32(CLKMGR_PERPLL(EMACCTL));
++	c->p_gpiodiv = mmio_read_32(CLKMGR_PERPLL(GPIODIV));
++
++	for (unsigned int i = 0U; i < RATED_NCTR; i++) {
++		c->ctr[i] = mmio_read_32(CLKMGR_ALTERA_BASE + rated_ctr_off[i]);
++	}
++}
++
++/* the tree the plan was computed from: Terasic's handoff as the SPL programs it */
++static int rated_clk_plan(const struct rated_clk *spl, struct rated_clk *plan)
++{
++	if ((CLKMGR_PLLGLOB_PSRC(spl->m_glob) != CLKMGR_PLLGLOB_PSRC_EOSC1) ||
++	    (CLKMGR_PLLGLOB_PSRC(spl->p_glob) != CLKMGR_PLLGLOB_PSRC_EOSC1) ||
++	    (CLKMGR_PLLGLOB_REFCLKDIV(spl->m_glob) != 1U) ||
++	    (CLKMGR_PLLGLOB_REFCLKDIV(spl->p_glob) != 1U) ||
++	    (CLKMGR_PLLM_MDIV(spl->m_m) != 128U) || (CLKMGR_PLLM_MDIV(spl->p_m) != 120U) ||
++	    (spl->m_fdbck != 0U) || (spl->p_fdbck != 0U) ||
++	    (spl->m_c[0] != 4U) || (spl->m_c[1] != 4U) || (spl->m_c[2] != 6U) || (spl->m_c[3] != 8U) ||
++	    (spl->p_c[0] != 5U) || (spl->p_c[1] != 5U) || (spl->p_c[2] != 125U) || (spl->p_c[3] != 6U) ||
++	    (spl->ctr[RATED_EMACB] != 9U) || (spl->ctr[RATED_DSU] != 0U) ||
++	    (spl->ctr[RATED_CORE01] != 0U) || (spl->ctr[RATED_CORE23] != 0U) ||
++	    (spl->ctr[RATED_CORE2] != 0U) || (spl->ctr[RATED_CORE3] != 0U)) {
++		return -EINVAL;
++	}
++
++	*plan = *spl;
++	/* main 2800 MHz: the lowest MODCLKDIV with VCO/div <= 600 MHz is 5 (clock_manager.tcl get_modclkdiv) */
++	plan->m_glob = (spl->m_glob & ~RATED_PLLGLOB_MODCLKDIV_MASK) | RATED_PLLGLOB_MODCLKDIV(5U);
++	plan->m_m = (spl->m_m & ~CLKMGR_PLLM_MDIV_MASK) | 112U;
++	/* The CPUs start slow: Linux raises them by these dividers, up to /2 (its cpufreq driver). */
++	plan->m_c[0] = 3U;
++	plan->m_c[1] = 7U;
++	plan->m_c[2] = 3U;
++	plan->m_c[3] = 7U;
++	/* peripheral 2500 MHz: MODCLKDIV 5 as well */
++	plan->p_glob = (spl->p_glob & ~RATED_PLLGLOB_MODCLKDIV_MASK) | RATED_PLLGLOB_MODCLKDIV(5U);
++	plan->p_m = (spl->p_m & ~CLKMGR_PLLM_MDIV_MASK) | 100U;
++	plan->p_c[0] = 3U;
++	plan->p_c[1] = 5U;
++	plan->p_c[2] = 125U;
++	plan->p_c[3] = 5U;
++	/* EMAC-B from main c1: 400 / (4 + 1) = 80 MHz, as the SPL's 800 / (9 + 1) */
++	plan->ctr[RATED_EMACB] = 4U;
++	/* the A55s from the peripheral PLL's c0, undivided */
++	plan->ctr[RATED_CORE01] = CLKMGR_CLKSRC_PER << CLKMGR_CLKSRC_OFFSET;
++
++	return 0;
++}
++
++/*
++ * Deadlines on the system counter itself: socfpga_delay_timer's ops have no timeout_init_us()
++ * (timeout_init_us() would call a NULL pointer in a release build, where the assert is gone).
++ */
++static uint64_t rated_deadline(uint32_t us)
++{
++	return read_cntpct_el0() + ((uint64_t)us * PLAT_SYS_COUNTER_FREQ_IN_MHZ);
++}
++
++static int rated_wait_fsm(void)
++{
++	uint64_t end = rated_deadline(RATED_FSM_TIMEOUT_US);
++
++	while (CLKMGR_STAT_BUSY(mmio_read_32(CLKMGR(STAT))) == CLKMGR_STAT_BUSY_E_BUSY) {
++		if (read_cntpct_el0() > end) {
++			return -ETIMEDOUT;
++		}
++	}
++
++	return 0;
++}
++
++static int rated_wait_lock(void)
++{
++	uint64_t end = rated_deadline(RATED_LOCK_TIMEOUT_US);
++	unsigned int stable = 0U;
++
++	/* as wait_pll_lock(): locked on five reads in a row */
++	while (stable < 5U) {
++		if ((mmio_read_32(CLKMGR(STAT)) & CLKMGR_STAT_ALLPLLLOCKED) == CLKMGR_STAT_ALLPLLLOCKED) {
++			stable++;
++		} else {
++			stable = 0U;
++		}
++		if (read_cntpct_el0() > end) {
++			return -ETIMEDOUT;
++		}
++	}
++
++	return 0;
++}
++
++static void rated_membus_cfg(uint32_t pll_type)
++{
++	uint32_t rdata;
++
++	for (uint32_t i = 0; i < ARRAY_SIZE(rated_membus); i++) {
++		(void)pll_source_sync_read(pll_type, rated_membus[i].addr, &rdata,
++					   CLKMGR_MAX_RETRY_COUNT);
++		(void)pll_source_sync_config(pll_type, rated_membus[i].addr,
++				((rdata & ~rated_membus[i].mask) | rated_membus[i].data),
++				CLKMGR_MAX_RETRY_COUNT);
++	}
++}
++
++/* the SPL's sequence, step for step; returns at the first step that does not complete */
++static int rated_clk_apply(const struct rated_clk *c)
++{
++	int ret;
++
++	/*
++	 * boot mode: everything from the boot clock, which the SPL selects in software (the internal
++	 * oscillator); written whole as the SPL does (b99 set BOOTMODE alone and CTRL read 0 afterwards)
++	 */
++	mmio_setbits_32(CLKMGR(CTRL), CLKMGR_CTRL_BOOTMODE | RATED_CTRL_SWCTRLBTCLKEN |
++			RATED_CTRL_SWCTRLBTCLKSEL);
++	ret = rated_wait_fsm();
++	if (ret != 0) {
++		return ret;
++	}
++
++	mmio_write_32(CLKMGR_MAINPLL(BYPASS), CLKMGR_MAINPLL_BYPASS_ALL);
++	ret = rated_wait_fsm();
++	if (ret != 0) {
++		return ret;
++	}
++	mmio_write_32(CLKMGR_PERPLL(BYPASS), CLKMGR_PERPLL_BYPASS_ALL);
++	ret = rated_wait_fsm();
++	if (ret != 0) {
++		return ret;
++	}
++
++	/* both PLLs in reset and powered down */
++	mmio_clrbits_32(CLKMGR_MAINPLL(PLLGLOB), CLKMGR_PLLGLOB_PD_MASK | CLKMGR_PLLGLOB_RST_MASK);
++	mmio_clrbits_32(CLKMGR_PERPLL(PLLGLOB), CLKMGR_PLLGLOB_PD_MASK | CLKMGR_PLLGLOB_RST_MASK);
++
++	/* powered, still held in reset, while the dividers are written */
++	mmio_write_32(CLKMGR_MAINPLL(PLLGLOB), c->m_glob | CLKMGR_PLLGLOB_PD_MASK);
++	mmio_write_32(CLKMGR_MAINPLL(FDBCK), c->m_fdbck);
++	mmio_write_32(CLKMGR_MAINPLL(VCOCALIB), calc_pll_vcocalibration(c->m_m, c->m_glob));
++	mmio_write_32(CLKMGR_MAINPLL(PLLC0), c->m_c[0]);
++	mmio_write_32(CLKMGR_MAINPLL(PLLC1), c->m_c[1]);
++	mmio_write_32(CLKMGR_MAINPLL(PLLC2), c->m_c[2]);
++	mmio_write_32(CLKMGR_MAINPLL(PLLC3), c->m_c[3]);
++	mmio_write_32(CLKMGR_MAINPLL(PLLM), c->m_m);
++	mmio_write_32(CLKMGR_MAINPLL(NOCCLK), c->m_nocclk);
++	mmio_write_32(CLKMGR_MAINPLL(NOCDIV), c->m_nocdiv);
++
++	mmio_write_32(CLKMGR_PERPLL(PLLGLOB), c->p_glob | CLKMGR_PLLGLOB_PD_MASK);
++	mmio_write_32(CLKMGR_PERPLL(FDBCK), c->p_fdbck);
++	mmio_write_32(CLKMGR_PERPLL(VCOCALIB), calc_pll_vcocalibration(c->p_m, c->p_glob));
++	mmio_write_32(CLKMGR_PERPLL(PLLC0), c->p_c[0]);
++	mmio_write_32(CLKMGR_PERPLL(PLLC1), c->p_c[1]);
++	mmio_write_32(CLKMGR_PERPLL(PLLC2), c->p_c[2]);
++	mmio_write_32(CLKMGR_PERPLL(PLLC3), c->p_c[3]);
++	mmio_write_32(CLKMGR_PERPLL(PLLM), c->p_m);
++	mmio_write_32(CLKMGR_PERPLL(EMACCTL), c->p_emacctl);
++	mmio_write_32(CLKMGR_PERPLL(GPIODIV), c->p_gpiodiv);
++
++	for (unsigned int i = 0U; i < RATED_NCTR; i++) {
++		mmio_write_32(CLKMGR_ALTERA_BASE + rated_ctr_off[i], c->ctr[i]);
++	}
++
++	/* out of reset, powered up, membus, clock slices on */
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLGLOB), CLKMGR_PLLGLOB_PD_MASK | CLKMGR_PLLGLOB_RST_MASK);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLGLOB), CLKMGR_PLLGLOB_PD_MASK | CLKMGR_PLLGLOB_RST_MASK);
++	rated_membus_cfg(CLKMGR_MAINPLL_TYPE);
++	rated_membus_cfg(CLKMGR_PERPLL_TYPE);
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLC0), CLKMGR_MAINPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLC1), CLKMGR_MAINPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLC2), CLKMGR_MAINPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLC3), CLKMGR_MAINPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLC0), CLKMGR_PERPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLC1), CLKMGR_PERPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLC2), CLKMGR_PERPLL_PLLCX_EN);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLC3), CLKMGR_PERPLL_PLLCX_EN);
++
++	ret = rated_wait_lock();
++	if (ret != 0) {
++		return ret;
++	}
++
++	mmio_write_32(CLKMGR_MAINPLL(LOSTLOCK), CLKMGR_XPLL_LOSTLOCK_BYPASSCLEAR);
++	mmio_write_32(CLKMGR_PERPLL(LOSTLOCK), CLKMGR_XPLL_LOSTLOCK_BYPASSCLEAR);
++	mmio_setbits_32(CLKMGR_MAINPLL(PLLGLOB), CLKMGR_XPLLGLOB_CLR_LOSTLOCK_BYPASS);
++	mmio_setbits_32(CLKMGR_PERPLL(PLLGLOB), CLKMGR_XPLLGLOB_CLR_LOSTLOCK_BYPASS);
++
++	mmio_write_32(CLKMGR_MAINPLL(BYPASS), 0U);
++	ret = rated_wait_fsm();
++	if (ret != 0) {
++		return ret;
++	}
++	mmio_write_32(CLKMGR_PERPLL(BYPASS), 0U);
++	ret = rated_wait_fsm();
++	if (ret != 0) {
++		return ret;
++	}
++
++	mmio_write_32(CLKMGR(INTRCLR), CLKMGR_INTRCLR_MAINLOCKLOST | CLKMGR_INTRCLR_PERLOCKLOST);
++	mmio_clrbits_32(CLKMGR_ALTERA(EXTCNTRST), CLKMGR_ALTERA_EXTCNTRST_ALLCNTRST);
++
++	mmio_clrbits_32(CLKMGR(CTRL), CLKMGR_CTRL_BOOTMODE);
++	return rated_wait_fsm();
++}
++
++void agx5_rated_clocks(void)
++{
++	struct rated_clk spl, plan, now;
++	int ret;
++
++	rated_clk_read(&spl);
++	if (rated_clk_plan(&spl, &plan) != 0) {
++		NOTICE("HPS clocks: clock plan NOT applied, unexpected SPL tree: main M %u c %u/%u/%u/%u, "
++		       "peri M %u c %u/%u/%u/%u, CORE01CTR %x\n",
++		       CLKMGR_PLLM_MDIV(spl.m_m), spl.m_c[0], spl.m_c[1], spl.m_c[2], spl.m_c[3],
++		       CLKMGR_PLLM_MDIV(spl.p_m), spl.p_c[0], spl.p_c[1], spl.p_c[2], spl.p_c[3],
++		       spl.ctr[RATED_CORE01]);
++		return;
++	}
++
++	NOTICE("HPS clocks: clock plan: A76 800->933, A55 800->833, DSU 533->560 MHz\n");
++	/* the UART's clock leaves the NoC's PLL for the boot clock below: drain it first */
++	console_flush();
++	ret = rated_clk_apply(&plan);
++	if (ret != 0) {
++		int back = rated_clk_apply(&spl);
++
++		NOTICE("HPS clocks: clock plan FAILED (%d); the SPL's clocks put back (%d)\n", ret, back);
++		return;
++	}
++
++	rated_clk_read(&now);
++	NOTICE("HPS clocks: clocks now main M %u c %u/%u/%u/%u, peri M %u c %u/%u/%u/%u, CORE01CTR %x, "
++	       "STAT %x\n",
++	       CLKMGR_PLLM_MDIV(now.m_m), now.m_c[0], now.m_c[1], now.m_c[2], now.m_c[3],
++	       CLKMGR_PLLM_MDIV(now.p_m), now.p_c[0], now.p_c[1], now.p_c[2], now.p_c[3],
++	       now.ctr[RATED_CORE01], mmio_read_32(CLKMGR(STAT)));
++}

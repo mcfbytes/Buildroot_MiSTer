@@ -1,0 +1,2 @@
+# Replaces eudev's file of this name: ports keep the kernel's eth0 and wlan0, as on stock.
+# Since 3.2.15 eudev's file renames them by MAC address, and Wi-Fi never starts (docs/wifi-parity.md §16).

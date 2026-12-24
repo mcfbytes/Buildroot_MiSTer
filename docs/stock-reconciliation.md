@@ -417,7 +417,7 @@ the rule file's own header comment, `docs/wifi-parity.md` §9:
   controllers are memory-mapped `snps,dwc2` platform devices, not PCI, so
   eudev's `net_id` builtin never has a PCI ancestor to compute a predictable
   name from and `80-net-name-slot.rules` is a permanent no-op for our USB
-  WiFi dongles regardless. (eudev 3.2.14 still *implements* NAME=-driven
+  WiFi dongles regardless (until eudev 3.2.15: `docs/wifi-parity.md` §16). (eudev 3.2.14 still *implements* NAME=-driven
   netif rename via `SIOCSIFNAME` — this is a correctness choice for our
   topology, not a capability gap.)
 - **`RUN+=` goes through an async helper (`etc/wifi-hotplug.sh`), targeting

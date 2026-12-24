@@ -1213,6 +1213,27 @@ else
 	skip "70-persistent-net.rules content checks (KERNEL match, RUN+= target, NAME= regression guard)" "$HOTPLUG_RULE missing (see above)"
 fi
 
+# eudev 3.2.15 renames wlan0/eth0 by MAC address unless our file replaces its own (docs/wifi-parity.md §16).
+NAMES_RULE="etc/udev/rules.d/80-net-name-slot.rules"
+if tar_has "$NAMES_RULE" && ! tar xOf "$ROOTFS_TAR" "./$NAMES_RULE" 2>/dev/null | grep -qv '^#'; then
+	pass "80-net-name-slot.rules is replaced by a file without rules (eth0 and wlan0 keep their names)"
+else
+	fail "80-net-name-slot.rules is replaced by a file without rules (eth0 and wlan0 keep their names)" \
+		"$NAMES_RULE missing or not empty: eudev's own file renames wlan0 and Wi-Fi never starts"
+fi
+if tar xOf "$ROOTFS_TAR" ./etc/dhcpcd.conf 2>/dev/null | grep -qx 'nodev'; then
+	pass "dhcpcd.conf sets nodev (an adapter plugged in later gets an address)"
+else
+	fail "dhcpcd.conf sets nodev (an adapter plugged in later gets an address)" "see docs/wifi-parity.md §16"
+fi
+NAMERS="$(tar tf "$ROOTFS_TAR" | grep -E '^\./(usr/)?lib/udev/rules\.d/.*\.rules$' | grep -v '/80-net-name-slot\.rules$' | while IFS= read -r r; do
+	tar xOf "$ROOTFS_TAR" "$r" 2>/dev/null | grep -v '^#' | grep -q 'ID_NET_NAME' && echo "$r"; done)"
+if [ -z "$NAMERS" ]; then
+	pass "no other udev rule names network ports"
+else
+	fail "no other udev rule names network ports" "$NAMERS"
+fi
+
 # =============================================================================
 section "ZeroCD WiFi dongles — usb_modeswitch (docs/wifi-parity.md §13, issue #189)"
 # =============================================================================

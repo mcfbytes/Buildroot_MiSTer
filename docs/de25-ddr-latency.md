@@ -1,11 +1,13 @@
 # DDR latency: DE25-Nano against DE10-Nano
 
-The DE25-Nano's memory moves data faster than the DE10-Nano's and takes longer to answer. Most cores ask for a few
+The DE25-Nano has two DDR memories. The **HPS DDR** (`DDRAM`) is shared by Linux, the scaler and the core. The **fabric
+LPDDR4** (`DDRAM2`) has its own controller in the FPGA and belongs to the core. Both move data faster than the DE10-Nano's
+DDR and take longer to answer. Most cores ask for a few
 bytes and wait, so the answer time is what they feel. This page has the measurements, their effect on games, every fix
 we considered, and the plan. The memory paths themselves are in
 [`de25-memory-interfaces.md`](de25-memory-interfaces.md) and [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
 
-Status, 2026-12-23: measured on one board of each kind, 2026-12-22. The new memory port, `ddr_ll`, works on the board in a
+Status, 2026-12-24: measured on one board of each kind, 2026-12-22. The new memory port, `ddr_ll`, works on the board in a
 test core and in two N64 test builds. It is in the published framework since 2026-12-23, off by default
 ([how to build it](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md)). No released
 core uses it. To port a core, start at [`de25-porting-lessons.md`](de25-porting-lessons.md).
@@ -14,7 +16,8 @@ Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E
 
 ## 1. Summary
 
-- A random 32-byte read took 172 ns on the DE10 and 409 to 457 ns on the DE25 [M].
+- A random 32-byte read took 172 ns on the DE10. On the DE25, with the plain port, it took 457 ns on the HPS DDR and
+  409 ns on the fabric LPDDR4 [M].
 - The new port brings the fabric memory down to **232 ns**, and single writes level with the DE10 [M].
 - It matters for the N64: some scenes lost 7 to 30 % of their frame rate, and read latency alone explains it [M].
 - The DE10 is not the same target as the console. A real N64 loads a cache line more slowly than the DE10 core does.
@@ -30,7 +33,7 @@ Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E
 the scaler showing 640x480. All data was checked, with no errors. `DDRAM` is the HPS memory, shared with Linux and the
 scaler. `DDRAM2` is the fabric's own LPDDR4.
 
-| Mean [M] | DE10 `DDRAM` | DE25 `DDRAM` | DE25 `DDRAM2` | `DDRAM`, new port | `DDRAM2`, new port, 200 MHz | `DDRAM2`, best case |
+| Mean [M] | DE10, HPS DDR3 | HPS DDR, plain | Fabric LPDDR4, plain | HPS DDR, `_LL` | Fabric LPDDR4, `_LL`, `_FAST` 200 MHz | Fabric LPDDR4, best case |
 |---|---|---|---|---|---|---|
 | 8-byte read | 156 ns | 436 | 387 | 387 | 263 | **209** |
 | 32-byte read, to the last word | 172 ns | 457 | 409 | 410 | 286 | **232** |
@@ -39,7 +42,11 @@ scaler. `DDRAM2` is the fabric's own LPDDR4.
 | Single writes at random addresses | 17.8 ns | 73 | 45 | 29 | 16 | **16** |
 | N64-like mix, clocks a round | 403 | 991 | 772 | 568 | 488 | **459** |
 
-"Best case" is the controller's port at 267 MHz, the memory at 1333 MHz and rows closed after short reads. 1333 MHz is
+Every figure is measured, none simulated. "Plain" is the framework's `ddr_axi4`, which every released core uses. The
+macros are `MISTER_DE25_DDRAM_LL` for the HPS DDR and `MISTER_DE25_DDRAM2_LL`, `_FAST` and `_AP` for the fabric LPDDR4.
+
+"Best case" is all three, with the controller's port at 267 MHz, the memory at 1333 MHz and rows closed after short
+reads. 1333 MHz is
 the FPGA's rated maximum for this memory, so there is no margin above it.
 
 ## 3. Where the time goes
@@ -190,6 +197,8 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
   write through and must never cover memory the HPS writes.
 - **Not faster than the original.** A cache hit could beat the original machine. A core with no minimum wait of its own
   needs one added in front of the cache.
+- **Look at the client before switching the new port on.** One that takes data only while `BUSY` is low, or can drop a write
+  burst at a reset, is not safe with it ([`de25-memory-interfaces.md`](de25-memory-interfaces.md#7-rules-for-a-ddr-client)).
 - **Off means unchanged.** Each part has its own macro. With the macros off the framework builds as before.
 - **The boot image does not change.** The fabric memory's settings travel in the core image. The HPS I/O hash must still
   equal the boot image's.
@@ -200,13 +209,18 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
 2. **Check Mario's face against a real console.** At about 20 frames a second, build B is right. Nearer 30, something else
    in the core is slower than the console.
 3. **Cache or read-ahead only if step 2 shows a need,** after a counter in the core has measured real hit rates.
-4. **Minimig and PSX** on the new port, each compared with the DE10 before and after.
+4. **Minimig and PSX** on the new port, each compared with the DE10 before and after. Both are switched on in the source
+   since 2026-12-24 and simulated. Neither has been built or run on a board. On a model of the fabric LPDDR4, PSX's drawing
+   takes 8 to 13 % less time than with the plain port and stays slower than the DE10 [S]. Minimig's random fast-RAM miss
+   goes from 444 to 274 ns, against 201 on the DE10 [S, on fitted models]. PSX with the new port is estimated at about
+   47,000 ALMs, more than the device has [E], so it needs logic saved elsewhere first.
 5. **ao486 and Saturn** need their studies revised with these figures before any port starts.
 
 ## 8. What is not known yet
 
 - How the best-case port behaves over hours and temperature. It has run for under an hour on one board.
 - `DDRAM` with the new port under a 1080p scaler load.
+- The time from a write to its answer on the fabric LPDDR4. A read behind a write to the same line waits for it.
 - Console figures for a cache line that must first be written back (DE10 68 cycles, build B 74), and for RSP DMA.
 - Real play. The frame rates come from intros and demos.
 - DE10 latency at other core clocks. Only 125 MHz was measured.

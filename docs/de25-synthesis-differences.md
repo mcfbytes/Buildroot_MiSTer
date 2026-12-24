@@ -128,6 +128,17 @@ cache and the line buffers) gives the same VRAM and the same video output as the
 the GPU does not use those values. The CPU, SPU, CD-ROM and MDEC RAMs are not covered by that
 simulation.
 
+## Unequal widths: measure, do not guess
+
+Quartus Prime Pro refuses a VHDL `and`, `or` or `xor` of two unequal widths (Error 13825). Quartus 17 accepts it, and what
+it builds is not written down anywhere: it extended the literal for one `or`, and tied a result bit to 0 for one `and`
+([`de25-porting-lessons.md`](de25-porting-lessons.md#24-unequal-widths-in-vhdl-and-and-or-13825)). A rewrite that compiles
+can therefore change the core. New ports found the same class in two families of the T80 CPU and in several sound chips. Put
+the one line in a test entity, synthesise it with Quartus 17, and read its truth table. **Open:** that is still owed for
+those lines, so their rewrites are assumptions.
+
+The same holds for a net with two drivers, where Quartus 17 picks one.
+
 ## Checking another core
 
 1. Run the GHDL pass over the core's VHDL and read every site: can the integer be negative?

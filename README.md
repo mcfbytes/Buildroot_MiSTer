@@ -548,6 +548,7 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 | [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) | How the board boots, step by step |
 | [`docs/de25-core-loading.md`](docs/de25-core-loading.md) | How a core gets into the FPGA, and how that was proven |
 | [`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md) | Porting a core: the checklist, the Quartus Prime Pro traps, the board faults and how they were found |
+| [`docs/de25-simulation.md`](docs/de25-simulation.md) | Checking a port with free tools before its first build |
 | [`docs/de25-framework-docs.md`](docs/de25-framework-docs.md) | The framework's own documents, in Template_MiSTer |
 | [`docs/de25-memory-interfaces.md`](docs/de25-memory-interfaces.md) | Every memory path on both boards, side by side |
 | [`docs/de25-fabric-interface.md`](docs/de25-fabric-interface.md) | What a host program needs to load a core and talk to it |

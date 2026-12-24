@@ -374,7 +374,8 @@ trap on the way are in [`de25-core-clocks.md`](de25-core-clocks.md).
 2. **Check the command timing against the datasheet, before any phase sweep.** ACTIVE to READ or WRITE (tRCD) needs
    about 18 ns: two clocks at 85.9 MHz. No READ or WRITE may go to a bank with an auto precharge pending. The DE10's
    modules forgive both, these chips do not, and no clock phase fixes either: NES failed on the first, N64 on the
-   second ([`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.1).
+   second ([`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.1, which has the full table of limits). Refresh
+   needs 80 ns before the next command.
 3. Look for a phase marker (`clk1xToggle`, `clkNxIndex`, a divider that is compared across
    domains). Each use is a place where a pulse must be seen exactly once.
 4. Check the CAS latency against the datasheet at the controller's clock. For the IS42VM16320G-6:
@@ -392,3 +393,8 @@ trap on the way are in [`de25-core-clocks.md`](de25-core-clocks.md).
    clocks; the design needs them timed.
 10. Measure the core's real speed early, not by feel: time a fixed event (the BIOS menu) and count
    frames from the scaler's frame header. Memory latency changes are easy to over-credit.
+11. **Recalculate the refresh interval** for the clock the port has: 8192 in 64 ms. Count refreshes during a download and a
+   pause too.
+12. Compare the start-up sequence with the data sheet: 200 µs, PRECHARGE ALL, 8 refreshes, LOAD MODE with the bank address
+   at 0.
+13. After the fit, check that all 16 `SDRAM_DQ` pins have their input, output and output-enable registers in the I/O cell.

@@ -11,7 +11,9 @@ from one place.
 **A caution on their status lines.** Some board results in those documents are older than the results recorded here. In
 particular several still say that route A has not run on a board (it has, since 2026-12-10), and
 DE25-DDR-LATENCY.md says its options have not been built (they ran on 2026-12-22,
-[de25-ddr-latency.md](de25-ddr-latency.md)).
+[de25-ddr-latency.md](de25-ddr-latency.md)). DE25.md says the board has no ADC (it has one), and the porting lessons there
+give the shell's size as 10K ALMs (it is 11.7K to 13.2K): [de25-porting-lessons.md](de25-porting-lessons.md), sections 3.4
+and 3.5.
 
 ## Documents
 

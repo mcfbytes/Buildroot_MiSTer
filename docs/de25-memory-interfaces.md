@@ -4,9 +4,10 @@ A MiSTer core has the same memory ports on both boards (`SDRAM_*`, `DDRAM_*`), a
 core memory the same way. What is behind each port is different, and so is its speed. This page
 puts the two boards next to each other for every memory path a core or Main uses.
 
-**Status, 2026-12-23.** The DE25 column describes the released framework and cores. The latency figures at a core's
+**Status, 2026-12-24.** The DE25 column describes the released framework and cores. The latency figures at a core's
 port, on both boards, are of 2026-12-22 and come from [`de25-ddr-latency.md`](de25-ddr-latency.md), which is the
-current word on latency. The other bench figures are of 2026-12-04 to 2026-12-07, with their dates.
+current word on latency. The other bench figures are of 2026-12-04 to 2026-12-07, with their dates. Section 7, the rules
+for a DDR client, is new.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core),
 [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) (the fabric memory in detail),
@@ -22,9 +23,35 @@ Every figure carries one of these marks:
 | **[D]** | from a datasheet or the vendor's documentation |
 | **[K]** | design knowledge: how the board or the framework is built, not a measurement |
 | **[E]** | estimate |
+| **[R]** | read in the RTL and traced by hand; not shown on a board |
+| **[C]** | calculated from the figures named |
 
 Few DE10 figures here are measured: the core's `DDRAM` latency (2026-12-22) and the NES controller's tRCD. The rest of
 the DE10 column is [D] and [K]. "Not measured" at the end lists what a true side-by-side still needs.
+
+## Which memory for what (DE25-Nano)
+
+The board has **two separate DDR memories**. They have different users, ports and faults, so always say which one you mean.
+
+| | HPS DDR (`DDRAM_*`) | Fabric LPDDR4 (`DDRAM2_*`) | SDRAM (`SDRAM_*`) | Block RAM |
+|---|---|---|---|---|
+| What it is | the processor's LPDDR4, 1 GiB | a second LPDDR4, 1 GiB, wired to the FPGA only | two 1.8 V chips, 128 MB | 358 M20K in the FPGA |
+| Controller | the HPS's | our own, in the FPGA (`MISTER_DE25_DDRAM2`) | the core's | none |
+| Who shares it | **Linux, the scaler, the framebuffer's palette, and the core** | **the core alone** (two exceptions below) | the core alone | the core alone |
+| Random 32-byte read at the core | 457 ns; 410 with `_LL` [M] | 409 ns; 286 with `_LL` and `_FAST` at 200 MHz; 232 with `_LL`, `_FAST` at 267 MHz, `_AP` and the memory at 1333 MHz [M] | tens of ns, fixed by the core's controller | one clock |
+| Longest wait seen | 28.5 µs, once, on the scaler's side of the port [M]; the core's own not measured | 2.2 µs at the controller's port (221 cycles of 100 MHz) [M] | none beyond refresh | none |
+| Who else can reach it | Main, at RAM speed | nobody, or Main slowly with `_CPU` | nobody | nobody |
+| Put here | ROMs and disks Main loads, **savestates** (Main reads and writes them here), shared windows | working RAM, video RAM, caches | what the machine waits for | the shortest deadlines |
+
+Checked in the framework's source (`sys_top_de25.sv`, `de25_vbuf_route.sv`, `de25_ddram_split.sv`) [R]:
+
+- The scaler's own buffers, the surfaces Main draws, the palette and the core's `DDRAM` all go through one `ddr_axi4` into
+  the HPS DDR.
+- **Exception 1, `MISTER_DE25_DDRAM2_FB`:** a framebuffer the core draws in `DDRAM2` is read by the scaler there. The scaler
+  then has a port of its own on the fabric LPDDR4 and shares it with the core. Its buffers stay in the HPS DDR.
+- **Exception 2, `MISTER_DE25_DDRAM2_CPU`:** the HPS gets a slow window into the fabric LPDDR4, for Main or a debug tool.
+- Neither goes together with `MISTER_DE25_DDRAM2_FAST`: the build stops with a named guard.
+- Linux never uses the fabric LPDDR4 as its own memory.
 
 ## Short version
 
@@ -32,7 +59,8 @@ the DE10 column is [D] and [K]. "Not measured" at the end lists what a true side
   DE25's chips are a slower grade at CAS latency 2, which the PSX core's clock just exceeds.
 - **DDRAM**: the HPS's memory on both. The DE10 gives a core a port of its own into the memory
   controller. The DE25 has one port for the core, the scaler and the audio service together.
-- **One short read takes more than twice as long** on the DE25: 457 ns on `DDRAM` and 409 ns on `DDRAM2` for 32 bytes,
+- **One short read takes more than twice as long** on either of the DE25's DDR memories, with the plain port: 457 ns on
+  `DDRAM` and 409 ns on `DDRAM2` for 32 bytes,
   against 172 ns on the DE10 [M: 2026-12-22]. Bandwidth is higher. That is the largest change for a core that waits
   for its reads.
 - **DDRAM2**: new on the DE25. A second 1 GiB memory that belongs to the fabric alone, for a
@@ -101,6 +129,8 @@ branch `de25-memtest-nesctl`) found the cause:
   saves now start only clear of those slots.
 - Release `de25-nes-20261208` also holds each request one controller clock before acting on it: the
   slow timing model puts the request's address paths at up to 12.9 ns, past one 11.6 ns clock.
+- The other limits, the start-up sequence and a formula for the first phase to try are in
+  [`de25-porting-lessons.md`](de25-porting-lessons.md#31-sdram).
 - Every DE25 port should check its controller's ACTIVE-to-READ gap before sweeping the phase.
   The framework's `docs/DE25.md` (Template_MiSTer `de25-framework`) has the rule.
 
@@ -232,6 +262,64 @@ played, savestates written and read back) and is in every PSX release since `de2
 slots in `DDRAM`; the running cartridge is served from SDRAM. Minimig keeps chip RAM and the Kickstart in SDRAM and
 its fast RAM in `DDRAM2`.
 
+## 7. Rules for a DDR client
+
+Most DDR helpers in MiSTer cores were written against the DE10's port, which answers fast and is seldom busy. On this
+board some of their assumptions do not hold. None of the faults below gives an error message: a word is lost or old.
+
+### 7.1 Waits that the DE10 never showed
+
+| What the client does | What goes wrong | Memory | Evidence |
+|---|---|---|---|
+| Looks for the edge of its request only while `BUSY` is low | a request that comes and goes while the port is busy is never seen. An 8-bit `ddram.sv` shared by several computer cores does this; the MSX core's version of the file has a fix | HPS DDR | [R] |
+| Holds a write strobe for one clock and does not wait | a savestate loses words, or takes a write for a read, once the port is busy for more than about 46 ns | HPS DDR | [S]: a savestate unit and `ddram.sv` shared by two console ports, with waits of 28.5 µs: 1,614 of 12,288 bytes wrong. With short waits it passes. **Not shown on a board.** A form with a write queue and read-ahead passes; it is in no released core |
+| Changes the data while the write still waits | the wrong word is written, under the right address | HPS DDR | [R], in the 64-bit helper: safe in a core that waits for `ready` after each word, unsafe in one that does not |
+| Writes pixels and never reads `BUSY` (`screen_rotate`) | pixels are lost. The plain port takes 72 ns a write [M], so 13.8 million a second. A 6 MHz vertical game with HQ2x offers up to 24 million | HPS DDR | [C]. A version with a queue is written. With HQ2x the queue alone still loses about an eighth [S]; it needs `MISTER_DE25_DDRAM_LL` too |
+| Takes read data only while `BUSY` is low | words are lost where the port keeps `BUSY` high during the answer | either memory, **with `ddr_ll`** | [R]. In the published `ddr_ll`, `BUSY` stays high while a read of more than 32 lines of 32 bytes delivers, or a shorter one that crosses 4 KiB. A fix is written and simulated. Until it is published, such a core must not set `_LL`. The plain port, `ddr_axi4`, does not do this for a client with one command at a time |
+
+**The rules that follow:**
+
+1. Hold `RD` or `WE`, the address and the data until a clock with `BUSY` low. That clock is the only acceptance.
+2. Take read data on `DOUT_READY` alone.
+3. Make `RD` and `WE` from registers. With the corrected `ddr_ll`, `BUSY` depends on them in every state, so a `WE` made
+   from `BUSY` without a register is a loop.
+4. For a stream with a deadline, keep more data ahead than the longest wait. At 8 bytes every 3 µs, a wait of 28.5 µs is
+   10 words.
+5. `DDRAM_CLK` stays at or below 160 MHz for the plain port: the framework's crossing is bounded for that [R].
+
+### 7.2 A reset in the middle of a transfer
+
+The menu's reset of a core is not a reset of its memory port.
+
+- **Never drop a write burst.** `ddr_ll` waits for the missing beats, and only the shell's own reset completes them. Until
+  then the port is blocked, or takes the next writes as the missing beats [R; found in one new port]. Let the burst run to
+  its end, with byte enables 0 if the data is no longer wanted. A client that writes single words cannot cut one.
+- **Words already asked for still come** after a core reset. Count them and throw them away, or do not reset the counter.
+- **A read that waits must not be dropped** behind `de25_ddram_split`, which goes on waiting for its answer. In Minimig a
+  reset during such a read stopped every later fast-RAM read until the core was loaded again [S; fixed in the port, not in
+  the release].
+- The published `de25_ddram_split` hides words that are owed when its `rst` is active, so a machine without a reset waits
+  for ever. A corrected one, which counts through a reset, is written and simulated. Its `rst` takes the shell's `RESET`,
+  never the menu's.
+
+### 7.3 Order
+
+- **On one port, every read sees the writes before it.** That holds for `ddr_axi4` and `ddr_ll`.
+- `ddr_ll` pays for it like this [R]: a read inside one 32-byte line waits for an unanswered write to that line; a longer
+  read waits for any unanswered write in its 4 KiB block; a read that leaves its block waits for all of them. So keep
+  hot reads inside one line, and do not write beside data that is about to be read in a long burst.
+- **Between two paths there is no order.** `DDRAM` against `DDRAM2`, or DDR data against a status sent over the serial link
+  or the mailbox, can arrive either way round. The same holds for a disc sector sent through the mailbox and its status
+  sent over the serial link. Send both on one path, or wait until the first is confirmed.
+- With `ddr_ll` a written line leaves when it is full, when another line is written, when a read wants it, or 6 client
+  clocks after the last beat. Main sees a write that much later.
+
+### 7.4 Addresses
+
+A DE10 address in the HPS DDR is not automatically free here. The Linux framebuffer is at core address `0x2000_0000`
+(32 MiB), and the DE10's is at `0x2200_0000`. MSU-1 data starts at `0x2060_0000` on the DE10, inside our framebuffer: open.
+The map is in [`dts-mister-fpga-interface.md`](dts-mister-fpga-interface.md) §7.
+
 ## Not measured
 
 On the DE10:
@@ -246,4 +334,5 @@ On the DE25:
 - A recorded calibration time after a cold power-on with our IP settings.
 - The host framebuffer tear over the PSX core, measured again now that the core's video RAM is on `DDRAM2`.
 - The write-combining node's real rate (the node does not exist).
-- `DDRAM` latency under a 1080p scaler load.
+- `DDRAM` latency under a 1080p scaler load, and the longest wait of the core's own port on the HPS DDR.
+- Any of the faults of section 7 on a board.

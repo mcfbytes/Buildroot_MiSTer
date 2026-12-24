@@ -55,15 +55,16 @@ card is older than the core. Test cards are the `de25-test-*` pre-releases, made
 | | DE10-Nano | DE25-Nano | What it means |
 |---|---|---|---|
 | Processor (HPS) | two 32-bit ARM Cortex-A9 | two Cortex-A76 and two Cortex-A55, 64-bit | the whole userspace is rebuilt for 64-bit; the stock 32-bit Main does not run |
-| FPGA | Cyclone V, 41,910 ALMs | Agilex 5, 46,800 ALMs | little spare room: the framework takes about 10,000 ALMs, and the largest ports fill 94 to 97 % ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.4) |
+| FPGA | Cyclone V, 41,910 ALMs | Agilex 5, 46,800 ALMs | little spare room: the framework takes about 12,000 to 13,000 ALMs, and the largest ports fill 94 to 97 % ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.4) |
 | FPGA tool | Quartus 17 | Quartus Prime Pro 26.3, free licences | builds some RTL differently, often without an error ([`de25-synthesis-differences.md`](de25-synthesis-differences.md)) |
 | What starts the board | the SD card | a 16 MB flash chip on the board, then the SD card | the flash must hold the right image; see the facts below |
 | Loading a core | Main writes the FPGA manager's registers | Linux hands the file to the chip's configuration processor, the SDM | about 2 s; a mismatched core is refused ([`de25-core-loading.md`](de25-core-loading.md)) |
 | Core SDRAM | add-on module, 3.3 V | 128 MB soldered on, 1.8 V | stricter command timing; DE10 controllers may need changes. A module on the GPIO header has been tried on the bench only ([`de25-addon-sdram.md`](de25-addon-sdram.md)) |
-| DDR shared with Linux | several ports into the FPGA | one port, shared by core, scaler and audio | higher bandwidth, longer wait for each read ([`de25-memory-interfaces.md`](de25-memory-interfaces.md)) |
-| DDR for the FPGA alone | none | 1 GiB (`DDRAM2`) | a core can opt in; it calibrates for 1.2 s at each load |
+| HPS DDR, shared with Linux | several ports into the FPGA | one port, shared by core, scaler and audio | higher bandwidth, longer wait for each read ([`de25-memory-interfaces.md`](de25-memory-interfaces.md)) |
+| Fabric LPDDR4, for the FPGA alone | none | 1 GiB (`DDRAM2`), with a controller of our own | a core can opt in and has it to itself; it calibrates for 1.2 s at each load |
 | PLLs | fractional, retuned while running | whole-number ratios, fixed when the core is built, except the HDMI pixel clock | a core's clocks need planning ([`de25-core-clocks.md`](de25-core-clocks.md)) |
 | Video | HDMI from the FPGA, plus analog add-ons | HDMI from the FPGA, 1080p class | no analog video, S/PDIF or user port in the framework |
+| ADC (cassette input) | LTC2308 | TLA2518, on header J5 | the board has one, but the published framework does not connect it yet ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.5) |
 
 **Six facts that explain the rest.**
 
@@ -242,6 +243,7 @@ Pick your row, then read down.
 | Document | What it gives you |
 |---|---|
 | [`de25-porting-lessons.md`](de25-porting-lessons.md) | **start here:** the checklist, the Quartus Prime Pro traps, the board faults six ports hit and how each was found |
+| [`de25-simulation.md`](de25-simulation.md) | checking a port before its first build: simulators that work, benches that prove something, a checklist |
 | [`de25-framework-docs.md`](de25-framework-docs.md) | where the framework is, and its own porting guide, PLL, video-clock, bridge and mailbox documents |
 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
 | [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | RTL that Quartus Prime Pro builds differently from Quartus 17, and how to check a core |

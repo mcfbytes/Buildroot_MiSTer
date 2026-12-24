@@ -1,7 +1,9 @@
 # DE25-Nano: a core's clocks, and the PLL that never locked
 
-**Status, 2026-12-23.** Two things are here. §2 is **the clocks a core gets now**, on route A. The rest is the bench
-record behind them: the PSX video PLL that never locked (found and fixed 2026-12-05, §4 and §5), one observation that
+**Status, 2026-12-24.** Three things are here. §2 is **the clocks a core gets now**, on route A. §8 is how to switch
+between two clock sets.
+The rest is the bench record behind them: the PSX video PLL that never locked (found and fixed 2026-12-05, §4 and §5),
+one observation that
 is still not explained (§6), and how close the clocks can get (§7). §3 to §7 use the PLL layout of 2026-12-06,
 before route A, and say so where it matters.
 
@@ -70,8 +72,9 @@ Limits that shape a port:
 - **The core `pll`'s site reaches the fabric with four outputs.** A fifth is refused by the
   fitter (error 175006). The PSX core needs five clocks (1x, 2x, 3x, the SDRAM clock, video), so
   the video clock cannot share the core PLL even where one VCO could make it.
-- **The HVIO sites in banks 6E to 6H have two output counters**, no compensation modes and no
-  cascading.
+- **The HVIO sites in banks 6E to 6H** have no compensation modes and no cascading. Plan with two outputs. Minimig's
+  release uses three at `IOPLL_X106_Y2_N346` (COMPILE); at `IOPLL_X121_Y31_N846` a third output found no way to the clock
+  network (errors 175001, 175006). Earlier versions of this page said such a site has two counters.
 - **Integer-N from 50 MHz.** One PLL gives the PSX clocks as 33.854167 / 67.708333 /
   101.5625 MHz, the DE10's 1:2:3 ratios exactly and 432 ppm slow. The release takes a second
   PLL stage and is 0.05 ppm fast (§7.2). The video clock is 50 × 189 / 4 / 44 =
@@ -430,3 +433,39 @@ also flip the selector by hand, so each PLL can be read without the other region
 
 Open: the two PLLs after a cold power-on, and a region change in the middle of a game (the
 check above changed discs).
+
+## 8. Switching a core's clocks
+
+A PLL here has fixed counters, so each rate is a PLL of its own, and a glitch-free selector picks one. PSX does it for the
+video clock, Minimig for its whole clock set. Marks as in [`de25-porting-lessons.md`](de25-porting-lessons.md).
+
+**Build the selector without an `ENABLE` port.** Minimig's trial fits (COMPILE, 2026-12-20):
+
+| Trial | Result |
+|---|---|
+| selectors with an enable, five variants | no placement: errors 175001, 175006, 24403, 23276. The clock gate's enable has no way in from the core's logic |
+| two selectors, no enable | fits, timing met |
+| three selectors, no enable (the release) | fits, timing met |
+
+**The order of a switch** (SIM; Minimig's release has it):
+
+1. Both PLLs run all the time. Wait until the new one is locked.
+2. Stop the memory controllers' new work, hold the core in reset, and wait until every open transfer has ended.
+3. Wait some clocks (Minimig: 31), move the select, wait again (127) until the new clock runs.
+4. Release the reset, then the memory controllers.
+
+SDRAM contents survived such a switch in simulation. The timing file needs the two clock sets as logically exclusive
+groups, or the tool times one against the other.
+
+**Not settled:**
+
+- **Four or more selectors have never been fitted**, nor a core with four PLLs of its own.
+- A PAL PLL for NES or SNES has not been fitted. `IOPLL_X63_Y0_N84`, free without the fabric memory, is the candidate.
+- One reconfigurable PLL beside a fixed one, for cores with many rates, is written in the framework. It has never been
+  compiled.
+- **1080p with `vsync_adjust=2` cannot follow a core faster than 60.000 Hz** (CALCULATED): NTSC NES and SNES need
+  148.745 MHz,
+  and the output stops at 148.5. The result is one dropped frame about every 10 s. The same holds for PAL cores just above
+  50 Hz at 1080p50. 720p has room.
+- With `vsync_adjust=2` the scaler goes to one frame buffer before the output has caught up with the core, so the picture
+  may tear for the first seconds (READ).

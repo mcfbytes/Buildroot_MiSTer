@@ -204,7 +204,9 @@ component exports, not whether fabric logic drives it. A design that exports a d
 ## 6. What a core build must do
 
 The framework carries these rules. One gap, for rule 4: its `build.sh` prints the HPS IO hash but stops on a wrong one
-only when `DE25_EXPECT_HPS_IO_HASH` is set. Set it to generation 1's hash (§5).
+only when `DE25_EXPECT_HPS_IO_HASH` is set. Set it to generation 1's hash (§5). A second gap: when the build is started again
+at the report step, the published script can end with exit code 0 although timing failed. Read the timing summary. Both are
+fixed in tools that are not published yet.
 
 1. **Build with the generation's exact Quartus build.** Not a newer patch level.
 2. **Keep the HPS side byte-for-byte:** the HPS and memory-interface IP settings, and every pin

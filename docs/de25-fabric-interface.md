@@ -185,6 +185,46 @@ manager, so every core's shell provides them in its pair page **[V: Main drives 
 - **GPI** at LW `0x1_0104`. With GPO bit 31 clear it reads the core magic `0x5CA623A4`; with it
   set it reads the core's status bits 30:0, bit 31 reading 0.
 
+### 5.2 What travels over which link
+
+A core on the DE10 talks to Main over one path, SPI words through the HPS's general-purpose registers. On this board the same
+protocol runs over a register pair behind the LW bridge. This page calls it the serial link. Two faster paths take the bulk.
+
+| Path | Carries | In |
+|---|---|---|
+| **LW window**: registers in the bridge | controllers and keyboards; in some cores event flags, which Main does not use yet | every core with `MISTER_LW_PAD` |
+| **OCRAM mailbox**: rings in the HPS's on-chip memory, read by the fabric itself | OSD rows; file downloads (NES, SNES, Minimig and others); disc sectors and memory-card blocks (PSX); disk blocks (Minimig) | per core, by macro |
+| **Serial link** | core status and options, saves, small transfers, and everything a core has no other path for | every core |
+| **HPS DDR** | ROMs with a fast load, savestates, surfaces Main draws | per core |
+
+**Why.** Every word on the serial link is a store, a wait for the answer, and the same again. The bridge needs about 480
+ns for
+a store and 920 ns for a read. That was measured on the HPS-to-FPGA bridge, not on this one. From it a word costs about
+2.8 µs, so
+a 512-byte block takes about 0.7 ms with 16-bit words and 1.4 ms with 8-bit words **[calculated; never measured on the
+link]**. In the mailbox the ARM side writes to memory and the fabric fetches it, so no word waits.
+
+**Rules that follow for a core:**
+
+- **The download gap.** The mailbox delivers words faster than SPI did, every 4 clocks by default. A core that needs longer
+  loses words without an error. SNES loses one at 4 when a refresh is in the way, and uses 6; NES and Minimig use 5
+  **[simulated]**. `ioctl_wait` must rise within the gap less 3 clocks.
+- **Data and status are not in order between two paths.** A status word on the serial link can overtake a sector in the
+  mailbox. The host has to wait until the core's read index has passed the sector before it sends the status **[read in the
+  source, and simulated for one CD core]**.
+- **Hold a block request still.** `sd_lba`, `sd_blk_cnt` and the direction must not change between the rise of `sd_rd` or
+  `sd_wr` and `sd_ack`. With the published mailbox a request that moves can wait for ever **[read; a fix is written]**.
+- The first kind of sector slot can only read. Slots for images that are written need the mount-slot form, which moves one
+  block at a time.
+
+**Written, being debugged, not in any build:** three more paths. None has been built with Quartus or run on a board.
+
+| Path | What it is | Needs |
+|---|---|---|
+| serial port, `MISTER_DE25_UART` | a 16550-compatible port in the fabric, for a core's modem or MIDI | a Linux driver entry and Main |
+| disk lane, `MISTER_OCRAM_DISK` | whole tracks and multi-block transfers, up to 16 KB, through on-chip memory; the serial link stays as the fallback | Main |
+| saves over the disk lane | battery saves of console cores, so that regular checks for new save data leave the serial link | the disk lane, and cores that honour `ioctl_wait` during a save |
+
 ## 6. Video
 
 A core with video carries the scan-out block at LW `0x1_2000` (CPU `0x2001_2000`). It drives

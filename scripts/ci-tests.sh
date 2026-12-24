@@ -1426,6 +1426,13 @@ else
 	fail "inittab loads kbd.map (guarded loadkeys line)" "no loadkeys line in etc/inittab"
 fi
 
+# Main's F9 only switches to tty1; without a getty there the screen stays empty.
+if tar xOf "$ROOTFS_TAR" ./etc/inittab 2>/dev/null | grep -qxF 'tty1::respawn:/sbin/agetty --nohostname -L tty1 linux'; then
+	pass "inittab runs a login on tty1 (F9 console)"
+else
+	fail "inittab runs a login on tty1 (F9 console)" "no tty1 agetty line in etc/inittab"
+fi
+
 # -- JMS583 phantom-LUN guard ------------------------------------------------
 JMS_RULE="etc/udev/rules.d/60-jms583-phantom.rules"
 if tar_has "$JMS_RULE" && tar xOf "$ROOTFS_TAR" "./$JMS_RULE" 2>/dev/null \

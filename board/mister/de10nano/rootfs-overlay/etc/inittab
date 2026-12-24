@@ -89,6 +89,8 @@ null::sysinit:/bin/ln -sf /proc/self/fd/2 /dev/stderr
 
 # Put a getty on the serial port (util-linux agetty, adapted from stock -- note 2)
 ttyS0::respawn:/sbin/agetty --nohostname -L ttyS0 115200 vt100
+# The login that F9 shows on the screen, as in stock
+tty1::respawn:/sbin/agetty --nohostname -L tty1 linux
 
 # Stuff to do for the 3-finger salute
 #::ctrlaltdel:/sbin/reboot

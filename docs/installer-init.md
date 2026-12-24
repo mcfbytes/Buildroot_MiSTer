@@ -647,6 +647,9 @@ wrote. A failure is not fatal (the board boots with the shared fallback) but is 
 loudly so it can be fixed by hand. The file ends in a newline (see
 [load-bearing facts](#load-bearing-facts)).
 
+The DE25-Nano's installer writes no MAC when U-Boot has made one from the chip ID
+(`docs/de25-uboot.md` §16), and falls back to the random one when it has not.
+
 ## Commit phase
 
 Step 10 is `finish_install`, and it is also the whole of a `finish` boot, so every part

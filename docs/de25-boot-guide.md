@@ -705,7 +705,8 @@ de25.boot_core=loaded
 **Options.** The kernel and the device tree are ordinary files in `/media/fat/linux/`; updating
 the kernel means replacing both, in step with the modules in `linux.img`. A line in
 `/media/fat/linux/u-boot.txt` can set `v=` to add kernel arguments, as on the DE10. The same file
-holds the board's network address (`ethaddr`), which the installer generates once.
+may set the board's network address (`ethaddr`). Without it, U-Boot makes a fixed one from the
+FPGA's chip ID, so a board keeps its address with every card.
 `extlinux.conf` and the fallback copies are ordinary files on partition 1. Editing them is a
 debugging move; a mistake is fixed by restoring the file or re-writing the card. A second card
 image (`sdcard-de25-ext4.img`) boots a plain ext4 root with no `loop=` and no installer, for people

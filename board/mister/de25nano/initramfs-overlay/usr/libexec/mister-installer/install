@@ -109,6 +109,14 @@ blkid_field() {
 	case "$_out" in *" $2=\""*) _l="${_out#* "$2"=\"}"; printf '%s' "${_l%%\"*}" ;; esac
 }
 
+# True if U-Boot gave the port a MAC from the chip ID (02:DE:25:..): then none is written to the card.
+chipid_mac() {
+	for _f in /proc/device-tree/soc*/ethernet@*/local-mac-address; do
+		case "$(hexdump -n3 -e '3/1 "%02x"' "$_f" 2>/dev/null)" in 02de25) return 0 ;; esac
+	done
+	return 1
+}
+
 # Random locally-administered unicast MAC; u-boot.txt must end in a newline.
 gen_mac() {
 	# shellcheck disable=SC2046  # hexdump's hex-only words into $1..$6 is the point
@@ -370,10 +378,12 @@ for d in Scripts config; do
 	[ -d "/mnt/dst/$PRESEED_DIR/$d" ] || continue
 	if cp -a "/mnt/dst/$PRESEED_DIR/$d" /mnt/dst/; then log "pre-seed applied: $d/"; else log "pre-seed: WARNING $d/ failed (ignored)"; fi
 done
-# U-Boot imports linux/u-boot.txt, so its ethaddr gives the board one MAC for life (as on the DE10).
+# U-Boot takes the MAC from the chip ID; an ethaddr in linux/u-boot.txt replaces it. Without a chip ID, write a random one.
 stage="writing per-board MAC"
 if [ -s /mnt/dst/linux/u-boot.txt ]; then
 	log "linux/u-boot.txt already present -- keeping its MAC"
+elif chipid_mac; then
+	log "the MAC comes from the chip ID -- none written"
 elif mac="$(gen_mac)" && [ -n "$mac" ]; then
 	printf 'ethaddr=%s\n' "$mac" > /mnt/dst/linux/u-boot.txt || rescue "cannot write /linux/u-boot.txt on $P2"
 	log "per-board MAC = $mac"

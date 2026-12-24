@@ -1,0 +1,107 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Subject: [PATCH] arm: socfpga: soc64: MAC address from the SDM's chip ID
+
+A board without a MAC address in its environment gets a random one at
+every boot, or one that an installer has to make up for each new card.
+The SDM knows a 64-bit ID that is unique to the FPGA, and BL31 passes it
+on (INTEL_SIP_SMC_FCS_CHIP_ID). Hash it into a locally administered
+address before the network starts, unless ethaddr is set.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+diff -ruN a/arch/arm/mach-socfpga/Kconfig b/arch/arm/mach-socfpga/Kconfig
+--- a/arch/arm/mach-socfpga/Kconfig	2026-12-24 12:48:12.190377125 -0600
++++ b/arch/arm/mach-socfpga/Kconfig	2026-12-24 12:48:14.742979274 -0600
+@@ -41,6 +41,15 @@
+ 	  board that leaves CMD_SF and CMD_SPI out can read its flash
+ 	  without being able to change it.
+ 
++config SOCFPGA_CHIPID_ETHADDR
++	bool "MAC address from the SDM's chip ID"
++	depends on ARCH_SOCFPGA_SOC64 && SPL_ATF && NET
++	select SHA256
++	help
++	  Set ethaddr from a hash of the FPGA's unique 64-bit chip ID, unless
++	  the environment has one. The board then keeps one locally
++	  administered address whatever card it boots from.
++
+ config SPL_SIZE_LIMIT
+ 	default 0x10000 if ARCH_SOCFPGA_GEN5
+ 
+diff -ruN a/arch/arm/mach-socfpga/Makefile b/arch/arm/mach-socfpga/Makefile
+--- a/arch/arm/mach-socfpga/Makefile	2026-12-24 12:48:12.190533522 -0600
++++ b/arch/arm/mach-socfpga/Makefile	2026-12-24 12:48:14.742850179 -0600
+@@ -140,6 +140,7 @@
+ obj-$(CONFIG_SPL_ATF) += smc_api.o
+ obj-$(CONFIG_CMD_SOCFPGA_SDMFLASH) += sdmflash.o
+ obj-$(CONFIG_CMD_SOCFPGA_QSPIREAD) += qspiread.o
++obj-$(CONFIG_SOCFPGA_CHIPID_ETHADDR) += chipid_mac.o
+ endif
+ 
+ ifdef CONFIG_ARCH_SOCFPGA_GEN5
+diff -ruN a/arch/arm/mach-socfpga/chipid_mac.c b/arch/arm/mach-socfpga/chipid_mac.c
+--- a/arch/arm/mach-socfpga/chipid_mac.c	1969-12-31 18:00:00.000000000 -0600
++++ b/arch/arm/mach-socfpga/chipid_mac.c	2026-12-24 12:48:14.715116595 -0600
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * The board's MAC address from the SDM's chip ID: 02:DE:25 and the first three
++ * bytes of SHA-256("mister-de25-mac" and the 8 bytes of the ID, low byte first).
++ */
++
++#include <env.h>
++#include <net.h>
++#include <vsprintf.h>
++#include <asm/arch/misc.h>
++#include <asm/arch/smc_api.h>
++#include <asm/unaligned.h>
++#include <linux/intel-smc.h>
++#include <linux/string.h>
++#include <u-boot/sha256.h>
++
++/* BL31: a0 status, a1 mailbox error, a2 and a3 the low and high word */
++#define SMC_FCS_CHIP_ID	0xC2000065
++
++void socfpga_chipid_ethaddr(void)
++{
++	u8 msg[15 + 8] = "mister-de25-mac";
++	u8 sum[SHA256_SUM_LEN], mac[ARP_HLEN] = { 0x02, 0xde, 0x25 };
++	u64 r[3] = { 0 };
++
++	if (env_get("ethaddr"))
++		return;
++	if (invoke_smc(SMC_FCS_CHIP_ID, NULL, 0, r, ARRAY_SIZE(r)) !=
++	    INTEL_SIP_SMC_STATUS_OK || (!(u32)r[1] && !(u32)r[2]) ||
++	    ((u32)r[1] == ~0U && (u32)r[2] == ~0U)) {
++		printf("chip ID: not available, no fixed MAC address\n");
++		return;
++	}
++	put_unaligned_le32((u32)r[1], msg + 15);
++	put_unaligned_le32((u32)r[2], msg + 19);
++	sha256_csum_wd(msg, sizeof(msg), sum, CHUNKSZ_SHA256);
++	memcpy(mac + 3, sum, 3);
++	eth_env_set_enetaddr("ethaddr", mac);
++}
+diff -ruN a/arch/arm/mach-socfpga/include/mach/misc.h b/arch/arm/mach-socfpga/include/mach/misc.h
+--- a/arch/arm/mach-socfpga/include/mach/misc.h	2026-10-05 16:35:33.000000000 -0500
++++ b/arch/arm/mach-socfpga/include/mach/misc.h	2026-12-24 12:48:27.975601053 -0600
+@@ -56,4 +56,6 @@
+ void socfpga_get_sys_mgr_addr(void);
+ int qspi_flash_software_reset(void);
+ 
++void socfpga_chipid_ethaddr(void);
++
+ #endif /* _SOCFPGA_MISC_H_ */
+diff -ruN a/arch/arm/mach-socfpga/misc_soc64.c b/arch/arm/mach-socfpga/misc_soc64.c
+--- a/arch/arm/mach-socfpga/misc_soc64.c	2026-10-05 16:35:33.000000000 -0500
++++ b/arch/arm/mach-socfpga/misc_soc64.c	2026-12-24 12:48:14.742918018 -0600
+@@ -110,6 +110,9 @@
+ 	id = socfpga_get_board_id();
+ 	env_set_ulong("board_id", id);
+ 
++	if (IS_ENABLED(CONFIG_SOCFPGA_CHIPID_ETHADDR) && !IS_ENABLED(CONFIG_XPL_BUILD))
++		socfpga_chipid_ethaddr();
++
+ 	return 0;
+ }
+ #endif

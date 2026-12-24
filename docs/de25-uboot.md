@@ -48,7 +48,7 @@ commands, and a preboot script runs it only for a crc-checked request on p1. `sf
 stay compiled out. Since 2026-12-04 the QSPI driver and SPI-NOR stack are in, for the read-only
 `qspiread` only (§4.3). The build audit (§7) pins the preboot line as the only caller of `sdmflash`.
 That line also sets `fdt_high` (§6.3), deletes `linux_qspi_enable`, and finally imports p2's
-`linux/u-boot.txt`, whose `ethaddr` the installer writes, as on the DE10.
+`linux/u-boot.txt`, whose `ethaddr` replaces the MAC address made from the chip ID (§16).
 
 §7 is the audit, symbol by symbol. The guard has to be structural rather than procedural
 ([`de25-implementation-path.md`](de25-implementation-path.md) §6.2): the danger is not `saveenv`, it
@@ -1230,3 +1230,23 @@ DE25 all ran (commits `a2f6161`, `2d05348`, `ed51419`, `0392ec9`), and they stil
 2026-12-15 and 2026-12-18. **Still owed:** the boot time the flash read and the 1 s settle add,
 measured; whether `Timeout hdskack` appears on the reload after a warm reboot here, as on #318; and a
 pairing check in the loader itself (D2.11).
+
+## 16. The MAC address
+
+The DE25-Nano has no MAC address of its own. Since 2026-12-24 U-Boot makes one from the FPGA's chip ID, so a board
+keeps the same address on every boot and with every card (patch `0005`, `CONFIG_SOCFPGA_CHIPID_ETHADDR`):
+
+1. The SDM's `GET_CHIPID` command returns a 64-bit ID, unique to the device. BL31 passes it on as the SiP call
+   `INTEL_SIP_SMC_FCS_CHIP_ID` (`0xC2000065`).
+2. The address is `02:DE:25` and the first three bytes of SHA-256 over the text `mister-de25-mac` and the 8 ID bytes, low
+   byte first. `02` marks it as locally administered. The network sees the hash, not the ID.
+3. It is set before U-Boot starts its network, and only if `ethaddr` is not set yet. U-Boot writes it to the device tree.
+
+An `ethaddr=` line in `linux/u-boot.txt` replaces it. That needs `CONFIG_ENV_OVERWRITE`: without it U-Boot's `ethaddr` may be
+written only once. If the ID cannot be read, U-Boot says so and picks a random address, and the card installer writes a
+random one to `linux/u-boot.txt`, as before.
+
+Three hashed bytes leave about 1 chance in 16.8 million that two given boards get the same address.
+
+**[V, owner's board, 2026-12-24]** Two reads gave the same ID; the board came up with the address computed beforehand,
+without `u-boot.txt`, and with the file's address when the file was there.

@@ -388,7 +388,7 @@ Steps:
    and the DTB from p1 into `linux/`, and expand `linux.img.gz` to `linux/linux.img`, each
    through a `.part` name.
 9. Apply the pre-seed files (same destinations as the DE10), write `linux/u-boot.txt` with a
-   per-board MAC (kept if one exists), and remove the token. Only then remove `mister-payload/`
+   per-board MAC (only if there is neither one on the card nor one from the chip ID), and remove the token. Only then remove `mister-payload/`
    and the pre-seed copy: a cut before the token goes resumes, and one after it is **finish**.
 10. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
     runs `boot-core quiesce` (§2).

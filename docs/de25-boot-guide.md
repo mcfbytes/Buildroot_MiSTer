@@ -690,7 +690,7 @@ arguments:
 
 ```
 root=/dev/mmcblk0p2 loop=linux/linux.img ro rootwait console=ttyS0,115200 earlycon
-mem=479M uio_pdrv_genirq.of_id=generic-uio net.ifnames=0 vt.global_cursor_default=0
+mem=479M uio_pdrv_genirq.of_id=generic-uio vt.global_cursor_default=0
 de25.boot_core=loaded
 ```
 
@@ -699,7 +699,6 @@ de25.boot_core=loaded
 | `root=/dev/mmcblk0p2 loop=linux/linux.img ro` | the system is a file on the data partition, as on the DE10; stage 1 reads these (step 10) |
 | `mem=479M` | Linux uses only the first 479 MiB of the 1 GiB. The rest is shared with the fabric: the framebuffer, the scaler and core memory |
 | `uio_pdrv_genirq.of_id=generic-uio` | creates the `/dev/mister/*` devices Main reaches the fabric through |
-| `net.ifnames=0` | the network port keeps the name `eth0` |
 | `vt.global_cursor_default=0` | hides the text cursor, which would blink in Main's picture |
 | `de25.boot_core=…` | step 8's outcome |
 

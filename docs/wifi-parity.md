@@ -1683,11 +1683,12 @@ NAME=="", ENV{ID_NET_NAME_MAC}!="", NAME="$env{ID_NET_NAME_MAC}"
 
 A port with a fixed MAC address gets a name made from it: `wlan0` becomes `wlx<mac>` and `eth0` becomes `enx<mac>`.
 `/etc/network/interfaces`, the hotplug rule, `wifi.sh` and the address display in Main's menu all look for `wlan0` or
-`eth0`. Wired DHCP kept working, because dhcpcd takes any port. The DE25 was not affected: it boots with
-`net.ifnames=0`.
+`eth0`. Wired DHCP kept working, because dhcpcd takes any port. The DE25 was not affected: it
+booted with `net.ifnames=0`, which switches eudev's file off.
 
 **The fix** is our own `/etc/udev/rules.d/80-net-name-slot.rules` with no rules in it. udev prefers it to the file of the
 same name in `/usr/lib`. Stock has no such file at all, so both images now leave the kernel's names alone.
+The DE25 uses the same file and no longer sets the option: a file in the image does not depend on the card's boot files.
 `scripts/ci-tests.sh` checks it.
 
 **Shown on a DE10** with a `7392:b822` adapter (`rtw88_8822bu`) on v2026.12.20: the kernel log says `renamed from wlan0`, and

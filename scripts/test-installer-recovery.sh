@@ -55,6 +55,8 @@
 #      -> "foreign": the flag is spent, p1 is byte-for-byte untouched, normal boot.
 #   M. An installed MiSTer card that is armed again (no install token)
 #      -> "finish" with nothing to move: only the flag goes; it then boots normally.
+#   U. A card reporting a 12 MiB AU (faked with mister_installer_au=, test hook only)
+#      -> the FAT and the data start on 12 MiB boundaries and the trim walks whole AUs.
 #
 # It also runs a plain, uninterrupted install first (scenario 0), because that is
 # the only place the PRISTINE FAT32 first boot is exercised without a `make all`,
@@ -351,21 +353,21 @@ assert_exfat_p1() {
 	eq "$sig" "EXFAT" "$1: p1 carries the exFAT signature"
 }
 
-# assert_exfat_geometry TAG -- the boot sector of p1 as the installer's mkfs flags promise
+# assert_exfat_geometry TAG [AU_SECTORS] -- p1's boot sector as the installer's mkfs flags promise
 # (docs/installer-init.md#exfat-geometry): virtio has no AU, so the 4 MiB fallback applies.
 assert_exfat_geometry() {
-	local base fat heap count bps spc cs bitmap_clu first_data au=8192
+	local base fat heap count bps spc cs bitmap_clu first_data au=${2:-8192}
 	base=$(( P1_START_SECTORS * 512 ))
 	u32() { od -An -tu4 -j $(( base + $1 )) -N4 "$DISK" | tr -d ' '; }
 	u8()  { od -An -tu1 -j $(( base + $1 )) -N1 "$DISK" | tr -d ' '; }
 	fat=$(u32 80); heap=$(u32 88); count=$(u32 92); bps=$(u8 108); spc=$(u8 109)
 	eq "$bps" 9 "$1: exFAT sectors are 512 bytes"
 	eq "$spc" 6 "$1: 32 KiB clusters on a card of 32 GiB or less (the 32-bit default-size fix)"
-	eq $(( (P1_START_SECTORS + fat) % au )) 0 "$1: the FAT starts on a 4 MiB boundary"
+	eq $(( (P1_START_SECTORS + fat) % au )) 0 "$1: the FAT starts on a $(( au / 2048 )) MiB boundary"
 	cs=$(( 1 << (bps + spc) ))
 	bitmap_clu=$(( ( (count + 7) / 8 + cs - 1 ) / cs ))
 	first_data=$(( P1_START_SECTORS + heap + (bitmap_clu << spc) ))
-	eq $(( first_data % au )) 0 "$1: the bitmap is packed below a 4 MiB boundary and data starts on it"
+	eq $(( first_data % au )) 0 "$1: the bitmap is packed below a $(( au / 2048 )) MiB boundary and data starts on it"
 }
 
 # order_ok A B DESC -- assert byte offset A comes before byte offset B.
@@ -644,6 +646,19 @@ scenario_interrupted_after_trim() {
 	assert_normal_boot "T" "$WORK/t3.log"
 }
 
+scenario_non_pow2_au() {
+	log "--- U. a card whose AU is 12 MiB (not a power of two) -----------------"
+	flash_fresh_card
+	boot "$WORK/u1.log" "$INSTALL_TIMEOUT" "mister_installer_au=12582912"
+	has   "$WORK/u1.log" 'exFAT aligned to 12 MiB'   "U: mkfs was asked for the 12 MiB AU as-is"
+	has   "$WORK/u1.log" 'trim: chunks of whole 12 MiB AUs' "U: the trim walked whole 12 MiB AUs"
+	hasnt "$WORK/u1.log" 'trim: stopped by an error' "U: and no FITRIM call failed"
+	has   "$WORK/u1.log" 'INSTALL COMPLETE'          "U: the install finished"
+	assert_exfat_geometry "U" 24576
+	assert_flag_gone "U"
+	assert_normal_boot "U" "$WORK/u2.log"
+}
+
 scenario_interrupted_after_commit() {
 	log "--- H. interrupted after the commit, before MBR entry 3 was removed ----"
 	flash_fresh_card
@@ -779,6 +794,7 @@ main() {
 	scenario_interrupted_at_recoverable
 	scenario_interrupted_after_moves
 	scenario_interrupted_after_trim
+	scenario_non_pow2_au
 	scenario_interrupted_after_commit
 	scenario_no_flag
 	scenario_forged_flag

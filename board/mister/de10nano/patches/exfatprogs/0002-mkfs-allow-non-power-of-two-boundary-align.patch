@@ -1,0 +1,115 @@
+From: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+Date: Thu, 17 Dec 2026 12:00:00 +0000
+Subject: [PATCH] mkfs: allow a boundary alignment that is not a power of two
+
+SDXC cards may have an allocation unit (AU) of 12 MiB or 24 MiB (AU_SIZE
+in the SD Status register), which Linux reports as preferred_erase_size.
+mkfs.exfat -b rejects these sizes because they are not a power of two,
+so the FAT and the cluster heap cannot be put on such a card's AU
+boundaries.
+
+The on-disk format does not need a power of two: FatOffset and
+ClusterHeapOffset are plain sector counts. The limit comes from
+round_up(), a bitmask macro that gives wrong results for other values.
+Round the two boundary offsets in exfat_build_mkfs_info() up with
+DIV_ROUND_UP() instead, and replace the power-of-two check on -b:
+
+ - when parsing the option, the boundary must be a multiple of 512;
+ - once the sector and cluster sizes are known, it must be a multiple
+   of the sector size, and a multiple of the cluster size. A power of
+   two smaller than the cluster size is still accepted, as before.
+
+--pack-bitmap needs no change. exfat_pack_bitmap() moves the heap start
+back from the aligned offset by a whole number of clusters, so the
+bitmap still ends exactly on the boundary.
+
+Tested with -b 4M, 12M and 24M and --pack-bitmap on 8 GiB and 64 GiB
+partitions starting at sector 2048. FatOffset and the end of the
+allocation bitmap fall on multiples of the AU from the start of the
+disk (without --pack-bitmap, ClusterHeapOffset does), fsck.exfat reports
+no errors, and the Linux exfat driver mounts each volume and reads back
+the files written to it. Power-of-two boundaries give the same layout
+as before.
+
+Signed-off-by: Michael C. Ferguson <michael.christopher.ferguson@gmail.com>
+---
+ manpages/mkfs.exfat.8 | 11 ++++++-----
+ mkfs/mkfs.c           | 29 +++++++++++++++++++----------
+ 2 files changed, 25 insertions(+), 15 deletions(-)
+
+diff --git a/manpages/mkfs.exfat.8 b/manpages/mkfs.exfat.8
+--- a/manpages/mkfs.exfat.8
++++ b/manpages/mkfs.exfat.8
+@@ -51,11 +51,12 @@ SCSI disk, use:
+ .BR \-b ", " \-\-boundary\-align =\fIalignment\fR
+ Specifies the alignment for the FAT and the start of the cluster heap.
+ The \fIalignment\fR argument is specified in bytes or may be specified with
+-\fBm\fR/\fBM\fR suffix for mebibytes or \fBk\fR/\fBK\fR suffix for kibibytes
+-and should be a power of two.
+-Some media like SD cards need this for optimal performance and endurance,
+-in which case \fIalignment\fR should be set to half of the card's native
+-boundary unit size.
++\fBm\fR/\fBM\fR suffix for mebibytes or \fBk\fR/\fBK\fR suffix for kibibytes.
++It must be a multiple of the sector size.
++It need not be a power of two, which allows the 12 MiB and 24 MiB allocation
++units of some SDXC cards, but then it must be a multiple of the cluster size.
++SD cards need this for optimal performance and endurance; set it to the
++card's allocation unit, which Linux reports as preferred_erase_size.
+ If the card's native boundary unit size is not known, refer to the following
+ table of boundary unit sizes recommended by the SD Card Association.
+ .\" source: SD Specifications Part 2: File System Specification Version 3.00
+diff --git a/mkfs/mkfs.c b/mkfs/mkfs.c
+--- a/mkfs/mkfs.c
++++ b/mkfs/mkfs.c
+@@ -474,13 +474,21 @@ static int exfat_build_mkfs_info(struct exfat_blk_dev *bd,
+ 			  ui->cluster_size, bd->sector_size);
+ 		return -1;
+ 	}
+-	if (ui->boundary_align < bd->sector_size) {
+-		exfat_err("boundary alignment is too small (min %d)\n",
+-				bd->sector_size);
++	if (ui->boundary_align % bd->sector_size) {
++		exfat_err("boundary alignment (%u bytes) is not a multiple of sector size (%u bytes)\n",
++			  ui->boundary_align, bd->sector_size);
+ 		return -1;
+ 	}
+-	finfo.fat_byte_off = round_up(bd->offset + 24 * bd->sector_size,
+-			ui->boundary_align) - bd->offset;
++	/* A power-of-two boundary below the cluster size stays valid */
++	if (ui->boundary_align % ui->cluster_size &&
++	    ui->cluster_size % ui->boundary_align) {
++		exfat_err("boundary alignment (%u bytes) is not a multiple of cluster size (%u bytes, see -c)\n",
++			  ui->boundary_align, ui->cluster_size);
++		return -1;
++	}
++	/* round_up() needs a power of two; a 12 or 24 MiB SD AU is not one */
++	finfo.fat_byte_off = DIV_ROUND_UP(bd->offset + 24ULL * bd->sector_size,
++			ui->boundary_align) * ui->boundary_align - bd->offset;
+ 
+ 	max_clusters = (bd->size - finfo.fat_byte_off - 8 * num_fats - 1) /
+ 		(ui->cluster_size + 4 * num_fats) + 1;
+@@ -490,8 +498,9 @@ static int exfat_build_mkfs_info(struct exfat_blk_dev *bd,
+ 		return -1;
+ 	}
+ 	finfo.fat_byte_len = round_up((max_clusters + 2) * 4, bd->sector_size);
+-	finfo.clu_byte_off = round_up(bd->offset + finfo.fat_byte_off +
+-		finfo.fat_byte_len * num_fats, ui->boundary_align) - bd->offset;
++	finfo.clu_byte_off = DIV_ROUND_UP(bd->offset + finfo.fat_byte_off +
++		(unsigned long long)finfo.fat_byte_len * num_fats,
++		ui->boundary_align) * ui->boundary_align - bd->offset;
+ 	if (bd->size <= finfo.clu_byte_off) {
+ 		exfat_err("boundary alignment is too big\n");
+ 		return -1;
+@@ -687,9 +696,9 @@ int main(int argc, char *argv[])
+ 			ret = parse_size(optarg);
+ 			if (ret < 0)
+ 				goto out;
+-			else if (ret & (ret - 1)) {
+-				exfat_err("boundary align(%d) is not a power of 2)\n",
+-					ret);
++			else if (ret % DEFAULT_SECTOR_SIZE) {
++				exfat_err("boundary align(%d) is not a multiple of %d\n",
++					ret, DEFAULT_SECTOR_SIZE);
+ 				goto out;
+ 			}
+ 			ui.boundary_align = ret;

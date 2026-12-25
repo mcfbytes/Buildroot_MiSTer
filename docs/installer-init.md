@@ -282,12 +282,16 @@ open the first data AU). On the test rig's 256 GB card (AU 4 MiB) that puts the 
 4–11.5 MiB, the bitmap at 11.75 MiB and the rest of the heap at 12 MiB; the 1 MiB
 default had the FAT at 2 MiB and the heap at 10 MiB, half-way through an AU.
 
-The value is used only if it is a power of two from 1 MiB to 64 MiB (the SD spec's
-largest AU); alignment costs at most about two AUs of space, ~128 MiB on a card large
-enough to report 64 MiB. `mkfs.exfat -b` takes only powers of two, so SDXC's 12 and
-24 MiB AUs get their largest power-of-two divisor (4 and 8 MiB) and are not fully
-aligned. Anything else (no such file, as on QEMU's virtio disk, a 512 KiB capacity guess,
-or a nonsense value) falls back to 4 MiB, the common SDHC/SDXC AU. `p1` itself stays at LBA 2048:
+The value is used only if it is one of the SD spec's AU sizes from 1 MiB up: 1, 2, 4, 8,
+12, 16, 24, 32 or 64 MiB. Alignment costs at most about two AUs of space, ~128 MiB on a
+card large enough to report 64 MiB. Stock exfatprogs 1.2.9 takes only a power of two for
+`-b`, because its `round_up()` is a bitmask; `0002-*` in the same patch directories rounds
+the two boundary offsets with a division instead, so SDXC's 12 and 24 MiB AUs are used
+as-is. Every exFAT reader takes `FatOffset` and `ClusterHeapOffset` as given, so nothing
+at runtime changes. Anything else (no such file, as on QEMU's virtio disk, a 512 KiB
+capacity guess, or a nonsense value) falls back to 4 MiB, the common SDHC/SDXC AU. A card
+that reports 4 MiB while its real erase unit is larger stays at 4 MiB; only measuring
+the card could tell. `p1` itself stays at LBA 2048:
 `mkfs.exfat` aligns absolute offsets, so moving the partition start would gain
 nothing, and LBA 2048 is fixed by the [flag](#the-flag) gap and `genimage-sdcard.cfg`.
 The cluster size is left at exfatprogs' default (128 KiB above 32 GiB, 32 KiB up to
@@ -321,9 +325,14 @@ free run, and `blkdev_issue_discard` waits for all of it without checking for si
 fresh volume is one free run, so a single `fstrim` could not be interrupted, and PID 1
 cannot afford an unbounded wait: with no `max_busy_timeout` from the host, `mmc_core`
 sizes each erase command for up to 60 s. The installer walks the cluster heap
-(`ClusterCount` and both shifts from the boot sector) in calls of 32 MiB, doubling to
-256 MiB while a call takes a second or less and halving when one takes 4 s or more, and
-stops between calls once `TRIM_BUDGET` (60 s) has passed. The heartbeat runs throughout.
+(`ClusterCount`, `ClusterHeapOffset` and both shifts from the boot sector) in calls of
+32 MiB, doubling to 256 MiB while a call takes a second or less and halving when one takes
+4 s or more, and stops between calls once `TRIM_BUDGET` (60 s) has passed. The chunk
+sizes are rounded to whole AUs (with a 12 MiB AU: 36 to 252 MiB, halving rounds down to
+an AU), and the first call stops at the first AU boundary on the card, so no call's edge
+splits an AU. `FITRIM` counts from cluster 0, so the installer works out where that sits
+on the card from `p1`'s start and `ClusterHeapOffset`. `scripts/test-installer-recovery.sh`
+scenario U fakes a 12 MiB AU (`mister_installer_au=`, honoured only with the test hook). The heartbeat runs throughout.
 A device without discard (`queue/discard_max_bytes` = 0), an unreadable boot sector or an
 `fstrim` error each end the trim with a log line and the install carries on: a partial
 trim is still a valid card.

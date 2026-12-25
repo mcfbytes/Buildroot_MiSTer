@@ -304,8 +304,7 @@ if [ "$card_state" = fresh ]; then
 	stage="formatting $P2 as exFAT"
 	card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
 	case "$card_au" in
-	1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
-	25165824) au=8388608 ;;
+	1048576|2097152|4194304|8388608|12582912|16777216|25165824|33554432|67108864) au="$card_au" ;;
 	*) au=4194304 ;;
 	esac
 	log "formatting exFAT, aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"

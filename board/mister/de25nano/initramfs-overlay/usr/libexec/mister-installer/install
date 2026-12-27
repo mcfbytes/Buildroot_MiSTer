@@ -259,10 +259,12 @@ if [ "$card_state" = fresh ]; then
 	stage="checking the payload on $P2"
 	mount -t vfat -o ro "$P2" /mnt/src || rescue "cannot mount the setup partition $P2 read-only"
 	SRC="/mnt/src/$PAYLOAD_DIR"
-	[ -s "$SRC/linux/linux.img.gz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.gz on $P2 -- re-flash sdcard-de25.img"
-	log "verifying linux.img.gz (a corrupt download fails here, before anything is written)"
-	zcat "$SRC/linux/linux.img.gz" > /dev/null ||
-		rescue "$PAYLOAD_DIR/linux/linux.img.gz on $P2 is corrupt -- re-flash sdcard-de25.img"
+	[ -s "$SRC/linux/linux.img.xz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.xz on $P2 -- re-flash sdcard-de25.img"
+	log "verifying the compressed files (a corrupt download fails here, before anything is written)"
+	for f in "$SRC"/linux/linux.img.xz "$SRC"/_*/*.xz; do
+		[ -e "$f" ] || continue
+		xzcat "$f" > /dev/null || rescue "${f#/mnt/src/} on $P2 is corrupt -- re-flash sdcard-de25.img"
+	done
 
 	stage="collecting user pre-seed"
 	for item in $PRESEED_ITEMS; do
@@ -341,9 +343,15 @@ SRC="/mnt/dst/$PAYLOAD_DIR"
 # Copies, not moves: the payload stays whole until the token is gone, so a resume redoes this.
 for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/linux/* "$SRC"/linux/.[!.]*; do
 	[ -e "$entry" ] || continue
-	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.gz") continue ;; esac
+	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.xz") continue ;; esac
 	dest="/mnt/dst/${entry#"$SRC"/}"
 	{ rm -rf "$dest" && cp -a "$entry" "$dest"; } || rescue "copying ${entry#"$SRC"/} into place on $P2 failed"
+done
+stage="unpacking the cores"
+for f in "$SRC"/_*/*.xz; do
+	[ -e "$f" ] || continue
+	dest="/mnt/dst/${f#"$SRC"/}"
+	{ xzcat "$f" > "${dest%.xz}" && rm -f "$dest"; } || rescue "unpacking ${f#"$SRC"/} on $P2 failed (card out of space?)"
 done
 sync
 stage="copying the kernel from $P1"
@@ -354,7 +362,7 @@ for f in $KERNEL_FILES; do
 done
 umount /mnt/boot || true
 log "expanding linux.img (the longest step)"
-zcat "$SRC/linux/linux.img.gz" > /mnt/dst/linux/linux.img.part ||
+xzcat "$SRC/linux/linux.img.xz" > /mnt/dst/linux/linux.img.part ||
 	rescue "expanding linux/linux.img onto $P2 failed (card out of space?)"
 mv /mnt/dst/linux/linux.img.part /mnt/dst/linux/linux.img || rescue "cannot rename linux.img on $P2"
 sync

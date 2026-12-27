@@ -32,22 +32,21 @@ saving the old contents to the card. It then asks for one power cycle
 ([`user/de25-first-boot.md`](user/de25-first-boot.md)). If the write is interrupted, the flash is
 restored from a PC ([`user/de25-recovery.md`](user/de25-recovery.md)).
 
-**Cores, 2026-12-23.** Every one is a pre-release. The tree's card list is
+**Cores, 2026-12-26.** The card carries 71 cores and the Menu, every one a pre-release. The list is
 `package/de25-cores/de25-cores.mk`, plus `package/de25-menu-core`.
 
-| Core | Pinned release | On a published test card | Seen on a board |
-|---|---|---|---|
-| Menu | `de25-menu-20261216` | yes, `de25-test-20261218` | every boot |
-| NES | `de25-nes-20261216` | yes | played |
-| PSX | `de25-psx-20261215` | yes | played, with savestates; a memory-card save on an earlier build |
-| MemTest | `de25-memtest-20261215` | yes | 263 passes, no errors |
-| ZX-Spectrum | `de25-v0.1.0`, Mikhail Zhukov's port | yes | runs; its own release has the tests |
-| SNES | `de25-snes-20261218` | not yet | five games, four of them with enhancement chips; PAL not tried |
-| N64 | `de25-n64-20261220` | not yet | boots NTSC, PAL and MPAL games; savestates and 64DD not tried; some scenes run slower than on the DE10 ([`de25-ddr-latency.md`](de25-ddr-latency.md)) |
-| Minimig (Amiga) | `de25-minimig-20261221` | not yet | boots AmigaVision; two CD32 games start; long play and sound quality not tested |
+| Cores | From | Seen on a board |
+|---|---|---|
+| Menu | `Menu_MiSTer` | every boot |
+| NES, SNES, N64 | their own repositories | played: picture, sound, controls |
+| PSX | its own repository | played, with savestates; sound checked |
+| Mega Drive, TurboGrafx-16, Game Boy, Atari 7800, Neo Geo | [`MiSTer-de25-ports`](https://github.com/mcfbytes/MiSTer-de25-ports) | played: picture and sound; controls, except on the Neo Geo |
+| Minimig (Amiga) | its own repository | boots AmigaVision; two CD32 games start |
+| ZX-Spectrum | Mikhail Zhukov's port | runs; its own release has the tests |
+| MemTest | its own repository | long runs without errors |
+| 59 more consoles and computers | [`MiSTer-de25-ports`](https://github.com/mcfbytes/MiSTer-de25-ports), whose README lists them | each starts and shows the right picture or runs a program; sound, controls and saves mostly not tried |
 
-"Not yet" means that a card built from the tree today carries the core, but the newest published
-card is older than the core. Test cards are the `de25-test-*` pre-releases, made for
+The newest published card can be older than this list. Test cards are the `de25-test-*` pre-releases, made for
 [issue #318](https://github.com/mcfbytes/Buildroot_MiSTer/issues/318).
 
 ## 2. The board beside the DE10-Nano

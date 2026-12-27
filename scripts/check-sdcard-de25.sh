@@ -72,7 +72,7 @@
 #     (docs/de25-boot-chain.md §6, §7 rows 1/5/10/11/12).
 #
 #  5. THE PAYLOAD IS THIS BUILD'S ROOTFS, AND A CLEAN ext4 LABELLED `rootfs`.
-#     linux.img.gz gunzips to rootfs.ext4 byte for byte; `e2fsck -fn` and the
+#     linux.img.xz unpacks to rootfs.ext4 byte for byte; `e2fsck -fn` and the
 #     `extent` feature prove it is a real, untruncated ext4.
 #
 #  5b. p2 IS THE SETUP VOLUME AND ENTRY 3 IS AN ARMED FLAG. p2 is FAT labelled
@@ -171,7 +171,7 @@ DATA_ALIGN_SECTORS=131072     # the exFAT card's p2 starts on 64 MiB, a multiple
 EXPECT_KERNEL_NAME=Image
 EXPECT_FIT_NAME=u-boot.itb
 EXTLINUX_PATH=extlinux/extlinux.conf
-PAYLOAD_IMG=mister-payload/linux/linux.img.gz
+PAYLOAD_IMG=mister-payload/linux/linux.img.xz
 
 # Substrings that must not appear anywhere in extlinux.conf. Matched
 # case-insensitively and as plain substrings, deliberately over-broad: there is
@@ -774,17 +774,17 @@ check_rootfs_ext4() {  # check_rootfs_ext4 FILE WHAT -- label, ext4 features, fs
 	fi
 }
 
-# --- the payload: this build's rootfs, gzipped ---------------------------------
+# --- the payload: this build's rootfs, xz-compressed ---------------------------------
 if [ "$layout" = ext4 ]; then
 	: # no payload: p2 itself is checked below
 elif [ -z "$data_start" ]; then
 	bad "cannot inspect the payload -- partition $DATA_PART_NUM was not found above"
 else
-	gz="$work/linux.img.gz"
+	gz="$work/linux.img.xz"
 	p2="$work/linux.img"
 	if mt2 "$mcopy_bin" "::/$PAYLOAD_IMG" "$gz" > "$work/mcopy-gz.out" 2> "$work/mcopy-gz.err" &&
-	   gzip -dc "$gz" > "$p2" 2> "$work/gunzip.err"; then
-		ok "p2's $PAYLOAD_IMG gunzips cleanly"
+	   xz -dc "$gz" > "$p2" 2> "$work/gunzip.err"; then
+		ok "p2's $PAYLOAD_IMG unpacks cleanly"
 		ref_rootfs="$ref_dir/rootfs.ext4"
 		if [ -f "$ref_rootfs" ]; then
 			if cmp -s "$p2" "$ref_rootfs"; then
@@ -835,7 +835,7 @@ else
 			grep -vxF -e README.txt -e 'mister-payload/' -e 'mister-payload/linux/' -e "$PAYLOAD_IMG" \
 				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
 				-e 'mister-payload/menu.png' -e 'mister-payload/config/' -e 'mister-payload/config/MENU.CFG' |
-			grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
+			grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf\.xz|json))?$' |
 			grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
 		if tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep -qxF README.txt; then
 			ok "p2 holds README.txt"

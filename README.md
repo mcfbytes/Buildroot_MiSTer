@@ -206,7 +206,7 @@ in about two seconds. These results come from one or two boards.
 | | |
 |---|---|
 | **Works on a board** | The boot firmware, Linux, the card installing itself, the one-time flash update, a picture before Linux starts, Main and the Menu core, loading cores at runtime |
-| **Cores, all test builds** | NES, PSX, SNES, N64, Minimig (Amiga), MemTest, and Mikhail Zhukov's ZX-Spectrum port. The newest are in the tree but not yet on a published card ([which ones](docs/de25-nano-overview.md#1-the-goal-and-what-runs-today)) |
+| **Cores, all test builds** | NES, SNES, N64, PSX, Minimig (Amiga), MemTest, Mikhail Zhukov's ZX-Spectrum port, and the many consoles and computers of [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports). Most were only seen to start ([what was tried](docs/de25-nano-overview.md)). |
 | **Not there yet** | An updater for an installed card; a power-cut test of the flash update; a rehearsed recovery guide |
 
 The card shares the DE10-Nano's userspace (the same package profiles and root overlay) and

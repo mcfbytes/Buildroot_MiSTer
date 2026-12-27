@@ -1,3 +1,3 @@
-# github.com/mcfbytes/Menu_MiSTer release de25-menu-20261216 (its SHA256SUMS), fetched 2026-12-17
-sha256  ba6b1f2db6da9ef7eed7732f6c7b85d4d128ff5d1080ac874bb3a5645d235289  menu_DE25.core.rbf
-sha256  3954af8a34ae513c7a3fb858396a1640dcd469244b45ac155416396adf5dc583  menu_DE25.core.json
+# github.com/mcfbytes/Menu_MiSTer release de25-menu-20261226 (its SHA256SUMS), fetched 2026-12-26
+sha256  fe393b510bc9d9abccca96d1ba52aa8c52602cbeb0fb13efd227e04ed06f19c8  menu.rbf
+sha256  4ac117531374865ffe108372b437db57011104827f0156e7c5790e1b33f93494  menu.json

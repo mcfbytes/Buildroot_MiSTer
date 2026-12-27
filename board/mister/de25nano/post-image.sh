@@ -274,13 +274,15 @@ fi
 # =============================================================================
 # 2b. Stage the shipped p2: the installer's payload and a README
 # =============================================================================
-# gzip -n: no name or timestamp in the header, so BR2_REPRODUCIBLE holds.
+# xz, not gzip: the installer holds all of this in RAM. crc32 is the check BusyBox's xzcat knows.
+XZ_ARGS="-6 --check=crc32 -T4"
 payload="$binaries_dir/$SETUP_DIR/$PAYLOAD_DIR"
 rm -rf "${binaries_dir:?}/${PAYLOAD_DIR:?}" "${binaries_dir:?}/${SETUP_DIR:?}"
 mkdir -p "$payload/linux"
-gzip -n -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.gz.tmp"
-mv "$payload/linux/linux.img.gz.tmp" "$payload/linux/linux.img.gz"
-note "staged $PAYLOAD_DIR/linux/linux.img.gz ($(wc -c <"$payload/linux/linux.img.gz" | tr -d ' ') bytes)"
+# shellcheck disable=SC2086  # XZ_ARGS is a list
+"$HOST_DIR/bin/xz" $XZ_ARGS -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.xz.tmp"
+mv "$payload/linux/linux.img.xz.tmp" "$payload/linux/linux.img.xz"
+note "staged $PAYLOAD_DIR/linux/linux.img.xz ($(wc -c <"$payload/linux/linux.img.xz" | tr -d ' ') bytes)"
 # Main, the Menu core and its manifest (Main reads <core>.json) land in /media/fat's root.
 for f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
 	[ -f "$binaries_dir/$f" ] || continue
@@ -290,6 +292,8 @@ done
 # Game cores, already in their /media/fat folders (package/de25-*-core).
 if [ -d "$binaries_dir/de25-cores" ]; then
 	cp -pR "$binaries_dir/de25-cores/." "$payload/"
+	# shellcheck disable=SC2086  # XZ_ARGS is a list
+	find "$payload" -mindepth 2 -path "$payload/_*" -name '*.rbf' -print0 | xargs -0 -P4 -n1 "$HOST_DIR/bin/xz" $XZ_ARGS
 	note "staged $PAYLOAD_DIR: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 fi
 # Menu backgrounds: Main picks one of /media/fat/wallpapers at random when there is no menu.png.

@@ -186,7 +186,8 @@ printf '%s\n' \
 	'cat /m2/linux/wpa_supplicant.conf' \
 	'[ -e /m2/linux/.mister-install-in-progress ] || echo CHECK-NO-TOKEN' \
 	'[ -e /m2/linux/.mister-preseed ] || echo CHECK-NO-PRESEED-DIR' \
-	'[ -e /m2/linux/linux.img.gz ] || echo CHECK-NO-GZ' \
+	'[ -e /m2/linux/linux.img.xz ] || echo CHECK-NO-XZ' \
+	'n=0; for f in /m2/_*/*.rbf; do [ -s "$f" ] && n=$((n + 1)); done; for f in /m2/_*/*.xz; do [ -e "$f" ] && n=left; done; echo CHECK-CORES=$n.' \
 	'echo CHECK-DONE' >&"$fifo_fd"
 for _ in $(seq 1 300); do grep -q '^CHECK-DONE' "$L4" 2>/dev/null && break; sleep 1; done
 printf 'reboot -f\n' >&"$fifo_fd"
@@ -201,7 +202,9 @@ need "$L4" 'CHECK-MAIN-THERE' "Main and menu.rbf are in /media/fat"
 need "$L4" 'ssid="mister-test"' "the pre-seeded wpa_supplicant.conf landed in linux/"
 need "$L4" 'CHECK-NO-TOKEN' "the in-progress token is gone"
 need "$L4" 'CHECK-NO-PRESEED-DIR' "the pre-seed staging dir is gone"
-need "$L4" 'CHECK-NO-GZ' "no linux.img.gz was left on p2"
+need "$L4" 'CHECK-NO-XZ' "no linux.img.xz was left on p2"
+cores=$(find "$ROOT/output-de25/images/de25-cores" -name '*.rbf' | wc -l)
+need "$L4" "CHECK-CORES=$cores." "all $cores cores are unpacked on p2, and no .xz is left"
 
 if [ "$fail" -eq 0 ]; then
 	log "PASS (logs in ${WORK#"$ROOT"/})"

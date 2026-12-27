@@ -50,10 +50,11 @@ need.
 | — | — | MBR at LBA 0 | 1 MiB gap | — | the gap also holds entry 3 |
 | 3 | `/dev/mmcblk0p3` | `0xda` | 512 KiB at LBA 1024 | — | the installer flag ([`installer-init.md#the-flag`](installer-init.md#the-flag)); deleted by the first boot |
 | 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 63 MiB, at 1 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` (§2) |
-| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 300 MiB on 2026-12-23) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.gz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
+| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 407 MiB on 2026-12-26) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.xz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
 
-The image is about 380 MB (2026-12-23), and grows with the cores on it. `post-image.sh` refuses a
-payload over 320 MiB, because the installer has to hold it in RAM. p2 starts at 64 MiB
+The image is about 490 MB (2026-12-26), and grows with the cores on it. `post-image.sh` refuses a
+payload over 320 MiB, because the installer has to hold it in RAM. `linux.img` and each core's `.rbf`
+are therefore xz-compressed on p2; the payload was 289 MiB with 71 cores (2026-12-26). p2 starts at 64 MiB
 because that is a multiple of every SD erase-unit size, so the exFAT it becomes is AU-aligned
 from its first sector. Users may drop pre-seed files on `MISTERSETUP` before the first boot (§3).
 
@@ -62,7 +63,7 @@ After the installer has run (§3):
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
 | 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 63 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
-| 2 | `/dev/mmcblk0p2` | `0x07` | from 64 MiB to the end of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` (copied from p1; what U-Boot boots), `linux/u-boot.txt` (the board's MAC), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/N64_20261220`, `_Console/NES_20261216`, `_Console/PSX_20261215`, `_Console/SNES_20261218`, `_Computer/Minimig_20261221`, `_Computer/ZX-Spectrum_20261215` and `_Utility/MemTest_20261215` (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
+| 2 | `/dev/mmcblk0p2` | `0x07` | from 64 MiB to the end of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` (copied from p1; what U-Boot boots), `linux/u-boot.txt` (the board's MAC), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/` and `_Utility/` with the cores (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -239,8 +240,8 @@ onto the exFAT (§3):
 | Path on the shipped p2 | What it is |
 |---|---|
 | `README.txt` | what the card is and what the first boot does, for a user who opens it |
-| `mister-payload/linux/linux.img.gz` | the installer's rootfs payload (§3) |
-| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/N64_20261220.{rbf,json}`, `_Console/NES_20261216.{rbf,json}`, `_Console/PSX_20261215.{rbf,json}`, `_Console/SNES_20261218.{rbf,json}`, `_Computer/Minimig_20261221.{rbf,json}`, `_Computer/ZX-Spectrum_20261215.{rbf,json}`, `_Utility/MemTest_20261215.{rbf,json}`, `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`; the pin is in its `.mk`), the Menu core (`package/de25-menu-core`), and the cores listed in `package/de25-cores` (`DE25_CORES_LIST`, one line per core: release, card folder, card name; on 2026-12-23 N64, which needs a Main that sends its start files in order (v0.7.8 or later), NES, whose OCRAM mailbox needs a Main with OCRAM support, PSX, SNES, Minimig (Amiga), whose CD32 games need Main v0.8.1 or later, ZX-Spectrum (a release zip), and MemTest at the PSX core's SDRAM setting), with their manifests; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; `config/MENU.CFG` turns the Menu background on (byte 0 = `0x02`, background mode 1; with no file Main shows black until F1), and a user pre-seed `config/` replaces it; the installer copies them to `/media/fat` |
+| `mister-payload/linux/linux.img.xz` | the installer's rootfs payload (§3) |
+| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/`, `_Utility/` (`<name>_<date>.rbf.xz` and `.json`), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`; the pin is in its `.mk`), the Menu core (`package/de25-menu-core`), and the cores of `package/de25-cores`: `DE25_CORES_LIST` (one line per core: repository, release, card folder, card name; most come from [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports)) and `DE25_CORES_ZIP_LIST` (a release that ships a zip). Each core is checked against the flash image's HPS IO hash at build time; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; `config/MENU.CFG` turns the Menu background on (byte 0 = `0x02`, background mode 1; with no file Main shows black until F1), and a user pre-seed `config/` replaces it; the installer copies them to `/media/fat` |
 
 ### First-boot QSPI update
 
@@ -367,8 +368,8 @@ Steps:
      such a card.
    - **foreign:** p2 not grown and not the setup FAT. Spend the flag and boot normally, never
      format.
-2. **fresh only:** mount p2 read-only and test `mister-payload/linux/linux.img.gz` end to end
-   with `zcat`. A corrupt download stops here, before anything is written.
+2. **fresh only:** mount p2 read-only and test `mister-payload/linux/linux.img.xz` and every
+   `.rbf.xz` end to end with `xzcat`. A corrupt download stops here, before anything is written.
 3. Stash the user's pre-seed files from the setup volume into RAM: `wpa_supplicant.conf`,
    `_wpa_supplicant.conf`, `samba.sh`, `_samba.sh`, `Scripts/`, `config/`. These are the same
    names as the DE10's, and README.txt tells the user about them.
@@ -385,8 +386,8 @@ Steps:
 8. Copy each payload entry into place (`MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/`,
    `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/`), replacing what is there. They are
    copies, not moves, so the payload stays whole and a resume can redo the step. Copy `Image`
-   and the DTB from p1 into `linux/`, and expand `linux.img.gz` to `linux/linux.img`, each
-   through a `.part` name.
+   and the DTB from p1 into `linux/`, and expand `linux.img.xz` to `linux/linux.img`, each
+   through a `.part` name. Unpack each core's `.rbf.xz` beside its `.json` and remove the `.xz`.
 9. Apply the pre-seed files (same destinations as the DE10), write `linux/u-boot.txt` with a
    per-board MAC (only if there is neither one on the card nor one from the chip ID), and remove the token. Only then remove `mister-payload/`
    and the pre-seed copy: a cut before the token goes resumes, and one after it is **finish**.
@@ -462,8 +463,8 @@ image step. It:
 2. asserts `Image`, the DTB, `rootfs.ext4` and `mister-install-flag.bin` exist, reporting **all**
    that are missing;
 3. generates `$BINARIES_DIR/extlinux/extlinux.conf` and fails if U-Boot's `CONFIG_BOOTARGS` is
-   not the same command line minus `${de25_boot}`; gzips `rootfs.ext4` into
-   `mister-payload/linux/linux.img.gz` (`gzip -n`, so the build stays reproducible), stages Main,
+   not the same command line minus `${de25_boot}`; compresses `rootfs.ext4` into
+   `mister-payload/linux/linux.img.xz` (`xz --check=crc32`, the check BusyBox knows), stages Main,
    the Menu core and the cores beside it, writes `README.txt`, and builds the shipped p2,
    `setup-de25.vfat` (FAT32 `MISTERSETUP`, sized to its content + 30% + 32 MiB, like the DE10's
    payload FAT);
@@ -642,7 +643,7 @@ shipping anyone a card. The two rules that matter most:
 - **p1:** `0x1c`, bootable, ≥ 63 MiB (≥ 512 MiB on the ext4 card) and genuinely FAT32 (read from
   the BPB, not trusted from the type byte), labelled `DE25BOOT`. It holds the boot files,
   `de25-qspi/` and `de25-boot/` **and nothing else**.
-- **Payload** (`mister-payload/linux/linux.img.gz` on p2): it gunzips to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
+- **Payload** (`mister-payload/linux/linux.img.xz` on p2): it unpacks to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
   present), labelled `rootfs` and `e2fsck -fn`-clean.
 - **p2:** `0x0c`, 1 MiB-aligned after p1 and starting on a 64 MiB boundary, labelled
   `MISTERSETUP`, holding `README.txt` and the payload (`mister-payload/`: Main, the Menu core, the

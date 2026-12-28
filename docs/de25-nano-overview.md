@@ -175,7 +175,7 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
 | Runtime loads, our loader | 58 of 58 with the sensors being read without a pause | owner, 2026-12-23 ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1) |
 | Runtime loads while the CPU clocks change under full load | hung now and then until TF-A patch `0004`; with it 245 of 245 in four runs | owner, 2026-12-24 ([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §3, §4) |
 | Main | reaches the menu from a plain power-on and loads other cores | owner, since 2026-12-04 |
-| HDMI modes other than 1080p60 | the framework sets the pixel clock per mode ("route A"); every pinned core but ZX-Spectrum is built on it. Seen on a screen: 1280x720 and 1920x1080 at 60 Hz, with a newer ZX-Spectrum build than the pinned one. No list of tried modes exists | framework and core releases; tester, 2026-12-16 |
+| HDMI modes other than 1080p60 | the framework sets the pixel clock per mode ("route A"); every pinned core is built on it (ZX-Spectrum since 2026-12-28). Seen on a screen: 1280x720 and 1920x1080 at 60 Hz, with ZX-Spectrum. No list of tried modes exists | framework and core releases; tester, 2026-12-16 |
 | Temperature and voltage sensors | on again, after a fix in TF-A | owner, 2026-12-23 (`155003f`) |
 | CPU speeds | the chip's rated speeds: 833 or 1250 MHz (A55), 933 or 1400 MHz (A76), by a cpufreq driver of our own. Top speed all the time since 2026-12-28; the card of 2026-12-26 starts at the lower one | owner, 2026-12-24 (`29d4495`), 2026-12-28 |
 | MAC address | made from the FPGA's chip ID, so a board keeps it with every card | owner, 2026-12-24 (`7068637`), 2026-12-26 on the published card |

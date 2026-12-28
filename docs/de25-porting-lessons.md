@@ -811,9 +811,9 @@ not recorded that the deeper tests were repeated on the current ones.
 | Minimig (Amiga) | `de25-minimig-20261221` (d592a03) | two clock sets on two PLLs; SDRAM on one full-rate clock per set; `DDRAM2` with `SELF_HOLD`; a select mask for the on-chip-RAM file path; the A2065 network card left out | 40,791 ALMs (87 %) | BOARD 2026-12-21, Main v0.8.1: AmigaVision from both disk images, a 4 MB disk write read back, floppy reads, CD32 Guardian and Super Stardust start. NOT SHOWN: sound quality, CD32 music, floppy writes, long play |
 | MemTest | `de25-memtest-20261215` (CL2 at 101.606 MHz, the PSX setting) | a fixed clock per build (no `pll_cfg`); `MEMTEST_CL`; `locked` synchronised; testers wrapping NES, SNES and N64 controllers | 9,739 ALMs (21 %) | BOARD: 243 passes over 128 MB; 131 passes at 101.6 MHz CL2; the release, 263 passes in 28 minutes without an error, 2026-12-15 |
 
-ZX-Spectrum (`de25-v0.1.0`, pinned as `ZX-Spectrum_20261215`) is Mikhail Zhukov's own port, in
-[his repository](https://github.com/MikhailZhukov/ZX-Spectrum_MISTer). The pinned build has a fixed 148.5 MHz output
-(not route A). It is on the card, but its lessons are not in this page.
+ZX-Spectrum (`de25-v0.2.0`, pinned as `ZX-Spectrum_20261216`) is Mikhail Zhukov's own port, in
+[his repository](https://github.com/MikhailZhukov/ZX-Spectrum_MISTer). It is on route A since
+`de25-v0.2.0`; the card of 2026-12-26 still has `de25-v0.1.0`, with a fixed 148.5 MHz output. Its lessons are not in this page.
 
 ### 6.2 The cores in MiSTer-de25-ports
 

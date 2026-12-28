@@ -84,9 +84,9 @@ DE25_CORES_PORTS = \
 
 # A release whose files come in a zip under other names: repo, tag, card folder, card name, zip, name in the zip.
 DE25_CORES_ZIP_LIST = \
-	MikhailZhukov/ZX-Spectrum_MISTer:de25-v0.1.0:_Computer:ZX-Spectrum_20261215:ZX-Spectrum_DE25-20261215.zip:ZX-Spectrum_DE25.core
+	MikhailZhukov/ZX-Spectrum_MISTer:de25-v0.2.0:_Computer:ZX-Spectrum_20261216:ZX-Spectrum_DE25-20261216-routeA.zip:ZX-Spectrum_DE25.core
 
-DE25_CORES_VERSION = 20261226
+DE25_CORES_VERSION = 20261228
 DE25_CORES_SOURCE =
 # Each core keeps its original project's licence; some files of a few cores allow non-commercial use only.
 DE25_CORES_LICENSE = GPL-2.0+, GPL-3.0, GPL-3.0+, others (see each release)

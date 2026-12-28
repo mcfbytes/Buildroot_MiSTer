@@ -65,6 +65,7 @@ for the specific pieces most likely to need a fix on the first live run.
 | TF-A release (DE25-Nano; labeled `de25-boot-pin`) | `configs/mister_de25nano_defconfig` (`BR2_TARGET_ARM_TRUSTED_FIRMWARE_CUSTOM_VERSION_VALUE`) | `github-tags` over the `ARM-software/arm-trusted-firmware` mirror, `vMAJOR.MINOR.PATCH` only; held 7 days | `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` — **manual**: signed-tag check, then the patches re-applied. The PR is a reminder |
 | U-Boot release, **notice only** | the comment in `configs/mister_de25nano_defconfig` that names Buildroot's U-Boot version; update it with each Buildroot bump | `github-tags` over `u-boot/u-boot`, no `-rc`; `dependencyDashboardApproval`, so it is listed on the dashboard and opens no PR | none: Buildroot ships it |
 | Altera's DE25-Nano flash image, **notice only** | `package/de25-qspi-image/de25-qspi-image.mk` | a `customDatasources` entry (`rocketboards`) over the folder list of `releases.rocketboards.org`; `dependencyDashboardApproval` | **manual**. A new image means a new base generation: every DE25 core is rebuilt |
+| ZX-Spectrum for the DE25-Nano (third party), **notice only** | `package/de25-cores/de25-cores.mk` | `github-tags` over `MikhailZhukov/ZX-Spectrum_MISTer`, `de25-vX.Y.Z` only; `dependencyDashboardApproval` | **manual**: the zip's name and hash change with each release |
 | 5 driver commit-SHA pins | `package/{rtl8852cu-morrownr,aic8800,xone,zaparoo-scanout,midilink}/*.mk` | `customManagers` regex per package, `git-refs` datasource tracking the upstream default branch's HEAD via `currentDigest` | matching `.hash` file — auto-refreshed by `renovate-hash-sync.yml` |
 | munt tag pin | `package/munt/munt.mk` | `github-tags` datasource, custom `regex:` versioning for the `munt_MAJOR_MINOR_PATCH` tag scheme | `package/munt/munt.hash` — auto-refreshed |
 | bcm20702-firmware **commit** pin | `package/bcm20702-firmware/bcm20702-firmware.mk` | `git-refs` datasource tracking `master` HEAD via `currentDigest`. **Was** a `github-tags`/`loose` tag pin until 2026-07-19 — see "Why this one is a commit pin" below | `package/bcm20702-firmware/bcm20702-firmware.hash` — auto-refreshed |
@@ -83,8 +84,8 @@ for the specific pieces most likely to need a fix on the first live run.
 | CI container digests | **none today** — no workflow uses a `container:` block (see `docs/ci.md#no-container-disk-reclaim`; every build job runs bare on `ubuntu-26.04` so disk reclaim can reach the runner host). The `docker`/`pinDigests` rule is retained as a no-op in case one is ever reintroduced | Renovate's built-in `github-actions` manager, `docker` datasource, `pinDigests: true` | n/a — digest updates carry their own content-hash |
 | GitHub Actions | every SHA-pinned `uses:` line (with a `# vX.Y.Z` comment) across `build.yml`, `release.yml`, `reproducibility.yml`, `publish-db.yml` | Renovate's built-in `github-actions` manager (no custom config needed — it already understands "SHA-pinned + trailing semver comment" and updates both together) | n/a |
 
-That is **30 customManagers entries** (Buildroot, the 6.18 kernel, the RT/beta
-kernel, the DE25's TF-A, U-Boot and flash image, 4 driver commits, munt, bcm20702-firmware — 5 commit pins in total
+That is **31 customManagers entries** (Buildroot, the 6.18 kernel, the RT/beta
+kernel, the DE25's TF-A, U-Boot, flash image and ZX-Spectrum, 4 driver commits, munt, bcm20702-firmware — 5 commit pins in total
 once bcm20702 is counted — libchdr, rcheevos, lzma-sdk, 7zip, dualsensectl,
 itsalive, ltunify, minijail, azcopy, slint, corrosion, Noto Sans, Noto Sans JP,
 and the 3 sdcard payload pins; note lzma-sdk and 7zip are 2 entries but only **1** upstream dependency,

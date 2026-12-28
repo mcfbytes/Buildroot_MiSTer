@@ -34,8 +34,8 @@ The shell runs from user-mode entry. Everything else, the core included, has no 
 the host has measured the board clock and written the release.
 
 **Route A** is the framework's clock plan since 2026-12-10, in every release of the project's own cores since
-2026-12-15 and in the 64 cores of [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) (the pinned
-ZX-Spectrum build is a third party's and still has a fixed 148.5 MHz output). The board's clock chip gives the FPGA
+2026-12-15 and in the 64 cores of [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) (and in
+the third-party ZX-Spectrum since its `de25-v0.2.0`). The board's clock chip gives the FPGA
 two 50 MHz pins. **BF23** is fixed and feeds everything whose rate matters. **V16** can be trimmed while it runs, and
 feeds only the HDMI pixel-clock PLL. So a video mode change or a trim never moves a core's clock.
 

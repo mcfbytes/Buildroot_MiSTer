@@ -1420,6 +1420,11 @@ if tar_has "etc/kbd.map" && tar xOf "$ROOTFS_TAR" ./etc/kbd.map 2>/dev/null | gr
 else
 	fail "etc/kbd.map present, blanks keycode 88 (F12)" "missing, or not the stock map"
 fi
+if tar xOf "$ROOTFS_TAR" ./etc/kbd.map 2>/dev/null | grep -qxF 'keycode 194 = backslash bar'; then
+	pass "etc/kbd.map types backslash on the ISO key (keycode 194)"
+else
+	fail "etc/kbd.map types backslash on the ISO key (keycode 194)" "line missing"
+fi
 if tar xOf "$ROOTFS_TAR" ./etc/inittab 2>/dev/null | grep -qF '/usr/bin/loadkeys /etc/kbd.map'; then
 	pass "inittab loads kbd.map (guarded loadkeys line)"
 else

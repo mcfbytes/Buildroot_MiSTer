@@ -9,6 +9,11 @@ hid_keyboard[] maps to Linux keycode 43 (KEY_BACKSLASH) by default --
 colliding with the adapter's real backslash key. Remaps it to
 KEY_F24 (194), an otherwise-unused code Main_MiSTer can bind freely.
 
+The remap is global: every ISO keyboard's key beside Enter sends 0x32.
+Main_MiSTer now depends on that. Its Amiga table gives 194 a key of its
+own ("# on German keyboard"), so do not narrow this to the Keyrah. The
+Linux console gets backslash and bar for 194 from /etc/kbd.map.
+
 Provenance
 ----------
 Origin:       70e391b81fe7d3f1948246a5e73b32aaa07a38f8

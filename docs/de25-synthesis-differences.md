@@ -33,8 +33,8 @@ a Verilog value given to a VHDL `std_logic` generic arrives as `'X'` (section 2.
 
 Found 2026-12-26 in the Mega Drive port, Quartus Prime Pro 26.3.0 Build 114. When a **negative** Verilog `real`
 is multiplied and assigned to a vector, Pro drops low bits of the result, without a warning. In another form of
-the same expression `quartus_syn` stops with an internal error. Positive numbers are right, and Quartus 17 is right
-for both.
+the same expression `quartus_syn` stops with an internal error. Positive numbers are right. Quartus 17
+was not measured with this expression; the DE10-Nano's build of the same filter has no such fault.
 
 | Expression | Right | Pro 26.3 |
 |---|---|---|

@@ -25,7 +25,32 @@ a Verilog value given to a VHDL `std_logic` generic arrives as `'X'` (section 2.
 - A second difference exists but had no site in the PSX core or in `sys/`: Pro folds a comparison
   between a ranged integer and a literal outside the declared range to a constant; 17 evaluates the
   bits.
-- Everything else tested is built the same by both tools.
+- **A negative decimal (`real`) constant turned into bits loses its low bits in Pro** ("Negative decimal numbers" below).
+  It made the Mega Drive hiss loudly.
+- Every other construct in these tests is built the same by both tools.
+
+## Negative decimal numbers
+
+Found 2026-12-26 in the Mega Drive port, Quartus Prime Pro 26.3.0 Build 114. When a **negative** Verilog `real`
+is multiplied and assigned to a vector, Pro drops low bits of the result, without a warning. In another form of
+the same expression `quartus_syn` stops with an internal error. Positive numbers are right, and Quartus 17 is right
+for both.
+
+| Expression | Right | Pro 26.3 |
+|---|---|---|
+| `-1.98992552008492529225 * 24'h200000`, as 24 bits | `C05288` | `C05000` |
+
+**What it did.** `sys/iir_filter.v` takes its coefficients as such numbers. The small error made the Mega Drive's
+PSG filter unstable: its output stuck at full scale, heard as a loud hiss over the music. The picture, the timing
+report and the RTL simulation were all fine.
+
+**The repair.** The framework's filter adds 4.0 before the conversion, so the number is positive, and takes it off
+again in the bits. The DE10 text is unchanged. `de25/tools/lint-a5.sh` refuses a negative decimal number anywhere
+else. A scan of all ported cores found four that used one: Mega Drive, TurboGrafx-16, Apple IIgs and the
+NES's disk-system sound; all four were rebuilt, and the coefficients read back from their netlists.
+
+**How to find such a fault.** Synthesize the suspect module alone, write its netlist, and simulate it beside the RTL
+with the same input. That takes seconds, and the first difference names the register.
 
 ## How a construct is measured
 

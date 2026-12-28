@@ -263,6 +263,9 @@ Which data belongs on which port, with PSX as the example, is in
 | `MISTER_DE25_DDRAM2_CPU` | The HPS-to-FPGA bridge window is the fabric memory, for Main. Alone, it builds the memory with no core port (the Menu bench build) |
 | `MISTER_DE25_DDRAM2_SELF_HOLD` | With `DDRAM2`: the core is released before the memory is ready and must hold its own memory users until then. For a core whose host upload has to land during calibration (Minimig) |
 | `MISTER_DE25_DDRAM2_LL`, `_FAST`, `_AP` | With `DDRAM2`: the low-latency port `ddr_ll`, its faster port clock, and early row close. Off by default; which released cores use them is in [`de25-ddr-latency.md`](de25-ddr-latency.md) section 7. `_FAST` cannot be combined with `_CPU` or `_FB`. Read the [rules for a client](de25-memory-interfaces.md#7-rules-for-a-ddr-client) first. See [DE25-DDR-LATENCY.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md) |
+| the file `de25/ddr_fast_mhz` | The port clock `_FAST` uses: 200, 266.666667 or 320 MHz |
+| the file `de25/emif_b_mhz` | The memory's own clock: 1066.667 MHz (default) or 1333.333, the FPGA's rated maximum |
+| `MISTER_DE25_DDRAM_LL` | The low-latency port on the *other* memory, the HPS DDR. No released core uses it |
 | `MISTER_DE25_DDRAM2_FB` | With `DDRAM2`: the core's `FB_BASE` is a `DDRAM2` address, so the scaler reads that framebuffer from the fabric memory |
 
 Each option is a `generate` choice: a core carries only what it selected. A core also needs the

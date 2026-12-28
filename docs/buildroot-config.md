@@ -2514,6 +2514,7 @@ something a boot artifact should depend on. (`scripts/check-config-fragments.sh`
 > Renovate does not manage it ([`de25-kernel-config.md`](de25-kernel-config.md), 2026-11-17 note).
 > **2026-12-21:** the pin is 7.4 final. The file stays DE25-local and hand-managed, but its one
 > sha256 is now transcribed from kernel.org's signed `sha256sums.asc` like the RT pin's.
+> **2026-12-28:** a symlink to `linux-rt.hash` again, and Renovate moves both pins in one PR.
 
 `BR2_DOWNLOAD_FORCE_CHECK_HASHES` comes from `common` (§2.2).
 `BR2_GLOBAL_PATCH_DIR="$(BR2_EXTERNAL_MISTER_PATH)/board/mister/de25nano/patches"`

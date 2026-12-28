@@ -27,14 +27,13 @@ The script that checked the fragment against the DE10 was removed; §6 keeps its
 > **Kernel pin: 7.4.** `BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="7.4"` in
 > `configs/mister_de25nano_defconfig`. The DE25 needs v7.4 for its SD6HC (SD card controller) driver and follows
 > its Agilex 5 service path ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §6.3).
-> The pin is hand-managed: it is **not managed by Renovate** and is not tied to the RT kernel's
-> `linux-rt.hash`, although the RT kernel is on 7.4 too since 2026-12-21.
-> `board/mister/de25nano/patches/linux/linux.hash` is a DE25-local file holding one sha256. For a
-> release (7.4 since 2026-12-21) it is transcribed from kernel.org's signed `sha256sums.asc`; for a
-> cgit `-rc` snapshot it was hand-computed TOFU, because no signed manifest exists. `BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` stays, because
-> `scripts/check-defconfigs.sh` requires both boards to agree on it.
+> Since 2026-12-28 Renovate moves it in the same PR as the DE10's RT/beta pin (`kernel-rt-7.4`), and
+> `board/mister/de25nano/patches/linux/linux.hash` is a symlink to `package/linux-rt/linux-rt.hash`, which that PR
+> refreshes from kernel.org's signed `sha256sums.asc`. From 2026-11-17 until then the pin and its hash were kept by hand.
+> The PR's build does not prove the DE25 patches: apply them, build, and boot a board before merging.
+> If the RT/beta kernel is ever retired, this file needs its own hash line again.
 >
-> To move the pin: edit the version, put its sha256 from the `gpg --verify`'d
+> To move the pin by hand: edit the version, put its sha256 from the `gpg --verify`'d
 > `https://cdn.kernel.org/pub/linux/kernel/v7.x/sha256sums.asc` into that file (an `-rc` pin:
 > `sha256sum dl/linux/linux-<pin>.tar.gz`), and re-run the patch series
 > (`board/mister/de25nano/linux-patches/README.md`, last section). At 7.4 the series applies at

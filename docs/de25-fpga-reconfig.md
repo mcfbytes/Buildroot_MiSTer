@@ -197,7 +197,7 @@ Linux end properly, refuses them while a core loads, and asks the SDM up to four
 refuses to *start* a configuration. Before it, polling the sensors could block core loads until a
 power cycle ([`de25-uboot.md`](de25-uboot.md) §8, [`de25-kernel-config.md`](de25-kernel-config.md) §4.1).
 Patch `0004` (2026-12-24) sends a core's first blocks to the SDM together, and cancels a load that stops
-([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4).
+([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §5).
 
 ### 2.6 There is no second door for this manager
 

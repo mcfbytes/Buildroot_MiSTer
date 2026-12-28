@@ -362,7 +362,7 @@ blocks together, and 245 of 245 loads passed **[V, owner's board]**. A reboot di
 reset request goes through the SDM too.
 
 More: [ADR 0034](decisions/0034-de25-fpga-service-path.md); [`de25-dts-rationale.md` §4](de25-dts-rationale.md#4-the-smmu--mmc0-decision-implementation-path-8-q2-and-8-q1);
-[`de25-cpu-clocks.md` §4](de25-cpu-clocks.md#4-why-core-loads-hung).
+[`de25-cpu-clocks.md` §5](de25-cpu-clocks.md#5-why-core-loads-hung).
 
 [318]: https://github.com/mcfbytes/Buildroot_MiSTer/issues/318
 [fw-de25]: https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md

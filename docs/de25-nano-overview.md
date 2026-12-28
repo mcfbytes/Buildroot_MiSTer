@@ -177,7 +177,7 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
 | Main | reaches the menu from a plain power-on and loads other cores | owner, since 2026-12-04 |
 | HDMI modes other than 1080p60 | the framework sets the pixel clock per mode ("route A"); every pinned core but ZX-Spectrum is built on it. Seen on a screen: 1280x720 and 1920x1080 at 60 Hz, with a newer ZX-Spectrum build than the pinned one. No list of tried modes exists | framework and core releases; tester, 2026-12-16 |
 | Temperature and voltage sensors | on again, after a fix in TF-A | owner, 2026-12-23 (`155003f`) |
-| CPU speeds | the chip's rated speeds: 833 or 1250 MHz (A55), 933 or 1400 MHz (A76), by a cpufreq driver of our own. The default is the lower speed | owner, 2026-12-24 (`29d4495`) |
+| CPU speeds | the chip's rated speeds: 833 or 1250 MHz (A55), 933 or 1400 MHz (A76), by a cpufreq driver of our own. Top speed all the time since 2026-12-28; the card of 2026-12-26 starts at the lower one | owner, 2026-12-24 (`29d4495`), 2026-12-28 |
 | MAC address | made from the FPGA's chip ID, so a board keeps it with every card | owner, 2026-12-24 (`7068637`), 2026-12-26 on the published card |
 | Same userspace as the DE10 | Wi-Fi, Bluetooth, Samba, SSH and the rest are built from the same package lists; no per-feature hardware audit has been done on this board | build |
 | Updater for the operating system | not built: write a new card, or replace files by hand | — |

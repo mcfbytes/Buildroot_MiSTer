@@ -804,7 +804,7 @@ again when the SDM refuses a load come from Ruben Aparicio (@raparici).
 `patches/arm-trusted-firmware/0004-plat-intel-fpga-config-keep-the-SDM-supplied.patch`. The SDM stops for good if the
 second block of a core arrives after it has finished the first. BL31 now sends the first blocks together, cancels a
 load that makes no progress for 4 s, and refuses blocks for a load that has failed. The cause, the measurements and
-the tests are in [`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4. Upstreamable, not submitted.
+the tests are in [`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4 and §5. Upstreamable, not submitted.
 
 ### TF-A `0005`: the rated clocks
 

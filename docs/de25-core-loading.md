@@ -222,7 +222,7 @@ apart, when the SDM refuses to start a configuration.
 
 `0004-plat-intel-fpga-config-keep-the-SDM-supplied.patch` (2026-12-24, `4ad4c00`) ends a fault that hung core loads now
 and then. The SDM stops for good if the second block of a core arrives after it has finished the first. BL31 now sends
-the first blocks together, and cancels a load that makes no progress for 4 s ([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4).
+the first blocks together, and cancels a load that makes no progress for 4 s ([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §5).
 
 ### 4.5 `de25-fpga-load` instead of overlays
 

@@ -54,6 +54,46 @@
 	};
 };
 
+/* One DynamIQ cluster. Linux reads capacity-dmips-mhz only with a cpu-map present */
+&{/cpus} {
+	cpu-map {
+		cluster0 {
+			core0 {
+				cpu = <&cpu0>;
+			};
+
+			core1 {
+				cpu = <&cpu1>;
+			};
+
+			core2 {
+				cpu = <&cpu2>;
+			};
+
+			core3 {
+				cpu = <&cpu3>;
+			};
+		};
+	};
+};
+
+/* Speed per MHz, A55 against A76, measured; Linux prefers the A76 pair (docs/de25-cpu-clocks.md §2) */
+&cpu0 {
+	capacity-dmips-mhz = <530>;
+};
+
+&cpu1 {
+	capacity-dmips-mhz = <530>;
+};
+
+&cpu2 {
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu3 {
+	capacity-dmips-mhz = <1024>;
+};
+
 &{/firmware/svc} {
 	/* Selects the physical-address SMC path our BL31 serves: docs/de25-vendor-kernel-delta.md §3. */
 	compatible = "intel,agilex-svc";

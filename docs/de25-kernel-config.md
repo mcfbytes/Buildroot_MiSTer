@@ -369,8 +369,8 @@ default governor is `powersave`, the lower speed; `schedutil` or `performance` i
 because `FPGA_REGION depends on FPGA_BRIDGE`. `FPGA_MGR_SOCFPGA` and `SOCFPGA_FPGA_BRIDGE` are
 **Cyclone V / Arria 10 only** and must never appear in this file.
 
-A core load that the SDM refuses through Linux hangs the stratix10 service layer permanently
-instead of returning an error (bench, #318). The runtime loader (`package/de25-fpga-load`) passed
+A core load that the SDM refused through Linux hung the stratix10 service layer permanently
+instead of returning an error (bench, #318, 2026-12-01; not tried again with TF-A patches `0003` and `0004`). The runtime loader (`package/de25-fpga-load`) passed
 the #318 bench on 2026-12-01; its pairing check is not done (task D2.11).
 
 ### 4.2 The SD controller is an SD6HC

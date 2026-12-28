@@ -4,11 +4,12 @@
 board differs from the DE10-Nano, and which document to read next. It is for someone technical who
 has not followed the work. Every section links to the document that holds the evidence.
 
-**Status as of 2026-12-23.** A card boots the board to the MiSTer menu and loads cores from files.
+**Status as of 2026-12-28.** A card boots the board to the MiSTer menu and loads cores from files.
 Everything published is a test build; there is no user release. The live to-do list is
 [`de25-nano-tasks.md`](de25-nano-tasks.md). To port a core, go straight to
 [`de25-porting-lessons.md`](de25-porting-lessons.md); to understand a boot, to
-[`de25-boot-guide.md`](de25-boot-guide.md). The rest of the map is in [§7](#7-map-of-the-documents).
+[`de25-boot-guide.md`](de25-boot-guide.md). Short answers to common questions, and why things are done
+this way: [`de25-faq.md`](de25-faq.md). The rest of the map is in [§7](#7-map-of-the-documents).
 
 Tags: **[V]** verified (the text says where); **[U]** unverified.
 
@@ -46,15 +47,16 @@ restored from a PC ([`user/de25-recovery.md`](user/de25-recovery.md)).
 | MemTest | its own repository | long runs without errors |
 | 59 more consoles and computers | [`MiSTer-de25-ports`](https://github.com/mcfbytes/MiSTer-de25-ports), whose README lists them | each starts and shows the right picture or runs a program; sound, controls and saves mostly not tried |
 
-The newest published card can be older than this list. Test cards are the `de25-test-*` pre-releases, made for
-[issue #318](https://github.com/mcfbytes/Buildroot_MiSTer/issues/318).
+The newest test card, `de25-test-20261226`, carries exactly these. Test cards are the `de25-test-*` pre-releases,
+made for [issue #318](https://github.com/mcfbytes/Buildroot_MiSTer/issues/318). Not on the card: Saturn, ao486,
+Atari 800 and 5200. Some of the cores contain files that allow non-commercial use only.
 
 ## 2. The board beside the DE10-Nano
 
 | | DE10-Nano | DE25-Nano | What it means |
 |---|---|---|---|
 | Processor (HPS) | two 32-bit ARM Cortex-A9 | two Cortex-A76 and two Cortex-A55, 64-bit | the whole userspace is rebuilt for 64-bit; the stock 32-bit Main does not run |
-| FPGA | Cyclone V, 41,910 ALMs | Agilex 5, 46,800 ALMs | little spare room: the framework takes about 12,000 to 13,000 ALMs, and the largest ports fill 94 to 97 % ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.4) |
+| FPGA | Cyclone V, 41,910 ALMs | Agilex 5, 46,800 ALMs | little spare room: the framework takes about 12,000 to 13,000 ALMs, and the largest ports fill 95 to 96 % ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.4) |
 | FPGA tool | Quartus 17 | Quartus Prime Pro 26.3, free licences | builds some RTL differently, often without an error ([`de25-synthesis-differences.md`](de25-synthesis-differences.md)) |
 | What starts the board | the SD card | a 16 MB flash chip on the board, then the SD card | the flash must hold the right image; see the facts below |
 | Loading a core | Main writes the FPGA manager's registers | Linux hands the file to the chip's configuration processor, the SDM | about 2 s; a mismatched core is refused ([`de25-core-loading.md`](de25-core-loading.md)) |
@@ -62,8 +64,8 @@ The newest published card can be older than this list. Test cards are the `de25-
 | HPS DDR, shared with Linux | several ports into the FPGA | one port, shared by core, scaler and audio | higher bandwidth, longer wait for each read ([`de25-memory-interfaces.md`](de25-memory-interfaces.md)) |
 | Fabric LPDDR4, for the FPGA alone | none | 1 GiB (`DDRAM2`), with a controller of our own | a core can opt in and has it to itself; it calibrates for 1.2 s at each load |
 | PLLs | fractional, retuned while running | whole-number ratios, fixed when the core is built, except the HDMI pixel clock | a core's clocks need planning ([`de25-core-clocks.md`](de25-core-clocks.md)) |
-| Video | HDMI from the FPGA, plus analog add-ons | HDMI from the FPGA, 1080p class | no analog video, S/PDIF or user port in the framework |
-| ADC (cassette input) | LTC2308 | TLA2518, on header J5 | the board has one, but the published framework does not connect it yet ([`de25-porting-lessons.md`](de25-porting-lessons.md) §3.5) |
+| Video | HDMI from the FPGA, plus analog add-ons | HDMI from the FPGA, 1080p class | no analog video, direct video, S/PDIF or user port in the framework: no CRT, and no original controllers (SNAC) |
+| ADC (cassette input) | LTC2308 | TLA2518, on header J5 | the framework reads it behind the DE10's ports ([DE25-ADC.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-ADC.md)). It passes its simulation; no tape has been read on a board |
 
 **Six facts that explain the rest.**
 
@@ -166,13 +168,17 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
 | First-boot flash write | wrote generation 1 over the factory flash; ends with a power cycle | owner, 2026-12-04 |
 | The card on a flash that already holds generation 1 | reads it, writes nothing, boots on | owner, 2026-12-08 (`15c64cc`) |
 | Card installer, today's layout (payload on p2, kernel on the exFAT) | installed from a fresh card, including from the factory SPL | owner, 2026-12-17 (`921fb16`), 2026-12-18 (`de25-test-20261218`) |
+| The same with an xz-compressed payload and 71 cores | installed from a fresh write in 3 to 4 minutes; all 144 core and Menu files read back identical | owner, 2026-12-26 (`de25-test-20261226`) |
 | Installer, power cuts | resumes in QEMU; no cut tried on hardware | QEMU |
 | U-Boot's Menu load and picture | every boot. It refused a core when it could not match the flash's hash | owner; the refusal 2026-12-04 over the factory flash, and 2026-12-17 ([ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) §6) |
 | Runtime loads, bench module | 20 in a row, then one after each of 10 warm reboots | tester, 2026-11-26 |
 | Runtime loads, our loader | 58 of 58 with the sensors being read without a pause | owner, 2026-12-23 ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1) |
+| Runtime loads while the CPU clocks change under full load | hung now and then until TF-A patch `0004`; with it 245 of 245 in four runs | owner, 2026-12-24 ([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §3, §4) |
 | Main | reaches the menu from a plain power-on and loads other cores | owner, since 2026-12-04 |
-| HDMI modes other than 1080p60 | the framework sets the pixel clock per mode ("route A"); every pinned core but ZX-Spectrum is built on it. Which modes have been seen on a screen is not recorded here | framework and core releases, 2026-12-15 to 12-21 |
+| HDMI modes other than 1080p60 | the framework sets the pixel clock per mode ("route A"); every pinned core but ZX-Spectrum is built on it. Seen on a screen: 1280x720 and 1920x1080 at 60 Hz, with a newer ZX-Spectrum build than the pinned one. No list of tried modes exists | framework and core releases; tester, 2026-12-16 |
 | Temperature and voltage sensors | on again, after a fix in TF-A | owner, 2026-12-23 (`155003f`) |
+| CPU speeds | the chip's rated speeds: 833 or 1250 MHz (A55), 933 or 1400 MHz (A76), by a cpufreq driver of our own. The default is the lower speed | owner, 2026-12-24 (`29d4495`) |
+| MAC address | made from the FPGA's chip ID, so a board keeps it with every card | owner, 2026-12-24 (`7068637`), 2026-12-26 on the published card |
 | Same userspace as the DE10 | Wi-Fi, Bluetooth, Samba, SSH and the rest are built from the same package lists; no per-feature hardware audit has been done on this board | build |
 | Updater for the operating system | not built: write a new card, or replace files by hand | — |
 
@@ -184,8 +190,11 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
   ([ADR 0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) §1).
 - **A core the SDM refuses through Linux** left the kernel's service layer hung until a reboot
   (tester, 2026-12-01). U-Boot checks the hash before its own load. The kernel loader does not, so a
-  host program must check first. Whether the TF-A change of 2026-12-23 alters this has not been
-  tested.
+  host program must check first. TF-A patches `0003` and `0004` (2026-12-23 and 12-24) retry a refusal and
+  end a load that has stopped. A core with the wrong hash has not been tried again since.
+- **A core that uses the FPGA's own LPDDR4 may fail to start.** N64 and PSX did in 2 of about 100 loads
+  (owner, 2026-12-24); loading again helped. The framework has had a fix since that day; no count
+  of loads with it is recorded ([`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md)).
 - **After a warm reset**, the first load prints `S2F/LWS2F bridge enable: Timeout hdskack` and still
   succeeds (tester; not explained).
 
@@ -194,12 +203,12 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
 The bench gates for the flash image come from
 [ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) §4 and §5:
 
-| Gate | Question | State, 2026-12-23 |
+| Gate | Question | State, 2026-12-28 |
 |---|---|---|
 | B0 | does the two-stage card boot on the factory flash? | **pass** (a–c). (d), the Windows view, was seen on 2026-12-17 with the new layout: Windows 11 shows both partitions |
 | B1 | fuse status | not read |
 | B2 | do cores load over an HPS-first image, and after warm reboots? | **pass** |
-| B2b | does the hash hold across separate compiles? | test 1 **pass**. Test 2 not run as named, but eight separately built cores carry the hash, and they load. Closing it is the owner's call |
+| B2b | does the hash hold across separate compiles? | test 1 **pass**. Test 2 not run as named, but the Menu and all 71 cores on the card were built separately, carry the hash, and load. Closing it is the owner's call |
 | B3 | a write from Linux | replaced on 2026-12-01: U-Boot writes, through the SDM |
 | B4 | write time, order, and the window in which a power cut needs JTAG | the whole update takes about 3 minutes (test card notes); the window is not measured |
 | B5 | does an RSU layout fit and build? | **yes:** built (ADR 0037 G2) and booted (ADR 0039 R1, 2026-12-17). RSU is Altera's flash layout with a fallback image and update slots |
@@ -234,6 +243,7 @@ Pick your row, then read down.
 
 | Document | What it gives you |
 |---|---|
+| [`de25-faq.md`](de25-faq.md) | short answers: what works, what does not, and why it is done this way |
 | [`user/de25-first-boot.md`](user/de25-first-boot.md) | what a new card does to the board, and what the lights mean. Draft: some times are missing |
 | [`user/de25-recovery.md`](user/de25-recovery.md) | restoring the flash from a PC. Draft |
 

@@ -13,7 +13,7 @@ and TF-A v2.15.0; dated notes mark the passages these rows overtake.
 | Then (2026-11-17) | Now |
 |---|---|
 | kernel pin 7.3.4 | 7.4 final, since 2026-12-21 |
-| TF-A v2.15.0 with patch `0002` | v2.16.0 with patches `0002` and `0003` (sensor requests and core loads) |
+| TF-A v2.15.0 with patch `0002` | v2.16.0 with patches `0002` to `0005` ([`de25-uboot.md`](de25-uboot.md) §8) |
 | nothing had run on a board | our image boots on two boards; Linux loads every core after the Menu |
 | the SMMU question open | answered by T1 and T3: not needed (§9) |
 | SD at default speed, 25 MHz, on the SD4HC driver with patch `0101` | SD high speed, 50 MHz, on 7.4's SD6HC driver; `0101` dropped |

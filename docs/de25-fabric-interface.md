@@ -4,7 +4,7 @@
 cores into the DE25-Nano's fabric and talk to them. It links to the detailed records instead of
 repeating them.
 
-**Status, 2026-12-23.** The boot-time path (flash write, U-Boot core load, picture, Main on the DE25, TF-A v2.16)
+**Status, 2026-12-28.** The boot-time path (flash write, U-Boot core load, picture, Main on the DE25, TF-A v2.16)
 has run on the owner's board since 2026-12-04, and Main loads cores at runtime there. Shells built
 since 2026-12-15 use **route A**: the pixel clock follows the video mode (§6).
 
@@ -105,9 +105,10 @@ cat /sys/class/fpga_manager/fpga0/state                # "operating" after succe
   an HPS IO hash mismatch (`timeout waiting for svc layer buffers`, 2026-12-02). Hence the
   pairing check before every load. Neither has been tried again since.
 - **A busy SDM is retried.** Since 2026-12-23 (TF-A patch `0003`) BL31 asks up to four times, 100 ms apart, when the
-  SDM refuses to start a configuration, and it refuses Linux's sensor requests while one runs. On the owner's board
-  58 of 58 core loads passed with the sensors read without pause **[V]**
-  ([`de25-core-loading.md`](de25-core-loading.md) §4.8).
+  SDM refuses to start a configuration, and it refuses Linux's sensor requests while one runs. On the owner's board 58
+  of 58 core loads passed with the sensors read without pause **[V]** ([`de25-core-loading.md`](de25-core-loading.md)
+  §4.8). TF-A patch `0004` (2026-12-24) sends a core's first blocks together, so that the SDM does not run dry, and
+  cancels a load that makes no progress. How Linux sees an SDM refusal with these patches has not been tried.
 - **A window mapped by another process blocks a load.** If any other process has the LW or H2F window mapped, the
   write returns `-EBUSY` and names the process in the kernel log.
 - **A bare name only.** The name must be a bare file in the firmware path, and cores live in folders on the exFAT
@@ -144,11 +145,11 @@ reboots, with the tester's own 25.1.1 pair on an HPS-first flash **[V]**.
 
 ### 5.1 The fabric memory path (LPDDR4B) **[V: bench, 2026-12-06, a probe build of the Menu core]**
 
-The board's second 1 GiB LPDDR4 bank (LPDDR4B) has its own memory controller in the fabric. The
-framework offers a second core port on it, `DDRAM2`, for a core's own traffic. A core's
-`DDRAM` stays in HPS memory behind the aperture above, with everything Main loads or reads. The released PSX
-(2026-12-07), N64 (2026-12-19) and Minimig (2026-12-21) cores use it. A core may also be built so that Main reaches
-the fabric memory through the H2F window, for things outside gameplay. Design, method and the full results are in
+The board's second 1 GiB LPDDR4 bank (LPDDR4B) has its own memory controller in the fabric. The framework offers a
+second core port on it, `DDRAM2`, for a core's own traffic. A core's `DDRAM` stays in HPS memory behind the aperture
+above, with everything Main loads or reads. The released PSX (2026-12-07), N64 (2026-12-19) and Minimig (2026-12-21)
+cores use it, and since 2026-12-25 3DO, CDi and X68000. A core may also be built so that Main reaches the fabric
+memory through the H2F window, for things outside gameplay. Design, method and the full results are in
 [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md); what one read costs on either port is in
 [`de25-ddr-latency.md`](de25-ddr-latency.md).
 
@@ -175,6 +176,10 @@ manager, so every core's shell provides them in its pair page **[V: Main drives 
 - **Shell gate first.** `FABRIC_CTRL` (LW `0x1_0014`) bit 0 is RELEASE: a store of 1 sets it, a
   store of 0 is ignored, and only a shell reset clears it. Until it is set, the core's LW window
   reads `0xDEADBEEF` and drops stores everywhere outside the pair page.
+- **Then wait for `SHELL_STAT.released`** (LW `0x1_000C` bit 2), at least 100 ms, before the first mount or file.
+  Since the framework of 2026-12-25 the bit rises only when the core's 40 ms start-up reset is over. Before, it rose
+  at once, and a mount could fall into the reset and be lost: ZXNext did not find its boot card **[V: owner's board,
+  2026-12-25]**.
 - **GPO** at LW `0x1_0100` (CPU `0x2001_0100`). Bits 31:30 keep the DE10's reset combination:
   `01` asserts the core's reset; `10` releases it only on a transition from `00` (write `00`,
   then `10`, as the DE10 host does). The reset request powers up asserted, so the core stays in
@@ -193,7 +198,7 @@ protocol runs over a register pair behind the LW bridge. This page calls it the 
 | Path | Carries | In |
 |---|---|---|
 | **LW window**: registers in the bridge | controllers and keyboards; in some cores event flags, which Main does not use yet | every core with `MISTER_LW_PAD` |
-| **OCRAM mailbox**: rings in the HPS's on-chip memory, read by the fabric itself | OSD rows; file downloads (NES, SNES, Minimig and others); disc sectors and memory-card blocks (PSX); disk blocks (Minimig) | per core, by macro |
+| **OCRAM mailbox**: rings in the HPS's on-chip memory, read by the fabric itself | OSD rows; file downloads (NES, SNES, Minimig and 48 of the 64 cores in MiSTer-de25-ports); disc sectors and memory-card blocks (PSX); disk blocks (Minimig) | per core, by macro |
 | **Serial link** | core status and options, saves, small transfers, and everything a core has no other path for | every core |
 | **HPS DDR** | ROMs with a fast load, savestates, surfaces Main draws | per core |
 
@@ -206,23 +211,25 @@ link]**. In the mailbox the ARM side writes to memory and the fabric fetches it,
 
 **Rules that follow for a core:**
 
-- **The download gap.** The mailbox delivers words faster than SPI did, every 4 clocks by default. A core that needs longer
-  loses words without an error. SNES loses one at 4 when a refresh is in the way, and uses 6; NES and Minimig use 5
-  **[simulated]**. `ioctl_wait` must rise within the gap less 3 clocks.
+- **The download gap.** The mailbox delivers words faster than SPI did, every 4 clocks by default. A core that needs
+  longer loses words without an error. SNES loses one at 4 when a refresh is in the way, and uses 6; NES and Minimig
+  use 5 **[simulated]**, and so do most of the other ports. `ioctl_wait` must rise within the gap less 3 clocks.
 - **Data and status are not in order between two paths.** A status word on the serial link can overtake a sector in the
   mailbox. The host has to wait until the core's read index has passed the sector before it sends the status **[read in the
   source, and simulated for one CD core]**.
-- **Hold a block request still.** `sd_lba`, `sd_blk_cnt` and the direction must not change between the rise of `sd_rd` or
-  `sd_wr` and `sd_ack`. With the published mailbox a request that moves can wait for ever **[read; a fix is written]**.
+- **Hold a block request still.** `sd_lba`, `sd_blk_cnt` and the direction must not change between the rise of `sd_rd`
+  or `sd_wr` and `sd_ack`. With the mailbox before 2026-12-24 a request that moved could wait for ever. The framework
+  now sends such a request again **[simulated]**, but the rule stays: a disk request whose block count moves at the
+  wrong moment can still hang **[read]**.
 - The first kind of sector slot can only read. Slots for images that are written need the mount-slot form, which moves one
   block at a time.
 
-**Written, being debugged, not in any build:** three more paths. None has been built with Quartus or run on a board.
+**In the framework since 2026-12-24, not in use yet:** three more paths. None has been tried on a board.
 
 | Path | What it is | Needs |
 |---|---|---|
-| serial port, `MISTER_DE25_UART` | a 16550-compatible port in the fabric, for a core's modem or MIDI | a Linux driver entry and Main |
-| disk lane, `MISTER_OCRAM_DISK` | whole tracks and multi-block transfers, up to 16 KB, through on-chip memory; the serial link stays as the fallback | Main |
+| serial port, `MISTER_DE25_UART` | a 16550-compatible port in the fabric, for a core's modem or MIDI. Built into 11 released ports, C64 and Atari ST among them ([DE25-UART.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-UART.md)) | a kernel part, not in this repository, and Main |
+| disk lane, `MISTER_OCRAM_DISK` | whole tracks and multi-block transfers, up to 16 KB, through on-chip memory; the serial link stays as the fallback. In no build ([DE25-DISK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DISK.md)) | Main |
 | saves over the disk lane | battery saves of console cores, so that regular checks for new save data leave the serial link | the disk lane, and cores that honour `ioctl_wait` during a save |
 
 ## 6. Video
@@ -327,14 +334,13 @@ is fixed when the core is built.
   "Deinterlacing" option; weave is its default), the scaler reads the framebuffer's lines in
   bob's pattern, a different half of the rows in each field. This is upstream's behaviour.
 
-**The shell and the LW map.** Every core carries a shell, and the Menu core's is the
-one U-Boot checks. Map **[from the shell's design; the pages U-Boot and Main use are V]**: `0x1_0000`–`0x1_0FFF`
-its shell page (ID, status, control, a bridge-clock tick counter at `0x1_0018`),
-`0x1_1000`–`0x1_1FFF` kept for its growth, `0x1_2000`–`0x1_2FFF` the scan-out block,
-`0x1_3000`–`0x1_3FFF` the pixel-clock page (route A only),
-`0x4_0000`–`0xB_FFFF` a core directory. Every LW address answers OKAY; nothing outside the shell
-page answers with data until the host releases the core. A base design keeps `0x1_0000`
-answering too, so a host can probe after any load.
+**The shell and the LW map.** Every core carries a shell, and the Menu core's is the one U-Boot checks. Map **[from
+the shell's design; the pages U-Boot and Main use are V]**: `0x1_0000`–`0x1_0FFF` its shell page (ID, status, control,
+a bridge-clock tick counter at `0x1_0018`), `0x1_1000`–`0x1_1FFF` kept for its growth, `0x1_2000`–`0x1_2FFF` the
+scan-out block, `0x1_3000`–`0x1_3FFF` the pixel-clock page (route A only), `0x1_5000`–`0x1_5FFF` a core's clock rates
+and `0x1_8000`–`0x1_8FFF` the core's serial port (each only in a core built with it), `0x4_0000`–`0xB_FFFF` a core
+directory. Every LW address answers OKAY; nothing outside the shell page answers with data until the host releases the
+core. A base design keeps `0x1_0000` answering too, so a host can probe after any load.
 
 `SHELL_CAPS` (LW `0x1_0008`) says what a shell has. Test the bit before using the feature:
 
@@ -349,6 +355,19 @@ answering too, so a host can probe after any load.
 | 6 | the CPU window to that memory |
 | 7 | the pixel-clock page at `0x1_3000` (route A) |
 | 8 | the Si5332 clock-chip support behind `vsync_adjust=2` |
+| 9 | the clock-rate page at `0x1_5000` (`MISTER_DE25_RATES`); no released core has it |
+| 10 | the serial port at `0x1_8000` (`MISTER_DE25_UART`). **Reads below offset `0x800` change its state**: a tool that dumps the window must skip them |
+| 11 | the word SAVE_STAT, `0x1_0024` (shells since 2026-12-24) |
+
+Two words of the shell page are newer than the first shells:
+
+- **SAVE_STAT** (`0x1_0024`) says whether the core has written its save memory: bit 1 the core reports its writes, bit
+  0 written since a store of 1 to that bit. NES and SNES report since their releases of 2026-12-25 and 26. A host that
+  reads 2 need not fetch the save.
+- **DDR_STAT** (`0x1_001C`) bits 31:19 and **CRAM_STAT** (`0x1_0020`) bits 14:3 say why a core did not start: PLL
+  locks, recalibrations, the state of the fabric memory. They read 0 in shells before 2026-12-24. The bits are in
+  [DE25.md, "When a core does not
+  start"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#when-a-core-does-not-start).
 
 U-Boot identifies the shell before it touches the block: magic `0x41355348`, generation
 `0x10002`, capabilities with bits 0-4 set (`0x1F`; route-A shells also set bits 7 and 8), and a tick counter within 2 % of 50 MHz over 100 ms. It then
@@ -389,4 +408,4 @@ write the flash again; U-Boot only reads it, with `qspiread` **[V, owner's board
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
 | The write-combining node for the fabric memory, `/dev/mister/core-ram` | here; no released core needs it |
 | One video contract (§6) | ADR 0036 §5, D2.14 |
-| Hash test 2's formal close: separately compiled cores already load on the owner's board; whether generation 1 stops being a *candidate* is the owner's call | [`de25-quartus.md`](de25-quartus.md) §5, [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §4 |
+| Hash test 2's formal close: 71 separately compiled cores and the Menu already load on the owner's board; whether generation 1 stops being a *candidate* is the owner's call | [`de25-quartus.md`](de25-quartus.md) §5, [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §4 |

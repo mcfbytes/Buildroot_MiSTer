@@ -5,7 +5,7 @@ everything that could leave a board unable to start. **New to this board?** Read
 [`de25-boot-guide.md`](de25-boot-guide.md) first: it explains the same chain in plain language, step by
 step, with the options at each step.
 
-**Status as of 2026-12-23.** The chain runs on two boards, the owner's and #318's. The first-boot flash
+**Status as of 2026-12-28.** The chain runs on two boards, the owner's and #318's. The first-boot flash
 write has run once over a factory flash (the owner's board, 2026-12-04). It ends with a power cycle,
 because the SDM refuses the reload (§0, ADR 0037 §1). Bench evidence below is from #318's tester
 unless noted. How cores load, as a guide: [`de25-core-loading.md`](de25-core-loading.md). The boot
@@ -26,26 +26,26 @@ is contrasted against: [`boot-chain.md`](boot-chain.md). The chain as a table:
 The goal (ADR 0036): a user writes an SD card, powers on and reaches the MiSTer menu, with no PC
 step. JTAG is the recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 
-## 0. The chain as it stands (2026-12-23)
+## 0. The chain as it stands (2026-12-28)
 
 | Link | State |
 |---|---|
-| Kernel | 7.4 (local pin since 2026-12-21; the published test cards to 2026-12-18 carry 7.4-rc7 or older) |
-| TF-A | v2.16.0 with patch 0002 (FPGA service path, ADR 0034) and patch 0003 (SDM mailbox: sensor requests and core loads, 2026-12-23, bench-tested on the owner's board **[V]**; [`de25-uboot.md`](de25-uboot.md) §8). The tester confirmed on 2026-12-01 that the BL31 in their loads carried 0002 **[V]** |
-| U-Boot | 2026.10 since 2026-12-04 (Buildroot 2026.11), with four patches. Our `u-boot.itb` is on the card's hidden FAT p1 (type `0x1c`). The root is `linux/linux.img` on the exFAT p2 |
+| Kernel | 7.4 (since 2026-12-21; on the test card `de25-test-20261226` **[V, owner's board]**). The cards to 2026-12-18 carry 7.4-rc7 or older |
+| TF-A | v2.16.0 with four patches ([`de25-uboot.md`](de25-uboot.md) §8): 0002 (FPGA service path, ADR 0034), 0003 (SDM mailbox: sensor requests and core loads, 2026-12-23), 0004 (keeps the SDM supplied during a core load, 2026-12-24) and 0005 (rated CPU and cache clocks, 2026-12-24). 0003 to 0005 were bench-tested on the owner's board **[V]** and are on `de25-test-20261226`. The tester confirmed on 2026-12-01 that the BL31 in their loads carried 0002 **[V]** |
+| U-Boot | 2026.10 since 2026-12-04 (Buildroot 2026.11), with five patches. Our `u-boot.itb` is on the card's hidden FAT p1 (type `0x1c`). The root is `linux/linux.img` on the exFAT p2 |
 | SPL | Before the first-boot write: Terasic's factory SPL (`2025.01-gd0f8813fd6bf`), which loads our `u-boot.itb` by name: 10 of 10 cold boots **[V]**. After it: the SPL inside Altera's 26.3 image, which loads our `u-boot.itb` on every boot **[V, owner's board, 2026-12-04]**; the tester's own 25.1.1 GHRD SPL did too **[V]**. Our own SPL is not built into any flash image; ADR 0039 proposes it |
 | QSPI | Written once, by U-Boot on the card's first boot (§6). Ran on the owner's board over the factory flash, 2026-12-04 **[V]**. Generation 1 then hands the flash to the HPS, so the SDM refuses `QSPI_OPEN` (`0x81`) and the card cannot write it again (ADR 0037 §1) |
 | Base generation 1 (candidate) | Quartus Prime Pro 26.3.0 Build 114. Altera baseline `terasic-de25-nano-devkit/baseline-a55`, tag `QPDS26.3_REL_BASELINE_PR`, commit `8d88fc5`. HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374` in a core `.rbf` (at `0x200348` in the flash) |
 | Every boot | U-Boot's preboot runs `de25-boot/core.scr`, which loads the Menu core (§2 step 5) **[V, owner's board]** |
 | Main | A prebuilt Main (`package/de25-main`, static aarch64) ships as `/media/fat/MiSTer`. It adopts the Menu core U-Boot loaded **[V, owner's board]** |
-| Menu core | `package/de25-menu-core`, release `de25-menu-20261216` from the Menu_MiSTer fork. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
+| Menu core | `package/de25-menu-core`, a release of the Menu_MiSTer fork; the pin is in `de25-menu-core.mk`. Since `de25-menu-20261226` it clears both SDRAM chips at its start, because the SDRAM keeps its contents over a core load. `menu.rbf` and `menu.json` are on the card, built against generation 1 |
 | Runtime loader | `package/de25-fpga-load` passed on #318's bench 2026-12-01 (cold, after a warm reboot, missing file) **[V]**; Main loads cores through it on both boards **[V]**. Main checks the pairing before a load, by the framework's documentation and the project's statement on #318; a refusal by Main has not been shown on a board. The loader itself does not check (task D2.11). It refuses a load while another process maps a fabric window (`8e9db5b`) **[V, owner's board]** |
 | HDL in this repo | None. The scan-out block's register map and rules are in [`de25-fabric-interface.md`](de25-fabric-interface.md) §6 |
 
 Hash tests ([`de25-quartus.md`](de25-quartus.md) §5): test 1 passed 2026-11-28. Test 2 passed
 partly (a framework core keeps the hash, 2026-11-30). Separately built cores (Menu, NES, PSX,
 MemTest, ZX-Spectrum) load over Altera's stock phase-1 on a board, which is the leg test 2 still
-owed **[V]**.
+owed **[V]**. All 71 cores of `de25-test-20261226` carry the hash; the card's build checks each one.
 
 **Bench facts that still hold [V].**
 
@@ -60,12 +60,12 @@ owed **[V]**.
 | Device name | `A5EB013BB23BE4SCS` (#318's board); JTAG ID `0x4362C0DD` on both boards |
 | Which JTAG device is the FPGA? | Device 1 with the SPL stopped or looping; device 2 when an HPS-first image's SPL is running, because the HPS debug port is then device 1 (ADR 0037 §5). Run `jtagconfig --enum` first **[V, owner's board]** |
 | Does the 26.3 Programmer accept Terasic's `golden_top_hps.jic`? | Not on the owner's board (2026-12-04): it refused before writing, because it expected JTAG ID `0xC362C0DD` for the device that file names. A readback of the same flash, made with 26.3, programmed fine. The 25.1.1 Programmer was not tried there **[V, owner's board]** |
-| Does a load work through Linux when the SDM refuses it? | No error comes back: the stratix10 service layer hangs permanently. Check the pairing before loading |
+| Does a load work through Linux when the SDM refuses it? | No error came back: the stratix10 service layer hung permanently (#318, 2026-12-01). TF-A patches 0003 and 0004 retry a refusal and end a stopped load; a mismatched core has not been tried with them. Check the pairing before loading |
 | Bridge enable | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset |
 | Reboots after a flash | The SDM refuses the reload request (`sdmflash reconfig 0`) with `0xc` on the factory image and on generation 1 **[V, owner's board, 2026-12-04]** (ADR 0037 §1), so the script ends by asking the user to power-cycle. On an RSU-layout image the reset path works: TF-A sends the slot offset at `reset` and the board restarts from it (one run, ADR 0039 §6 R2) **[V, owner's board, 2026-12-17]** |
 
-Test pre-releases (not user releases): `de25-test-20261128`, `-20261202`, `-20261208`, `-20261215`
-and `-20261218`, all built locally. The DE25 release workflow (`de25-build.yml`) ran twice on
+Test pre-releases (not user releases): `de25-test-20261128`, `-20261202`, `-20261208`, `-20261215`,
+`-20261218` and `-20261226`, all built locally. The DE25 release workflow (`de25-build.yml`) ran twice on
 2026-12-02. The first run failed in the build. In the second the build, the card check and the
 packaging passed and the QEMU leg failed. Nothing was published.
 
@@ -256,7 +256,7 @@ by §7 row 5.
 - **Board identity.** `install.sh` and the DE10 updater refuse any device tree without
   `altr,socfpga-cyclone5` (`scripts/test-board-identity.sh`;
   [`downloader-contract.md`](downloader-contract.md) §13). The reverse direction needs a DE25
-  updater keyed on `intel,socfpga-agilex5`, which does not exist (2026-12-23). Until it does, "only
+  updater keyed on `intel,socfpga-agilex5`, which does not exist (2026-12-28). Until it does, "only
   the first-boot write touches QSPI" is policy on the Linux side, partly enforced.
 - **No raw `dd` updater.** The DE10 habit (whole-disk `dd` plus env wipe,
   [`downloader-contract.md`](downloader-contract.md) §8) must not be ported: it cannot reach QSPI
@@ -344,15 +344,15 @@ Vendor-kernel evidence unless a bench result is named: **[V there, U here]**.
 | F1 | Loading a fabric bitstream from U-Boot (`fpga load`) wedged the SDM on the PORT's image; that launcher was retired for loading from Linux. Not reproduced on #318's HPS-first image: one U-Boot `fpga load` succeeded with a matching IO hash. Nor on the owner's board, which loads the Menu core this way on every boot (since 2026-12-04). Expect a failed attempt to need a power cycle | §2 step 5, `de25-fpga-reconfig.md` §3 |
 | F2 | An HPS-first flash image that leaves the fabric unconfigured gave a fatal asynchronous bus error on the first fabric access after warm reboots; an image that configures a full design at every reset was stable. Not reproduced on #318's HPS-first image: 10 warm reboots, each with an LW-bridge read, gave no SError | §4; HPS-first is our shape (ADR 0035 D2) |
 | F3 | After a JTAG load of a full `.sof`, boot needs `sdhci.debug_quirks=0x60` and must not use `iommu.passthrough=1`, or SD host ADMA corrupts early SD init. QSPI cold boots are unaffected | Our SMMU-off DTS and default-speed SD; bench sessions that use JTAG |
-| F4 | The HPS MAC is unfused and random on every boot (`NET_RANDOM_ETHADDR`); the OS must provision a persistent one | Seen on the owner's board too. Fixed 2026-12-04 (`81b662d`): the installer writes one random MAC to `linux/u-boot.txt`, and U-Boot imports it |
+| F4 | The HPS MAC is unfused and random on every boot (`NET_RANDOM_ETHADDR`); the OS must provision a persistent one | Seen on the owner's board too. Fixed 2026-12-04 (`81b662d`): the installer wrote one random MAC to `linux/u-boot.txt`, and U-Boot imported it. Since 2026-12-24 (`7068637`) U-Boot makes the address from the FPGA's chip ID, and `u-boot.txt` only overrides it ([`de25-uboot.md`](de25-uboot.md) §16) **[V, owner's board]** |
 | F5 | Unsigned, locally compiled bitstreams are accepted by the SDM (no VAB). Full reconfiguration takes about 3 s of SDM time, about 8 s end to end with settle windows; repeated switching works only with those windows | §7 row 15, `de25-fpga-reconfig.md` §5–§6 |
 | F6 | An "HPS-first launcher" image that holds the fabric in reset gives a dark board with no serial; recovery is reflashing the correct image over JTAG. Not tested; #318's HPS-first image booted normally | §6 |
 
 The public port also found that with peripherals translated by the SMMU, the SMMU command queue
 stops after a full fabric load, so it translates only the SDM's stream and runs everything else
 untranslated and non-coherent. Our image ships with the SMMU disabled and SD DMA treated as
-non-coherent, the conservative side of F3. BL31 carries two local patches, 0002 (the FPGA service
-path) and 0003 (sensor requests and core loads; [`de25-uboot.md`](de25-uboot.md) §8). Its console is
+non-coherent, the conservative side of F3. BL31 carries four local patches, 0002 to 0005 (§0;
+[`de25-uboot.md`](de25-uboot.md) §8). Its console is
 moved to UART1 by a build option, not a patch. None of them writes QSPI.
 
 ## 8. Settled questions

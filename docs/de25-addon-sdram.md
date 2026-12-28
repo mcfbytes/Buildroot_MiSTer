@@ -1,11 +1,14 @@
 # MiSTer's add-on SDRAM module on the DE25-Nano
 
-**Status, 2026-12-23: bench notes, not a feature.** MiSTer's plug-in SDRAM module for the DE10-Nano also works on the
+**Status, 2026-12-28: bench notes, not a feature.** MiSTer's plug-in SDRAM module for the DE10-Nano also works on the
 DE25-Nano's GPIO header. No released core uses it: they all use the SDRAM soldered on the board. The framework option
 that puts a core's `SDRAM_*` ports on the header, and the diagnostic image used here, are on branches that are not
-published. The measurements are from one DE25-Nano and one XS-DS v2.9 module, 2026-12-14 to 2026-12-16. Runs 4 (the
-repaired initialisation, at 12 mA and 6 mA) and 5 (a power-cycle recovery test of the second chip)
-are in.
+published. Since 2026-12-24 the published framework has another option, `MISTER_DUAL_SDRAM`: the module as a core's
+**second** SDRAM bus, beside the on-board chips
+([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#a-second-sdram-bus-mister_dual_sdram-misters-module-on-jp2)).
+It takes its phase window from the measurements here. It is simulated only, and no released core is built with it. The
+measurements are from one DE25-Nano and one XS-DS v2.9 module, 2026-12-14 to 2026-12-16. Runs 4 (the repaired
+initialisation, at 12 mA and 6 mA) and 5 (a power-cycle recovery test of the second chip) are in.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) section 3.1 and
 [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md) for the on-board SDRAM, which is a different part on 1.8 V pins with
@@ -164,7 +167,8 @@ After run 3 this document said the corrupted mode stayed because of the bench co
 controller at the end of a pass, when the last ACTIVE has left bank address 3 on BA, and its
 initialisation never sets BA, so every LOAD MODE after the first went out with BA = 3. **Run 4
 withdrew that explanation.** The BA defect is real (cores' controllers, SNES, MegaDrive and PSX, set BA to 0;
-the DE10 MemTest has the same code), but fixing it did not repair the chip.
+the DE10 MemTest has the same code), but fixing it did not repair the chip. The DE25 MemTest sets BA to 0 since
+`de25-memtest-20261225`.
 
 ### Run 4 (2026-12-16)
 

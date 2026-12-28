@@ -15,11 +15,11 @@ This page explains; it does not carry the evidence. Each step links to the docum
 **Unfamiliar word?** Every abbreviation is spelled out where it first appears, and **§3 is a
 glossary** of all of them. Keep it open beside the rest.
 
-**Status as of 2026-12-23.** The whole chain runs on real boards, from a factory-fresh flash to the
+**Status as of 2026-12-28.** The whole chain runs on real boards, from a factory-fresh flash to the
 MiSTer menu and other cores. The developer's board ("the owner's board" below) has done every step
 since 2026-12-04, and the tester's board of issue
 [#318](https://github.com/mcfbytes/Buildroot_MiSTer/issues/318) runs the same cards. Only test cards
-exist so far (`de25-test-*` pre-releases, the last on 2026-12-18), no user release. Two things came
+exist so far (`de25-test-*` pre-releases, the last on 2026-12-26), no user release. Two things came
 out differently from the plan. The SDM refuses the restart request at the end of the flash update,
 so the update ends with a power cycle. And an updated board's flash is read through the HPS
 (`qspiread`), not the SDM.
@@ -293,8 +293,8 @@ The three consequences that shape everything else:
 | 2 | SDM firmware | flash | Altera | only by rewriting the flash | replaces Terasic's 25.1.1 with Altera's 26.3, once |
 | 3 | Phase-1 | flash | Terasic (factory); Altera (after the update) | only by rewriting the flash | writes Altera's stock HPS-first image, unmodified |
 | 4 | SPL | flash, inside the phase-1 | Terasic; then Altera | only by rewriting the flash | uses the resident one; our own SPL is only proposed (ADR 0039) |
-| 5 | TF-A BL31 | card p1, in `u-boot.itb` | this project (mainline v2.16.0 + two patches) | replace the file | builds it |
-| 6 | U-Boot | card p1, in `u-boot.itb` | this project (mainline 2026.10 + four patches) | replace the file; serial prompt | builds it, with only one command that can write the flash |
+| 5 | TF-A BL31 | card p1, in `u-boot.itb` | this project (mainline v2.16.0 + four patches) | replace the file | builds it |
+| 6 | U-Boot | card p1, in `u-boot.itb` | this project (mainline 2026.10 + five patches) | replace the file; serial prompt | builds it, with only one command that can write the flash |
 | 7 | Flash update script | card p1, `de25-qspi/` | this project | delete the request file to skip it | on by default |
 | 8 | Menu core and picture | script and pictures on p1; `menu.rbf` on p2 | this project; the core from its own repository | delete or replace `menu.rbf` | loads it on every boot, after a hash check |
 | 9 | kernel, device tree; `extlinux.conf` fallback | card p2 `linux/` once installed; p1 for the fallback | this project | edit or replace the files | generates them |
@@ -482,18 +482,20 @@ itself up at EL3, the processor's highest privilege level, starts U-Boot one lev
 `u-boot.itb`.
 
 **What we do.** Build mainline TF-A v2.16.0 for the `agilex5` platform, with its console pointed at
-the same UART as everything else, four Cortex-A76 errata workarounds and two carried patches. Patch
+the same UART as everything else, four Cortex-A76 errata workarounds and four carried patches. Patch
 `0002` lets an unmodified mainline kernel hand a core to the SDM ([ADR
 0034](decisions/0034-de25-fpga-service-path.md)). Patch `0003` (2026-12-23) keeps temperature and
 voltage readings from blocking the SDM mailbox that core loads use, and asks again when the SDM
-refuses a load.
+refuses a load. Patch `0004` (2026-12-24) sends a core's first blocks to the SDM together, because the
+SDM stops for good when the second one is late. Patch `0005` (2026-12-24) sets the processor clocks to the
+chip's rated speeds, once, before U-Boot runs ([`de25-cpu-clocks.md`](de25-cpu-clocks.md)).
 
 **How to tell.** `NOTICE:  BL31: v2.16.0…` lines on serial, between the SPL's output and U-Boot's
 banner.
 
 **Proven.** **Measured**: v2.15.0 with patch `0002` (#318); v2.16.0, which the flash update needs,
-on the owner's board since 2026-12-04; patch `0003` on the owner's board (155003f). No published
-test card carries `0003` yet. Detail: [`de25-uboot.md`](de25-uboot.md) §2 and §8.
+on the owner's board since 2026-12-04; patches `0003` to `0005` on the owner's board (2026-12-23 and
+12-24), and on the test card of 2026-12-26. Detail: [`de25-uboot.md`](de25-uboot.md) §2 and §8.
 
 ### Step 6. U-Boot
 
@@ -524,8 +526,8 @@ What is unusual about this U-Boot:
   reset after the flash update, and no script uses it.
 
 **What we do.** Build mainline U-Boot 2026.10 (the version Buildroot 2026.11 carries) with our own
-small device tree (mainline has no DE25-Nano board) and four patches: a build fix, an SD-card reset
-pulse, `sdmflash` and `qspiread`.
+small device tree (mainline has no DE25-Nano board) and five patches: a build fix, an SD-card reset
+pulse, `sdmflash`, `qspiread`, and a network address made from the FPGA's chip ID (step 9).
 
 **How to tell.** A `U-Boot 2026.10` banner, `DRAM:  1 GiB`, and `Loading Environment from FAT...`.
 If it ever says `Loading Environment from UBI`, stop: that build can write the flash.
@@ -665,7 +667,9 @@ loading until that file is deleted. After the first success U-Boot writes nothin
   (`de25-boot/*.raw.gz`).
 
 **What we do.** Ship the Menu core (built in its own repository against generation 1, checked
-against the flash image's hash when the card is built), the script and the two pictures.
+against the flash image's hash when the card is built), the script and the two pictures. Since 2026-12-26
+the Menu core also clears both SDRAM chips when it starts: the SDRAM keeps its contents over a core load, so
+the next core would find the last one's data.
 
 **How to tell.** A picture on HDMI a few seconds after power-on, and on serial `DE25: Menu loaded
 and released; picture on`, or a `*** DE25: … ***` line naming the reason it was skipped.
@@ -722,7 +726,7 @@ fallback, `Found /extlinux/extlinux.conf`, `Retrieving file: /Image`, `Starting 
 kernel messages.
 
 **Proven.** **Measured**: the extlinux path (#318), and the boot from `linux/` on the owner's board
-(2026-12-17, commit `921fb16`, and the published card of 2026-12-18).
+(2026-12-17, commit `921fb16`, and the published cards of 2026-12-18 and 2026-12-26).
 
 ### Step 10. Linux, stage 1: install the card, or mount the system
 
@@ -734,7 +738,8 @@ freshly written card carries.
 - **Flag armed (a new card).** The DE25 installer runs. It copies the system from the setup volume
   (partition 2) into memory, grows partition 2 to the end of the card, formats it exFAT as
   `MiSTer_Data`, copies the system back, and installs it: `linux/linux.img`, the kernel and device
-  tree (from partition 1), Main, the Menu core and the bundled cores. Files a user placed on the
+  tree (from partition 1), Main, the Menu core and the bundled cores. The system and the cores are
+  xz-compressed on the setup volume, so that they fit in memory together. Files a user placed on the
   setup volume beforehand (`wpa_supplicant.conf`, `samba.sh`, `Scripts/`, `config/`) are carried
   over. Then it clears the flag and reboots. It never writes partition 1, so the card always
   boots. A power cut means the install carries on at the next power-on, except one between the
@@ -759,8 +764,8 @@ during the install. A failure prints a `BOOT FAILED` or `INSTALLER: FAILED` bann
 
 **Proven.** **Measured**: the install and the normal boot, on the tester's board with the first
 version of the installer, and on the owner's board with the current one, which holds the system in
-memory while it formats (2026-12-17). It takes one to two minutes. Power cuts during the install are
-tested in QEMU only.
+memory while it formats (2026-12-17). With the 71 cores of the 2026-12-26 card it takes 3 to 4 minutes.
+Power cuts during the install are tested in QEMU only.
 
 ### Step 11. The real system and Main
 
@@ -814,12 +819,14 @@ traffic first, settle afterwards, never read an empty fabric) are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §4.
 
 **What we do.** Ship the loader and a set of cores (`package/de25-cores`), each checked against the
-flash image's hash when the card is built. The last test card (2026-12-18) has NES, PSX,
-ZX-Spectrum (Mikhail Zhukov's port) and MemTest. The tree has since added SNES, N64 and Minimig
-(Amiga); no published card carries those three yet (2026-12-23).
+flash image's hash when the card is built. The test card of 2026-12-26 has 71: NES, SNES, N64, PSX,
+Minimig (Amiga), MemTest, ZX-Spectrum (Mikhail Zhukov's port), and 64 from
+[MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports). Most were only seen to start. On the card
+a core is two files, an `.rbf` and a `.json` that names it; keep both.
 
 **Known gap.** A load the SDM refuses through Linux does not return an error: it hangs the kernel's
-service layer until the board is restarted (**Measured**). Main checks the core's hash against the flash's
+service layer until the board is restarted (**Measured**, 2026-12-01; not tried again with TF-A patches `0003`
+and `0004`). Main checks the core's hash against the flash's
 before a load, by the framework's documentation and the project's statement on #318; a refusal by Main has not been shown on a board.
 The loader itself does not check, so from a shell give it only cores known to match. The
 loader does refuse a load while another program has the fabric's registers mapped (commit
@@ -845,7 +852,7 @@ A board as sold, a freshly written card, and nothing skipped.
 | Linux | not reached | stage 1 runs the installer, then reboots | boots to Main and the menu |
 | HDMI | dark | the install picture | boot screen, then the menu |
 | HPS LED | blinking, then steady | — | — |
-| Takes | about three minutes | one to two minutes | — |
+| Takes | about three minutes | 3 to 4 minutes (card of 2026-12-26) | — |
 | Ends with | **the LED goes steady and you power-cycle the board** (the automatic restart is refused, gate B8) | an automatic reboot | — |
 | If power is cut | before the erase: nothing changed. During the write: PC recovery | the install carries on, except in the one short window of step 10: then write the card again | nothing lost |
 
@@ -958,12 +965,12 @@ The line-by-line serial checklists are [`de25-uboot.md`](de25-uboot.md) §11 and
 | 2 SDM firmware | a firmware and core version mismatch is refused; the 26.3 firmware runs | — |
 | 3 Phase-1 | the factory image is FPGA-first and takes no cores; HPS-first images take cores repeatedly, Altera's 26.3 included | — |
 | 4 SPL | Terasic's SPL loads our `u-boot.itb`, 10 of 10, also from the hidden partition; Altera's 26.3 SPL does too | our own SPL (ADR 0039, proposed) |
-| 5 TF-A | v2.15.0; v2.16.0 with both patches | — |
+| 5 TF-A | v2.15.0; v2.16.0 with its four patches | — |
 | 6 U-Boot | 2026.10 with `sdmflash`, `qspiread` and `preboot` | — |
 | 7 Flash update | the write over the factory flash; an updated flash is recognised and left alone | a power cut during the write; an end without a power cycle |
 | 8 Menu core and picture | on every boot; a core whose hash does not match is skipped and Linux boots dark | the other failure branches (sandbox only) |
 | 9 Kernel start | from the exFAT `linux/`, and through extlinux | — |
-| 10 Stage 1, installer | fresh installs on both boards | a power cut on a real card (QEMU only) |
+| 10 Stage 1, installer | fresh installs on both boards; the xz payload with 71 cores on the owner's | a power cut on a real card (QEMU only) |
 | 11 System, Main | Main adopts the Menu core and reaches the menu from a plain power-on | — |
 | 12 Runtime loads | 30 loads with a tester-built pair; core switches from Main over Altera's 26.3 image | a refusal by Main; a hash check in the loader itself |
 | Resets | a core survives a reboot; U-Boot reloads the Menu core after it; the SDM refuses a reload request on a standard image; an RSU-layout image does restart the board without a power cycle (one bench run, [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) §6) | a first boot that restarts itself |

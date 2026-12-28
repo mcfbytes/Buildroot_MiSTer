@@ -5,15 +5,14 @@ The DE25 framework, the `sys/` and `de25/` files a core builds against, lives in
 Its documents are there, beside the code they describe. This page lists them so the DE25 documentation can be found
 from one place.
 
-**Status, 2026-12-23:** checked against the branch at `152b982`. To port a core, start at
+**Status, 2026-12-28:** checked against the branch at `424dffe` (2026-12-26). To port a core, start at
 [de25-porting-lessons.md](de25-porting-lessons.md), which says in which order to read these.
 
-**A caution on their status lines.** Some board results in those documents are older than the results recorded here. In
-particular several still say that route A has not run on a board (it has, since 2026-12-10), and
-DE25-DDR-LATENCY.md says its options have not been built (they ran on 2026-12-22,
-[de25-ddr-latency.md](de25-ddr-latency.md)). DE25.md says the board has no ADC (it has one), and the porting lessons there
-give the shell's size as 10K ALMs (it is 11.7K to 13.2K): [de25-porting-lessons.md](de25-porting-lessons.md), sections 3.4
-and 3.5.
+**A caution on their status lines.** Some board results in those documents are older than the results recorded here.
+In particular several still say that route A has not run on a board (it has, since 2026-12-10), and
+DE25-DDR-LATENCY.md says its options have not been built (they ran on 2026-12-22, and six cores have shipped with them
+since 2026-12-25, [de25-ddr-latency.md](de25-ddr-latency.md)). DE25-UART.md and DE25-ADC.md say "not built": cores are
+built with both now, but neither has been tried on a board.
 
 ## Documents
 
@@ -25,6 +24,10 @@ and 3.5.
 | [docs/DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md) | The board's PLLs against the DE10's: sites, cascades, how close a core's clocks get, a porter's steps |
 | [docs/DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md) | Route A, the current clock design: the HDMI pixel clock per mode, `vsync_adjust=2` through the Si5332, the rules for core ports |
 | [docs/DE25-DDR-LATENCY.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md) | The optional low-latency memory port `ddr_ll`, its macros and clock files. Off by default. What it gains is in [de25-ddr-latency.md](de25-ddr-latency.md) |
+| [docs/DE25-RATES.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-RATES.md) | `de25_rates`: several clock rates in one core, with a PLL that is rewritten while nobody uses it. Simulated, never built |
+| [docs/DE25-UART.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-UART.md) | The core's serial port, `/dev/ttyS1` (`MISTER_DE25_UART`). It needs a kernel part that is not in this repository |
+| [docs/DE25-ADC.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-ADC.md) | Cassette input through the board's ADC: wiring, limits, the cores that use it |
+| [docs/DE25-DISK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DISK.md) | The disk lane: block requests over the OCRAM mailbox (`MISTER_OCRAM_DISK`). Simulated, never built; it needs a part in Main |
 | [docs/DE25-PIXEL-CLOCK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PIXEL-CLOCK.md) | History: the pixel-clock design study written before route A was built |
 | [docs/LW_BRIDGE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/LW_BRIDGE.md) | The LW bridge: register maps, tiers, host rules and clock contracts |
 | [docs/OCRAM_MAILBOX.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/OCRAM_MAILBOX.md) | The OCRAM mailbox: the bulk path for OSD rows, disk blocks and downloads |
@@ -40,8 +43,11 @@ and 3.5.
 
 ## The ports
 
-Each fork has its DE25 port on a public branch, with releases tagged `de25-<core>-YYYYMMDD`. What each needed and what
-has been tested is in [de25-porting-lessons.md](de25-porting-lessons.md#6-the-cores).
+64 cores are in [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports): no copy of a core, only the patches
+and new files against one commit of the original, and one pre-release for each core. Its README lists them.
+
+The other cores have a fork each, with the DE25 port on a public branch and releases tagged `de25-<core>-YYYYMMDD`.
+What each needed and what has been tested is in [de25-porting-lessons.md](de25-porting-lessons.md#6-the-cores).
 
 | Core | Repository | Branch |
 |---|---|---|

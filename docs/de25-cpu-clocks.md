@@ -81,7 +81,8 @@ This is the CPUs' path only. The FPGA reaches HPS memory by its own port, which 
 
 **Open, and not a clock problem as far as we know:** in runs that loaded N64 and PSX often, about 1 load in 50 of those cores
 ended with the FPGA programmed but its own LPDDR4 never reporting ready, and `Main` then refused every later load until a
-restart. The cores without that memory never did this. The cause is being looked for in the FPGA framework.
+restart. The cores without that memory never did this. The framework has a guard against the likely cause since
+2026-12-24; no count of loads with it is recorded ([`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md#a-start-that-never-ends)).
 
 ## 4. Why core loads hung
 

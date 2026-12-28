@@ -6,7 +6,7 @@ boot-core load (§15). The build delivers `output-de25/images/u-boot.itb` and
 `output-de25/images/bl31.bin`. For the whole boot in plain language, read
 [`de25-boot-guide.md`](de25-boot-guide.md) first.
 
-**Status as of 2026-12-23.** U-Boot 2026.10 with TF-A v2.16.0 boots both boards. On the owner's board
+**Status as of 2026-12-28.** U-Boot 2026.10 with TF-A v2.16.0 boots both boards. On the owner's board
 since 2026-12-04 it wrote generation 1 over the factory flash (§14), Altera's 26.3 SPL loads this
 `u-boot.itb`, and the boot-core load and picture (§15) run on every boot. The kernel boots from the
 exFAT partition since 2026-12-17 (§9). Open: the SDM refuses the reload that was to end the update, so
@@ -88,7 +88,7 @@ downstream `socfpga_v2.12.0` plus **one change**: the boot and crash console mov
 UART1 (`plat/intel/soc/common/include/platform_def.h`). We make the same change with the v2.16.0
 build option `SOCFPGA_UART_CONFIG=1`, so BL31's banner and any panic show on the header UART (§11).
 Upstream already carries the rest of Altera's Agilex 5 downstream work (the `mailbox_init()` re-init
-in `bl31_plat_setup.c`, the handoff offsets), so nothing else is carried but patches `0002` and `0003` (§8).
+in `bl31_plat_setup.c`, the handoff offsets), so nothing else of it is carried. Our own TF-A patches are `0002` to `0005` (§8).
 
 The factory SPL's config, from the same public branch: `SPL_FIT_SIGNATURE=y` with no keys
 (hash-only), `SPL_LOAD_FIT_ADDRESS=0x82000000`, `SPL_ATF_NO_PLATFORM_PARAM=y`, `HANDOFF=y` +
@@ -121,8 +121,11 @@ The #318 boot log reported four A76 workarounds as "missing" on this silicon: 19
 | `board/mister/de25nano/patches/uboot/0002-mmc-sdhci-cadence-pulse-resets-in-probe.patch` | SD reset pulse (§8) |
 | `board/mister/de25nano/patches/uboot/0003-arm-socfpga-sdmflash-command.patch` | the `sdmflash` command (§8, §14) |
 | `board/mister/de25nano/patches/uboot/0004-arm-socfpga-qspiread-command.patch` | the read-only `qspiread` command (§4.3) |
+| `board/mister/de25nano/patches/uboot/0005-arm-socfpga-chip-id-mac-address.patch` | a MAC address from the FPGA's chip ID (§16) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/0002-…fpga-config-address-contract.patch` | the carried TF-A patch (§8) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/0003-…sensor-requests-and-core-loads.patch` | SDM mailbox: sensor requests that end, and that do not break a core load (§8) |
+| `board/mister/de25nano/patches/arm-trusted-firmware/0004-…keep-the-SDM-supplied.patch` | core loads that no longer hang when Linux is late with a block (§8) |
+| `board/mister/de25nano/patches/arm-trusted-firmware/0005-…rated-clocks.patch` | the rated CPU and cache clocks (§8) |
 | `board/mister/de25nano/patches/arm-trusted-firmware/arm-trusted-firmware.hash` | hashes for the v2.16.0 git tarball and the dtc release its `contrib/dtc` needs (§8) |
 | `board/mister/de25nano/de25-qspi-flash.cmd`, `de25-boot-core.cmd` | the preboot scripts, wrapped to `de25-qspi/flash.scr` and `de25-boot/core.scr` by `post-image.sh` (§14, §15) |
 | `package/de25-qspi-image` | Altera's stock flash image, converted to an `.rpd` (§14) |
@@ -665,7 +668,7 @@ is inert on the DE10 tree. It checks three things, and the build fails on any:
 
 ---
 
-## 8. The carried patches — four U-Boot, four TF-A
+## 8. The carried patches — five U-Boot, four TF-A
 
 ### U-Boot `0001`: guard `mtdids`/`mtdparts` in the env
 
@@ -732,6 +735,11 @@ controls U-Boot itself. `post-image.sh` refuses a shipped script that calls `smc
 controller (`CONFIG_CMD_SOCFPGA_QSPIREAD`). When the image in the flash gives the flash to the HPS,
 the SDM refuses `sdmflash`'s reads. The stock command for that path, `sf`, also erases and writes;
 `qspiread` has no other verb.
+
+### U-Boot `0005`: the MAC address
+
+`0005-arm-socfpga-chip-id-mac-address.patch` (`CONFIG_SOCFPGA_CHIPID_ETHADDR`) sets `ethaddr` from a hash of the FPGA's
+chip ID, unless one is set already. §16 has the detail and the test.
 
 ### TF-A: v2.16.0 and its fill-ins
 
@@ -981,6 +989,8 @@ produce `Unknown command`, which confirms §7.
 | `S2F/LWS2F bridge enable: Timeout hdskack` appears only on the first load after a warm reset | **[V, #318]** |
 | The QSPI update (§14) works on a board | **[V, owner's board, 2026-12-04]** wrote generation 1 over the factory flash; the reload at its end is refused (`0xc`), so it ends with a power cycle. On a generation-1 flash it reads with `qspiread` and writes nothing (2026-12-08; #318's board too). About 3 minutes on a factory flash. No power cut was tried |
 | The kernel and DTB boot from the exFAT p2, with extlinux on p1 as the fallback (§9) | **[V, owner's board, 2026-12-17]** |
+| TF-A patches `0003` to `0005` | **[V, owner's board, 2026-12-23 and 12-24]** core loads with sensor reads and with changing CPU speeds; on the card of 2026-12-26 |
+| The MAC address comes from the chip ID and stays the same with a fresh card (§16) | **[V, owner's board]** 2026-12-24, and 2026-12-26 with `de25-test-20261226` |
 | The boot-core load and picture (§15) | **[S]** every branch of `core.scr` ran in a sandbox U-Boot with mocked registers and flash (2026-12-01); **[V, owner's board]** loads and shows the picture on every boot since 2026-12-04; the refusal on a hash mismatch ran there too (2026-12-04 over the factory flash, 2026-12-17 in ADR 0039's R1) |
 | Nothing else in the release writes QSPI (Linux side, `fw_setenv`, updater) | **[policy, partly enforced]** `de25-boot-chain.md` §5; `external.mk` hook + `ci-tests.sh` check |
 
@@ -1158,7 +1168,7 @@ step leaves the board dark and boots on Linux. On the owner's board it loads the
 a picture on every boot since 2026-12-04 **[V]**. The other DE25 port reported that `fpga load` in
 U-Boot wedged its SDM (`de25-boot-chain.md` §7, F1); that has not happened on the owner's board.
 
-The core is `package/de25-menu-core` (release `de25-menu-20261216` from the Menu_MiSTer fork:
+The core is `package/de25-menu-core` (a release of the Menu_MiSTer fork, pinned in `de25-menu-core.mk`:
 `menu.rbf` + `menu.json` manifest on the card), built against base generation 1. The scan-out block
 is the Menu core's; its register map and rules are in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6. This repo holds no HDL.
@@ -1188,7 +1198,8 @@ Steps, in order:
    from the sources; with it, the reads work on the board]**. Linux's loader requests a full
    configuration.
 6. **The shell**, as its documentation orders: SHELL_MAGIC `0x41355348`, SHELL_GEN `0x00010002`,
-   SHELL_CAPS with bits 0-4 set (`0x1F`; route-A shells `0x19F`); TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
+   SHELL_CAPS with bits 0-4 set (`0x1F`; route-A shells `0x19F`; newer shells may set more,
+   which the script ignores); TICKS (`0x2001_0018`) over 100 ms within 2 % of 50 MHz; then FABRIC_CTRL
    (`0x2001_0014`) 1 and wait for SHELL_STAT bit 2 (released).
 7. **RUN 1 and the scan-out** (block at `0x2001_2000`, MAGIC `0xDE25FB5A`): 1920×1080, stride 7680,
    base `0xA100_0000`, CTRL 1. The fabric drives 1080p60 and sets up the ADV7513 itself. After
@@ -1214,8 +1225,9 @@ does it at every shutdown, because a warm reset that cuts a burst off mid-flight
 on 2026-12-01 (cold, after a warm reboot, missing file), and Main loads cores through it on the
 owner's board. Main checks a core's HPS IO hash against the flash's before a load, by the framework's
 documentation and the project's statement on #318; a refusal by Main has not been shown on a board.
-The loader itself does not check (task D2.11). A load the SDM refuses through Linux hangs the stratix10 service layer
-permanently instead of returning an error, which is why U-Boot's pairing check (step 3) matters.
+The loader itself does not check (task D2.11). A load the SDM refused through Linux hung the stratix10 service layer
+permanently instead of returning an error (#318, 2026-12-01; not tried again with TF-A patches `0003` and `0004`),
+which is why U-Boot's pairing check (step 3) matters.
 
 **Writing these scripts.** U-Boot's (old) hush has two traps, both found by running the scripts in a
 sandbox U-Boot with the board's registers and flash mocked in RAM: `<` and `>` are taken as
@@ -1227,7 +1239,7 @@ and a refused load, was run that way on 2026-12-01 **[S]**.
 **On the owner's board (2026-12-04 to 2026-12-08):** `fpga load` from U-Boot (F1), the SHELL reads
 and the TICKS window after it, the picture, a plain reboot that loads the Menu again, and Main on the
 DE25 all ran (commits `a2f6161`, `2d05348`, `ed51419`, `0392ec9`), and they still do on the cards of
-2026-12-15 and 2026-12-18. **Still owed:** the boot time the flash read and the 1 s settle add,
+2026-12-15, 2026-12-18 and 2026-12-26. **Still owed:** the boot time the flash read and the 1 s settle add,
 measured; whether `Timeout hdskack` appears on the reload after a warm reboot here, as on #318; and a
 pairing check in the loader itself (D2.11).
 
@@ -1249,4 +1261,5 @@ random one to `linux/u-boot.txt`, as before.
 Three hashed bytes leave about 1 chance in 16.8 million that two given boards get the same address.
 
 **[V, owner's board, 2026-12-24]** Two reads gave the same ID; the board came up with the address computed beforehand,
-without `u-boot.txt`, and with the file's address when the file was there.
+without `u-boot.txt`, and with the file's address when the file was there. On 2026-12-26 a freshly written card gave the
+board the same address again.

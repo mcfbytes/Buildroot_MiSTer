@@ -4,10 +4,10 @@ A MiSTer core has the same memory ports on both boards (`SDRAM_*`, `DDRAM_*`), a
 core memory the same way. What is behind each port is different, and so is its speed. This page
 puts the two boards next to each other for every memory path a core or Main uses.
 
-**Status, 2026-12-24.** The DE25 column describes the released framework and cores. The latency figures at a core's
+**Status, 2026-12-28.** The DE25 column describes the released framework and cores. The latency figures at a core's
 port, on both boards, are of 2026-12-22 and come from [`de25-ddr-latency.md`](de25-ddr-latency.md), which is the
-current word on latency. The other bench figures are of 2026-12-04 to 2026-12-07, with their dates. Section 7, the rules
-for a DDR client, is new.
+current word on latency. The other bench figures are of 2026-12-04 to 2026-12-07, with their dates. Section 7 has the
+rules for a DDR client; the fixes it names are in the framework since 2026-12-24.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core),
 [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md) (the fabric memory in detail),
@@ -75,9 +75,9 @@ Checked in the framework's source (`sys_top_de25.sv`, `de25_vbuf_route.sv`, `de2
 | Path | DE10-Nano | DE25-Nano | What changes for a core |
 |---|---|---|---|
 | `SDRAM_*` | add-on module, 3.3 V, 32 to 128 MB [K] | two IS42VM16320G-6 on the board, 1.8 V, 128 MB [K] | I/O cells and clock phase; CL2 only up to 100 MHz by the datasheet |
-| second SDRAM (`SDRAM2_*`) | optional second module [K] | none [K] | a core that used it needs another home for that data |
+| second SDRAM (`SDRAM2_*`) | optional second module [K] | an option, `MISTER_DUAL_SDRAM`: a MiSTer module on the JP2 header, in a second build of the core. Simulated; no released core has it [S] | without it, a core that used the second SDRAM needs another home for that data |
 | `DDRAM_*` | HPS DDR3, 1 GiB, a port of the core's own [K] | HPS LPDDR4, 1 GiB, one port shared with the scaler and audio [K] | slower answers, and waits behind the scaler; addresses unchanged |
-| `DDRAM2_*` | none | fabric LPDDR4, 1 GiB, the core's alone [M] | opt-in; calibrates 1.2 s at each core load; used by PSX, N64 and Minimig |
+| `DDRAM2_*` | none | fabric LPDDR4, 1 GiB, the core's alone [M] | opt-in; calibrates 1.2 s at each core load; used by PSX, N64, Minimig, 3DO, CDi and X68000 |
 | scaler frame reads | its own 128-bit port [K] | the shared port [K] | a busy core port and the scaler now affect each other |
 | Main to core memory in HPS RAM | `/dev/mem`, core address [K] | a device node, core address + `0x8000_0000` [K] | none in the core |
 | Main to the fabric memory | none | the HPS-to-FPGA bridge window, slow [M] | only for cores that ask for it |
@@ -105,11 +105,12 @@ Checked in the framework's source (`sys_top_de25.sv`, `de25_vbuf_route.sv`, `de2
 | DE25, CL3, one sampling flop | 5 | 6 | 3 | [S]; ran on the board |
 | DE25, CL2, request taken in the idle state | 4 | 5 | 2 | [S: identical to the DE10 controller in every cycle over 300,000 random requests]; **released**, and played on the board since 2026-12-06 |
 
-**MemTest on the DE25** [M: 2026-12-05, one board, room temperature]: 131 full passes over 128 MB
-at 101.5625 MHz, CL2, clock at 180 degrees, no error. One pass takes about 3 s. So CL2 works on
-that board at the PSX clock, outside the datasheet. The releases use CL2 for that reason, and because CL3 would cost the
-PSX accuracy. The MemTest release (`de25-memtest-20261215`) runs the same setting at 101.606 MHz: 263 passes in 28 minutes
-without an error [M: 2026-12-15]. Details: [`de25-psx-sdram-port.md`](de25-psx-sdram-port.md).
+**MemTest on the DE25** [M: 2026-12-05, one board, room temperature]: 131 full passes over 128 MB at 101.5625 MHz,
+CL2, clock at 180 degrees, no error. One pass takes about 3 s. So CL2 works on that board at the PSX clock, outside
+the datasheet. The releases use CL2 for that reason, and because CL3 would cost the PSX accuracy. The MemTest release
+(`de25-memtest-20261215`) runs the same setting at 101.606 MHz: 263 passes in 28 minutes without an error [M:
+2026-12-15]. The current release is `de25-memtest-20261225`. Details:
+[`de25-psx-sdram-port.md`](de25-psx-sdram-port.md).
 
 **NES on the DE25** [M: 2026-12-07, one board]. NES_MiSTer's controller runs at 85.909 MHz, CL2, and
 issues READ one clock after ACTIVE. The early DE25 NES builds froze in Castlevania and played
@@ -134,6 +135,9 @@ branch `de25-memtest-nesctl`) found the cause:
 - Every DE25 port should check its controller's ACTIVE-to-READ gap before sweeping the phase.
   The framework's `docs/DE25.md` (Template_MiSTer `de25-framework`) has the rule.
 
+**The SDRAM keeps its contents over a core load.** The Menu clears both chips at its start since `de25-menu-20261226`.
+A core that is loaded from another core, without the Menu, still finds old data.
+
 ## 2. Core DDRAM (`DDRAM_*`) on the HPS's memory
 
 | | DE10-Nano | DE25-Nano |
@@ -143,8 +147,9 @@ branch `de25-memtest-nesctl`) found the cause:
 | Who shares the core's port | nobody. The hard controller arbitrates between ports [K] | the scaler and the audio service, through the framework's `ddr_axi4`; the scaler is served first [K] |
 | Ceiling for all fabric clients together | set by the controller and the DDR3 [K] | 3.2 GB/s: 256 bits at 100 MHz [K]; 3,175 to 3,200 MB/s reached on the identical port of the other memory [M] |
 | Clock crossing | in the hard port [K] | a FIFO pair per client in `ddr_axi4` [K] |
-| Linux's share | 511 MiB; the fabric uses the rest [K] | the same split [K] |
+| Linux's share | 511 MiB; the fabric uses the rest [K] | 479 MiB (`mem=479M`); the fabric uses the rest [K] |
 | Core address to CPU address | equal [K] | core address + `0x8000_0000` [K] |
+| Core addresses that reach the memory | not looked up for this page | `0x1E00_0000` to `0x3FFF_FFFF` only. Outside it a write is dropped and a read returns zeros [K] |
 
 **What the shared port costs, measured on the scaler's side** [M: 2026-12-05, the scaler's
 bench timer, PSX core running a game, a 960x540 host framebuffer shown; times in 10 ns cycles]:
@@ -176,7 +181,7 @@ A second 1 GiB LPDDR4 that only the fabric is wired to. A core opts in with
 | The same with Terasic's settings | 5.73 to 5.77 s (21 loads) | [M: 2026-12-06] |
 | Errors, Terasic's settings | 0 in 886 passes over 1 GiB, 10 minutes, Linux under memory load | [M] |
 | Errors, our settings | 0 in 5,166 passes over 1 GiB, one hour, Linux under memory load (2026-12-06) | [M] |
-| Latency at the core's port, 32-byte read | 409 ns with `ddr_axi4`, the released port; 232 ns with the optional `ddr_ll` at its fastest setting | [M: 2026-12-22, [`de25-ddr-latency.md`](de25-ddr-latency.md)] |
+| Latency at the core's port, 32-byte read | 409 ns with `ddr_axi4`, the plain port; 232 ns with the optional `ddr_ll` at its fastest setting, which N64, Minimig and 3DO are built with | [M: 2026-12-22, [`de25-ddr-latency.md`](de25-ddr-latency.md)] |
 
 - The random figures are at the memory controller's own port. A core sees them plus its
   crossing FIFOs.
@@ -272,16 +277,16 @@ board some of their assumptions do not hold. None of the faults below gives an e
 | What the client does | What goes wrong | Memory | Evidence |
 |---|---|---|---|
 | Looks for the edge of its request only while `BUSY` is low | a request that comes and goes while the port is busy is never seen. An 8-bit `ddram.sv` shared by several computer cores does this; the MSX core's version of the file has a fix | HPS DDR | [R] |
-| Holds a write strobe for one clock and does not wait | a savestate loses words, or takes a write for a read, once the port is busy for more than about 46 ns | HPS DDR | [S]: a savestate unit and `ddram.sv` shared by two console ports, with waits of 28.5 µs: 1,614 of 12,288 bytes wrong. With short waits it passes. **Not shown on a board.** A form with a write queue and read-ahead passes; it is in no released core |
+| Holds a write strobe for one clock and does not wait | a savestate loses words, or takes a write for a read, once the port is busy for more than about 46 ns | HPS DDR | [S]: a savestate unit and `ddram.sv` shared by two console ports, with waits of 28.5 µs: 1,614 of 12,288 bytes wrong. With short waits it passes. **Not shown on a board.** A form with a write queue and read-ahead passes; SNES has it since `de25-snes-20261225` |
 | Changes the data while the write still waits | the wrong word is written, under the right address | HPS DDR | [R], in the 64-bit helper: safe in a core that waits for `ready` after each word, unsafe in one that does not |
-| Writes pixels and never reads `BUSY` (`screen_rotate`) | pixels are lost. The plain port takes 72 ns a write [M], so 13.8 million a second. A 6 MHz vertical game with HQ2x offers up to 24 million | HPS DDR | [C]. A version with a queue is written. With HQ2x the queue alone still loses about an eighth [S]; it needs `MISTER_DE25_DDRAM_LL` too |
-| Takes read data only while `BUSY` is low | words are lost where the port keeps `BUSY` high during the answer | either memory, **with `ddr_ll`** | [R]. In the published `ddr_ll`, `BUSY` stays high while a read of more than 32 lines of 32 bytes delivers, or a shorter one that crosses 4 KiB. A fix is written and simulated. Until it is published, such a core must not set `_LL`. The plain port, `ddr_axi4`, does not do this for a client with one command at a time |
+| Writes pixels and never reads `BUSY` (`screen_rotate`) | pixels are lost. The plain port takes 72 ns a write [M], so 13.8 million a second. A 6 MHz vertical game with HQ2x offers up to 24 million | HPS DDR | [C]. The framework's `sys/arcade_video.v` has a queue since 2026-12-24. With HQ2x the queue alone still loses about an eighth [S]; it needs `MISTER_DE25_DDRAM_LL` too |
+| Takes read data only while `BUSY` is low | words are lost where the port keeps `BUSY` high during the answer | either memory, **with `ddr_ll`** | [R]. In `ddr_ll` before 2026-12-24, `BUSY` stayed high while a read of more than 32 lines of 32 bytes delivered, or a shorter one that crossed 4 KiB. Fixed in the framework: `BUSY` now rises only for a command [S]. The plain port, `ddr_axi4`, never did this for a client with one command at a time |
 
 **The rules that follow:**
 
 1. Hold `RD` or `WE`, the address and the data until a clock with `BUSY` low. That clock is the only acceptance.
 2. Take read data on `DOUT_READY` alone.
-3. Make `RD` and `WE` from registers. With the corrected `ddr_ll`, `BUSY` depends on them in every state, so a `WE` made
+3. Make `RD` and `WE` from registers. With `ddr_ll`, `BUSY` depends on them in every state, so a `WE` made
    from `BUSY` without a register is a loop.
 4. For a stream with a deadline, keep more data ahead than the longest wait. At 8 bytes every 3 µs, a wait of 28.5 µs is
    10 words.
@@ -296,11 +301,11 @@ The menu's reset of a core is not a reset of its memory port.
   its end, with byte enables 0 if the data is no longer wanted. A client that writes single words cannot cut one.
 - **Words already asked for still come** after a core reset. Count them and throw them away, or do not reset the counter.
 - **A read that waits must not be dropped** behind `de25_ddram_split`, which goes on waiting for its answer. In Minimig a
-  reset during such a read stopped every later fast-RAM read until the core was loaded again [S; fixed in the port, not in
-  the release].
-- The published `de25_ddram_split` hides words that are owed when its `rst` is active, so a machine without a reset waits
-  for ever. A corrected one, which counts through a reset, is written and simulated. Its `rst` takes the shell's `RESET`,
-  never the menu's.
+  reset during such a read stopped every later fast-RAM read until the core was loaded again [S; fixed since
+  `de25-minimig-20261225`].
+- `de25_ddram_split` before 2026-12-24 hid words that were owed when its `rst` was active, so a machine without a reset
+  waited for ever. The current one counts through a reset [S]. Its `rst` takes the shell's `RESET`, never the menu's. With
+  `rst` tied to 0, a warm reboot that loses words blocks the other port for good.
 
 ### 7.3 Order
 

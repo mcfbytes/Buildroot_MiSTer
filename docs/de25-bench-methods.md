@@ -3,7 +3,7 @@
 How a core is loaded, measured and photographed on the bench board without a logic analyser.
 Everything here runs from a shell on the board next to Main.
 
-**Status, 2026-12-23.** The rules (§1) and the methods are in use. They were worked out on the PSX port
+**Status, 2026-12-28.** The rules (§1) and the methods are in use. They were worked out on the PSX port
 (2026-12-04 and 12-05), and its readings are the examples; nothing in them is specific to that core. The probe macro of
 §3 is not in the framework's main branch: take it from the public Template_MiSTer branch `de25-framework-diag`.
 
@@ -23,6 +23,8 @@ in full (§6).
 | **Count the loads.** After asking for a core, check that the kernel log has exactly one new `loaded in N ms` line, and wait about 10 s before the first register read. | Main can load again on its own (it did twice on 2026-12-05, 25 ms and 36 s after the load that was asked for). A reading taken across two loads describes neither. |
 | **Use `devmem` only inside the DDR aperture**, CPU `0x9E00_0000` to `0xBFFF_FFFF`, with the full 8-digit address. | That range is memory, so it is safe even during a load. A mistyped address, or a fabric window at the wrong moment, panics the kernel. |
 | **A reading is not trusted until a second, independent number agrees.** | The first clock probe of the PSX port reported 96 MHz for a clock that ran at 19.85 MHz (§3.3). |
+| **Say what was loaded before.** The SDRAM keeps its contents over a core load and a reboot. | A fault can come and go with the core that ran before. TI-99/4A gave a cyan screen after a Mega Drive game and its title at the next start (2026-12-25). The Menu clears the SDRAM at its start since `de25-menu-20261226`; loading core after core does not. |
+| **Do not dump the whole LW window.** Leave out `0x2001_8000` to `0x2001_87FF`. | In a core with the serial port (`SHELL_CAPS` bit 10) a read there takes a byte from the port. |
 | **Bench logic sits under one macro, `MISTER_DE25_PROBE`.** | The clean build is then the same source with the macro off, and nothing has to be removed by hand. |
 
 `de25-fpga-load` refuses a load while another process has a fabric window mapped, but it can
@@ -37,13 +39,17 @@ echo "load_core /media/fat/_Console/PSX_TEST.rbf" > /dev/MiSTer_cmd
 dmesg | grep 'de25-fpga-load' | tail -2
 ```
 
-- **The manifest must be beside the bitstream, with the same base name.** Without it Main loads
-  the core, logs `the core stays dark: no manifest`, does not release the fabric, and loads the
-  Menu again.
+- **The manifest must be beside the bitstream, with the same base name.** Its `rbf` field names the bitstream. Without
+  it Main loads the core, logs `the core stays dark: no manifest`, does not release the fabric, and loads the Menu
+  again.
 - **Check the pair on the build host before copying:** `package/de25-menu-core/check-core.py
   <rbf> <json> <HPS IO hash of the flash image>` must exit 0. A core built against another HPS
   IO hash is refused by the SDM, and a refusal can hang the kernel's service layer
   ([`de25-fabric-interface.md`](de25-fabric-interface.md) §3).
+- **A core that does not start** says why in two shell words, in shells since 2026-12-24: `DDR_STAT` (`0x2001001C`,
+  PLL locks) and `CRAM_STAT` (`0x20010020`, the fabric memory). The bits are in the framework's
+  [DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#when-a-core-does-not-start).
+  Read them only after the load has ended (§1).
 - **A dark core is safe to read.** Its shell answers every address outside its own page with
   `0xDEADBEEF`. A core in the middle of a load is not (§1).
 - **Keep Main's stderr on the card** during a bench session. A file in `/tmp` is lost with the
@@ -245,5 +251,6 @@ release builds included. It keeps its mapping and checks for a load in the same 
 | `scanstat -c ...` | first clears the two sticky bits of `STATUS` and the read-timing words |
 | `scanstat -f seconds` | a flip log: every change of `BASE` with the time and the frames since the change before it. Two changes inside one frame are flagged, because the first of them is never shown |
 
-A healthy block counts the output mode's frame rate (60 at 1080p60), keeps `DDR_STAT` at `0x00060000` on a core that uses
-both DDR ports, and never sets `STATUS` bit 1.
+A healthy block counts the output mode's frame rate (60 at 1080p60), keeps the low 19 bits of `DDR_STAT` at `0x60000`
+on a core that uses both DDR ports (the bits above are the PLL report, 0 in shells before 2026-12-24), and never sets
+`STATUS` bit 1.

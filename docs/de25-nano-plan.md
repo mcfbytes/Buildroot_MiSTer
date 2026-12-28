@@ -21,12 +21,13 @@ layout is in the README's "Building it yourself". Governing decision:
 
 ---
 
-## What became of it (2026-12-23)
+## What became of it (2026-12-23, checked again 2026-12-28)
 
-**The phases.** D0 (research) and D1 (guards) were done in 2026-08 and 09. D2 (bring-up) gave a login
-on 2026-11-24 and the MiSTer menu on 2026-12-04. The gate in front of D3, "an upstream framework
-exists", was lifted by ADR 0036: the framework and the core ports were made in forks
-([`de25-framework-docs.md`](de25-framework-docs.md)). Upstream MiSTer has not adopted the board.
+**The phases.** D0 (research) and D1 (guards) were done in 2026-08 and 09. D2 (bring-up) gave a login on 2026-11-24
+and the MiSTer menu on 2026-12-04. The gate in front of D3, "an upstream framework exists", was lifted by ADR 0036:
+the framework and the core ports were made in forks and in one repository for 64 further cores
+([`de25-framework-docs.md`](de25-framework-docs.md)); the test card of 2026-12-26 carries 71 cores. Upstream MiSTer
+has not adopted the board.
 
 **The big unknowns of §7, answered.** A full load takes about 2.1 s for a 1.58 MB core and needs no
 signed bitstream ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §12). Core and Linux share the
@@ -42,7 +43,7 @@ HPS's DDR through one FPGA port with a reserved window
 | DP-3 A/B rootfs | not built |
 | DP-4 64-bit userland | done |
 | DP-5 crypto extensions | enabled in the kernel, 2026-12-04 (`9e6a675`) |
-| DP-6 real-time and CPU layout | open. The DE10's CPU pinning scripts are not shipped on the DE25 (`ae31331`) |
+| DP-6 real-time and CPU layout | open. The CPUs run at their rated speeds, with a cpufreq driver, since 2026-12-24 ([`de25-cpu-clocks.md`](de25-cpu-clocks.md)). The DE10's CPU pinning scripts are not shipped on the DE25 (`ae31331`) |
 | DP-7 KVM | not pursued; the kernel is built without it |
 | DP-8 native update mechanism | open. No DE25 updater exists yet, on either route |
 | DP-9 loading and signalling | cores load through the kernel's FPGA manager from a small module, without overlays; signalling uses `/dev/mister` UIO nodes. Patch `0045` is carried, `0043` and `0044` are not ([`de25-fpga-reconfig.md`](de25-fpga-reconfig.md) §8) |

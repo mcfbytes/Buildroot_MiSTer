@@ -5,12 +5,13 @@ of Quartus Prime Pro, what differs on the board, and the debugging method. It wa
 between 2026-12-02 and 2026-12-21: NES, PSX, SNES, N64, Minimig (Amiga) and MemTest, moved from the DE10-Nano
 (Cyclone V, Quartus 17.0.2) to the DE25-Nano (Agilex 5, Quartus Prime Pro 26.3).
 
-**Status, 2026-12-24.** Every core below is a pre-alpha test build. Section 6 lists the releases and what each has
-been tested for. The rows marked READ and most rows marked SIM come from a larger set of new ports made since. Those
-ports have not been built with Quartus or run on a board, unless a line says so. This is the maintained copy. The
-Template repository has an earlier copy,
-[docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md), without the
-reading order, the Minimig row and the later corrections.
+**Status, 2026-12-28.** Every core below is an early test build. Section 6 lists the releases and what each has been
+tested for. Since these six, 64 more cores were ported. They live in
+[MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) and are on the test card of 2026-12-26. All were
+built with Quartus and met timing, and most were only seen to start (BOARD). The rows marked READ and most rows marked
+SIM come from them. This is the maintained copy. The Template repository has an earlier copy,
+[docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md),
+without the reading order, the Minimig row and most of the later corrections.
 
 **Neighbours:** [the DE25 overview](de25-nano-overview.md) (the board and its boot chain),
 [the framework's own documents](de25-framework-docs.md), and the documents in the table below.
@@ -34,7 +35,7 @@ to change until the core is released.
 | 7 | Check the port with free tools before the first Quartus run | [de25-simulation.md](de25-simulation.md): which simulators work, benches that prove something, the checklist |
 | 8 | Make the core compile, then read the reports before you trust the image | sections 1 and 2 here; [de25-synthesis-differences.md](de25-synthesis-differences.md) if the core has VHDL |
 | 9 | Run it on the board. If the picture is black, follow section 4 | section 4 here; [de25-bench-methods.md](de25-bench-methods.md) |
-| 10 | Release: image and manifest, a dated list of what was tested, then a line in `package/de25-cores` | step 13 of the checklist; [de25-sdcard.md](de25-sdcard.md) |
+| 10 | Release: image and manifest, a dated list of what was tested, the port in its repository, then a line in `package/de25-cores` | step 13 of the checklist; [de25-sdcard.md](de25-sdcard.md) |
 
 Read when needed: [de25-fabric-interface.md](de25-fabric-interface.md) (the shell's registers and the ARM side's
 rules), [de25-si5332-overview.md](de25-si5332-overview.md) (the clock chip behind `vsync_adjust=2`),
@@ -44,17 +45,17 @@ Three decisions are cheap before the first line of RTL changes and expensive aft
 
 - **The clocks.** Four outputs per core PLL, one cascade per project, no run-time retune of a core clock.
 - **The memories.** The board has two DDR memories: the HPS DDR (`DDRAM`), shared with Linux and the scaler, and the
-  fabric LPDDR4 (`DDRAM2`), the core's own. With the plain port a single read costs more than twice what it costs on the
-  DE10, on either. Work out the core's deadline for
-  one read ([de25-ddr-latency.md](de25-ddr-latency.md)). N64 was ported without this check, and its CPU waits longer
-  than the DE10's as a result.
+  fabric LPDDR4 (`DDRAM2`), the core's own. With the plain port a single read costs more than twice what it costs on
+  the DE10, on either. Work out the core's deadline for one read ([de25-ddr-latency.md](de25-ddr-latency.md)). N64 was
+  first ported without this check, and the CPU of its first releases waited longer than the DE10's as a result.
 - **The fit.** The device has 46,800 ALMs, and the shell and the link take 11.7K to 13.2K of them (section 3.4). SNES
-  ships at 97 %.
+  and PSX ship at 96 %.
 
 Evidence marks: **BOARD** (seen on one DE25-Nano at room temperature), **COMPILE** (a Quartus report), **SIM** (a
 bench), **READ** (found by reading source; nothing was run), **CALCULATED** (worked out from the figures named),
 **NOT SHOWN** (none of these). Commits are short SHAs in the named repository: Template (Template_MiSTer), and the
-mcfbytes forks NES_MiSTer, PSX_MiSTer, SNES_MiSTer, N64_MiSTer, Minimig-AGA_MiSTer and MemTest_MiSTer.
+mcfbytes forks NES_MiSTer, PSX_MiSTer, SNES_MiSTer, N64_MiSTer, Minimig-AGA_MiSTer and MemTest_MiSTer. A core named with
+"its notes" is in MiSTer-de25-ports, `cores/<Core>/files/de25/NOTES.md`.
 
 ## Contents
 
@@ -76,6 +77,8 @@ mcfbytes forks NES_MiSTer, PSX_MiSTer, SNES_MiSTer, N64_MiSTer, Minimig-AGA_MiST
 - **Prove the DE10 build unchanged at every edit.** Guard DE25 text under `MISTER_DE25`, keep the DE10 text under
   `ifndef`, and run the core's `de10_same` check. Where a rewrite must be unconditional, show that Quartus 17
   builds the same logic from it.
+- **Assume nothing about memory at the start.** The SDRAM keeps the last core's data over a load, and a register that
+  Quartus moved into a block RAM has no known start value (sections 2.12, 3.1).
 - **On the board, read before guessing.** Shell status words, a debug word on the core's own overlay, one A/B
   build that moves one memory path, and `devmem` inside the DDR aperture found the N64 fault in one night.
 
@@ -90,7 +93,8 @@ In order. Each step names where its rule is written and what went wrong when a p
    core's own files out of every later sync: `de25/core_mhz` (or `core_up`), `de25/files_de25.qip`,
    `de25/rtl/pll.sv` and `de25/sdc_disposition`. Run `de25/tools/fetch-baseline.sh` once per tree. The baseline is
    gitignored, so a fresh worktree needs it again. First check what the core itself had changed in `sys/`: the import
-   removes it (section 2.14).
+   removes it (section 2.14). Write the DE10 project's name in `de25/de10_revision`: `port-check.py` needs it. An
+   import overwrites `de25/tools/fwdref16788.allow`, so put the core's own lines back.
 3. **Write the revision.** Copy `Template_DE25.qpf` and `.qsf` as `<core>_DE25.*`
    ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#what-a-core-must-do), "The project"). Then:
    - Keep `VERILOG_INPUT_VERSION SYSTEMVERILOG_2005` (section 2.11).
@@ -158,8 +162,8 @@ In order. Each step names where its rule is written and what went wrong when a p
    - A core with heavy DDR traffic moves it to `DDRAM2`, the fabric-side LPDDR4
      ([DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#a-second-ddr-port-ddram2-the-fabric-side-lpddr4)).
    - Both are slow for single reads: 457 ns for 32 bytes on the HPS DDR and 409 ns on the fabric LPDDR4 with the plain
-     port, against 172 ns on the DE10 (BOARD). The
-     framework has an optional faster port, `ddr_ll`, off by default and in no released core
+     port, against 172 ns on the DE10 (BOARD). The framework has an optional faster port, `ddr_ll`, off by default.
+     N64, PSX, Minimig, 3DO, CDi and X68000 use it on `DDRAM2` since their releases of 2026-12-25
      ([de25-ddr-latency.md](de25-ddr-latency.md)).
    - `de25_ddram_split` keeps every region the host writes or reads in `DDRAM`: savestate slots, ROM fastload, IPL.
      PSX moved its video RAM and N64 its RDRAM.
@@ -174,17 +178,19 @@ In order. Each step names where its rule is written and what went wrong when a p
     text under `` `ifndef ``, then run the core's `de10_same` check (section 2.13).
 11. **Run the gates** ([de25/README.md, "Build"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md#64-build)). `de25/tools/build.sh` stops on most
     of these:
-    - Before the compile: `port-check.py --pre` (SDC disposition, `emu` ports, PLL paths) and
+    - Before the compile: `port-check.py --pre` (SDC disposition, DE10 macros, `emu` ports, PLL paths) and
       `lint-a5.sh --strict`.
     - After ipgen: every PLL reads "Able to implement PLL with user settings".
     - Reports step:
       - any Warning 16788 not listed in `de25/tools/fwdref16788.allow` fails the build;
       - `<rev>.powerup.txt` lists the initial values synthesis ignored;
+      - `<rev>.addrreg.txt` lists block RAMs that took in their read pointer. It stops nothing: read it (section 2.12);
       - `port-check.py --post` checks the SDC patterns and placed PLLs;
       - `lint-a5.sh` checks (P) sites, (T) the `HDMI_TX_CLK` phase and (U) the video PLL inputs.
     - The HPS IO hash is parsed from the image and must be `DF9589F2…` at `0x6A374`; any other value means a pin or
-      PLL moved. The build prints it, and stops on a wrong one only when `DE25_EXPECT_HPS_IO_HASH` is set. Set it.
-    - Failed timing does not stop the build: it exits 3. Read the timing summary yourself.
+      PLL moved, and the build stops. (Before the framework of 2026-12-24 it stopped only when `DE25_EXPECT_HPS_IO_HASH`
+      was set.)
+    - Failed timing does not stop the build: it exits 3, from every `--from` step. Read the timing summary yourself.
     - Run at most two DE25 builds on one machine (`DE25_BUILD_SLOTS`, default 2). More than that once exhausted
       the build host's memory.
 12. **Read the first fit before the board.** Compare the ALM count with the estimate. SNES fit 1 used 26,263 ALMs
@@ -194,12 +200,15 @@ In order. Each step names where its rule is written and what went wrong when a p
     - the PLL table: the frequency that was made, not the one asked for;
     - the SDC messages: no pattern that matched nothing, no clock without a constraint (section 2.9);
     - the pin table: input, output and output-enable registers in the I/O cell for all 16 `SDRAM_DQ` pins.
-13. **Ship.** The image and its manifest go to `_Console/<CORE>_YYYYMMDD.rbf` and `.json` on the card (`_Computer`
-    or `_Utility` where that fits), with one base name. Publish them as a GitHub pre-release of the core's
-    repository, then add one line to `DE25_CORES_LIST` in `package/de25-cores/de25-cores.mk` and the files' hashes to
-    `de25-cores.hash` ([de25-sdcard.md](de25-sdcard.md)). The package checks the HPS IO hash of every image. The core's
-    README gets a DE25 section: clocks with ppm, memory, what is missing against the DE10, and board runs with
-    dates.
+13. **Ship.** The image and its manifest go to `_Console/<CORE>_YYYYMMDD.rbf` and `.json` on the card (`_Computer` or
+    `_Utility` where that fits), with one base name. The manifest's `rbf` field names the image. Publish them as a
+    GitHub pre-release, in the core's own fork or in
+    [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports). That repository keeps a port as patches and
+    new files against one upstream commit, and `./port check` rebuilds and compares every tree. Then add one line to
+    `DE25_CORES_LIST` in `package/de25-cores/de25-cores.mk` and the files' hashes to `de25-cores.hash`
+    ([de25-sdcard.md](de25-sdcard.md)). The package checks the HPS IO hash of every image. The core's README, or its
+    `de25/NOTES.md`, gets a DE25 section: clocks with ppm, memory, what is missing against the DE10, and board runs
+    with dates.
 
 ## 2. Quartus Prime Pro against Quartus 17
 
@@ -219,6 +228,7 @@ Each trap below built on Quartus 17 and failed, or built different logic, on Qua
 | 2.10 | VHDL input version | none | (rule) |
 | 2.11 | Verilog input version | Error 16959 | Template |
 | 2.12 | the rest, in one table | various | all |
+| 2.12 | a negative decimal constant; a RAM that takes in its read pointer | none; Warning 20223 | Mega Drive, CDi (BOARD) |
 | 2.14 | a framework import that removes a core's own change in `sys/` | none | several new ports (READ) |
 | 2.15 | RAM shapes Agilex 5 does not have | Info 276007 and others | PSX, SNES, N64, new ports |
 
@@ -397,6 +407,11 @@ file, so every file that uses `SSREG_*` names imports `regs_savestates` itself (
 | a frequency the PLL cannot make | none that stops the build: it makes the nearest | read the PLL table | the framework's PLL guide |
 | `array (ENUM'range)` over an enumeration | refused | `array (ENUM)` | NES 1e995b4 |
 | an integer that can be negative given to a `NATURAL` operand | none: Pro drops the sign bit | vector arithmetic | PSX 6fa3daa; [de25-synthesis-differences.md](de25-synthesis-differences.md) |
+| a negative decimal number in a parameter or constant (`-1.98 * 24'h200000`) | none, or an internal error: Pro loses low bits | make the number positive before the conversion, as `sys/iir_filter.v` does. `lint-a5.sh` (R) refuses such a number | a loud hiss in the Mega Drive (BOARD); [de25-synthesis-differences.md](de25-synthesis-differences.md#negative-decimal-numbers) |
+| a register that only addresses a block RAM: Pro moves it into the RAM, and its value at the start is then unknown | Warnings 20223, 276020 | a reset, or `(* ramstyle = "logic" *)` on the array. The simulation of the text cannot show it; `<rev>.addrreg.txt` marks such a RAM as HELD | CDi: no picture from a disc in its first build (its notes) |
+| an array read without a clock, declared inside a `generate` loop | Warnings 24257, 24136: built from registers | put the array in a module of its own | SuperCassetteVision, 3DO, Apple IIgs (their notes) |
+| one variable assigned with `=` and `<=` in one `always` block | Error 13361 | a second variable for the new value; do not only change the `=` | the framework's lint (E), measured on small modules |
+| an assignment above an asynchronous reset's test; a net named `NULL` | Errors 13224, 25542 | move it; rename it | the same |
 
 The row about `NATURAL` operands is silent, like 2.5 and 2.6: Pro builds *different logic* from text both tools accept.
 On PSX it skipped
@@ -433,7 +448,7 @@ comparing the cores' `sys/` with the Template's history (READ, nothing was built
 
 | Core | What its own `sys/` had | What is lost without it |
 |---|---|---|
-| Apple-IIgs | `hps_io.sv` reports more than 7 disk slots | the mount of an eighth image arrives as the first slot's, so a write could go to the wrong image |
+| Apple-IIgs | `hps_io.sv` reports more than 7 disk slots | the mount of an eighth image arrives as the first slot's, so a write could go to the wrong image. In the framework since 2026-12-24 |
 | C128 | an extra clock port in `emu_ports.vh` and `sys_top.v` | the DE10 build |
 | Vectrex | a clock pattern in `sys_top.sdc` | a constraint |
 | MSX | a register for timing in the scaler | timing margin |
@@ -516,8 +531,15 @@ What generalises:
   DE10 controllers wait a few µs and send fewer refreshes, NES and SNES among them, and both run (BOARD). It is a departure
   from the sheet, not a known failure.
 - **LOAD MODE needs the bank address at 0.** Another value selects another register. A controller that starts again later
-  can still have an old bank address on the pins. MemTest did ([de25-addon-sdram.md](de25-addon-sdram.md)); its fix is not in
-  the release.
+  can still have an old bank address on the pins. MemTest did ([de25-addon-sdram.md](de25-addon-sdram.md)); fixed in
+  `de25-memtest-20261225`.
+- **The SDRAM keeps its contents over a core load** and over a reboot. A core that reads a word before it writes it
+  finds the last core's data. On 2026-12-25 the TI-99/4A showed a plain cyan screen after a Mega Drive game: one word
+  of old data started its screen saver at once (BOARD for the screen, SIM for the cause; its notes). The Menu core
+  clears both chips since 2026-12-26, but a core loaded straight after another still finds old data. A core that needs
+  a value has to write it.
+- **Most phases of the 64 new ports are computed, not swept.** Their notes name the values to try. A core that starts has
+  shown that its phase works on one board at room temperature, not that it is in the middle of the window.
 - **Auto-precharge before tRAS.** SNES asks for it 2 clocks after ACTIVE, 23 ns against 42. It works only if the chip holds
   the precharge back by itself, and the data sheet does not say that it does. SNES runs clean this way (BOARD). An explicit
   PRECHARGE after tRAS avoids the question.
@@ -550,14 +572,23 @@ The two DDR memories are kept apart in
 - **`DDRAM2` is not in the aperture.** The host reaches it only through the slow bridge window (33 MB/s writing,
   17 MB/s reading), and only in a build with `MISTER_DE25_DDRAM2_CPU`. Keep the host's regions in `DDRAM`.
 - **Calibration.** `DDRAM2` calibrates at every core load, in 1.19 s. The shell holds the core in reset until then,
-  and the host waits for `SHELL_STAT` bit 3 (ready) or bit 4 (failed) before a cart load. About 2 loads in 100 of the cores
-  with `DDRAM2` gave neither (BOARD): [de25-fabric-lpddr4.md](de25-fabric-lpddr4.md#a-start-that-never-ends).
+  and the host waits for `SHELL_STAT` bit 3 (ready) or bit 4 (failed) before a cart load. About 2 loads in 100 of the
+  cores with `DDRAM2` gave neither (BOARD, 2026-12-24, before the framework got a guard that starts `pll_ddr` again):
+  [de25-fabric-lpddr4.md](de25-fabric-lpddr4.md#a-start-that-never-ends).
 - **The scaler shares `DDRAM`'s port** and has priority. A core with a framebuffer of its own, or the Menu at 1080p,
   needs the scaler's burst size right (the Menu's `MENU_CORE`, section 1).
 - **Reads are slow, writes and bandwidth are not.** One 32-byte read, asked for and answered, takes 172 ns on the
   DE10, 457 ns from the HPS DDR and 409 ns from the fabric LPDDR4 here (BOARD 2026-12-22, plain ports). A core with
   prefetch and long
   bursts does not notice; a CPU that waits for each cache line does ([de25-ddr-latency.md](de25-ddr-latency.md)).
+- **The host's link is slower than the DE10's, and some cores notice.** A 512-byte block takes about 1.4 ms on the serial
+  link with 8-bit words, against 0.27 ms on the DE10 (CALCULATED, never measured). Two faults came from it:
+  - `sys/sd_card.sv` took the end of an old read-ahead for the next command's data. TS-Conf failed with an SD error
+    (BOARD). Fixed in the framework on 2026-12-25; a private copy of the file still has the fault.
+  - A floppy or tape with a deadline can come too late. Several ports hold the virtual disk until the block is there.
+- **A mount or a file must not arrive during the start-up reset.** A mount is one pulse, and a core that clears its
+  "there is a card" bit in reset forgets it. ZXNext lost its boot card this way (BOARD). Since 2026-12-25 the shell
+  sets `SHELL_STAT.released` only after the 40 ms start-up hold, and a host waits for that bit.
 - More: [de25-memory-interfaces.md](de25-memory-interfaces.md).
 
 ### 3.3 Clocks
@@ -567,7 +598,7 @@ The IOPLLs are Integer-N: 50 MHz × M ÷ (N × C), fixed at compile time
 
 | Core | Core clocks | Video clock | Not built |
 |---|---|---|---|
-| NES | 85.909091 MHz, the DE10's rate | from the core clock | the PAL clock retune |
+| NES | 85.909091 MHz, the DE10's rate; PAL 79.807692 MHz, +32 ppm (second PLL, four selectors), in `de25-nes-20261226` | from the core clock | — |
 | SNES | 85.909091 / 21.477273 MHz, +0.13 ppm | from the core clock | PAL retune |
 | PSX | 33.868802 MHz ×1, ×2, ×3, +0.05 ppm (`core_up`; BOARD: within 0.01 ppm of the counters) | NTSC +0.13 ppm; PAL +32 ppm (second PLL, selector) | fast-forward |
 | N64 | 62.5, 93.75, 125 MHz, exact | NTSC 48.681973 MHz, +3.18 ppm (`vid_casc` from `clk_1x`); PAL 49.655172 MHz, −27.34 ppm; MPAL 48.627451 MHz, −17.91 ppm (built after T20) | — |
@@ -586,20 +617,24 @@ The IOPLLs are Integer-N: 50 MHz × M ÷ (N × C), fixed at compile time
 
 ### 3.4 Fit and timing
 
-The device has 46,800 ALMs, 358 M20K, 188 DSP blocks and 11 IOPLLs (the DE10 has 41,910 ALMs). The shell and the
-link take what the fit gives outside `emu` (COMPILE): Menu 11,833 ALMs, MemTest 11,684, SNES 12,906, NES 13,151, and N64
-14,467 with `DDRAM2`. Plan with 12K to 13K, and up to 2K more for `DDRAM2`. (Earlier versions of this page said 10K.)
+The device has 46,800 ALMs, 358 M20K, 188 DSP blocks and 11 IOPLLs (the DE10 has 41,910 ALMs). In the builds before
+2026-12-24 the shell and the link took what the fit gives outside `emu` (COMPILE): Menu 11,833 ALMs, MemTest 11,684,
+SNES 12,906, NES 13,151, and N64 14,467 with `DDRAM2`. Plan with 12K to 13K, and up to 2K more for `DDRAM2`. (Earlier
+versions of this page said 10K.)
 
 | Core | ALMs | M20K | DSP | PLLs | Worst setup slack, core clock | `hdmi_tx_clk` setup slack |
 |---|---|---|---|---|---|---|
-| SNES (release) | 45,540 (97 %) | 290 | 49 | 5 | +0.421 ns | +0.019 ns |
-| N64 (release) | 44,060 (94 %) | 212 | 82 | 8 | +0.826 ns | +0.169 ns |
-| PSX (r2, with `DDRAM2`) | 44,236 (95 %) | 317 | — | — | — | +0.083 ns |
-| Minimig (release) | 40,791 (87 %) | 264 | 57 | 8 | +1.242 ns | +0.155 ns |
-| NES (route A) | 38,284 (82 %) | — | — | — | — | — |
-| MemTest (before route A; a route-A fit is 12,533, 27 %) | 9,739 (21 %) | — | — | — | — | — |
+| SNES | 44,997 (96 %) | 290 | 49 | 5 | +0.692 ns | +0.019 ns |
+| PSX | 44,841 (96 %) | 319 | 86 | 9 | +2.178 ns | +0.173 ns |
+| N64 | 44,256 (95 %) | 206 | 82 | 9 | +0.535 ns | +0.284 ns |
+| Minimig | 40,425 (86 %) | 256 | 57 | 8 | +1.267 ns | +0.169 ns |
+| NES | 37,175 (79 %) | 122 | 79 | 6 | +4.786 ns | +0.284 ns |
+| MemTest | 11,805 (25 %) | 46 | 35 | 7 | +3.641 ns | +0.488 ns |
+| Menu | 11,896 (25 %) | 58 | 38 | 5 | +3.965 ns | +0.230 ns |
 
-(COMPILE. A dash: not read for this page.)
+(COMPILE: the fit and timing summaries of the images released on 2026-12-25 and 26, on the framework of 2026-12-26.)
+
+The other ports go from 13,660 ALMs (Apple I) to 42,269 (Apple IIgs, 90 %), by the figures in their notes.
 
 - **The HDMI output path is the tightest** in every big core. It is the shell's, and the framework constrains its
   phase window (lint (T)). A core that pushes the fit can push it negative.
@@ -612,11 +647,13 @@ link take what the fit gives outside `emu` (COMPILE): Menu 11,833 ALMs, MemTest 
   6. last, the core's own memory layout.
   
   PSX ships some of these.
-- **Seeds.** No DE25 qsf sets `SEED`; every shipped image is the default seed. Both timing failures came from a real
-  path, and each was fixed at its cause:
+- **Seeds.** One of the released cores' project files sets `SEED`, the C128's, and its notes say it did not need it.
+  The timing failures came from a real path or a wrong constraint, and each was fixed at its cause:
   - SNES fit 2 failed by −1.110 ns from `rbuf`, the DQ input register, into the 65C816s. A multicycle on `rbuf`
     alone matches the DE10's `set_max_delay` (SNES 1e6815a, `SNES_DE25.sdc:33-38`).
   - N64 fit 3 was the cascade reference above.
+  - C128 missed four skew bounds. The analyser compared bits launched by two clocks that never run together. Declaring
+    them exclusive gave the same fit 0.83 ns of skew against a bound of 5 (its notes).
   
   One PSX probe variant tried seed 2. Read the 20 worst paths per clock before trying a seed.
 - **Debug variants may miss timing.** N64's first debug build missed hold by 0.09 ns and was still a usable bench
@@ -629,14 +666,15 @@ link take what the fit gives outside `emu` (COMPILE): Menu 11,833 ALMs, MemTest 
 | Analog video, S/PDIF, ALSA from Linux | none in the framework | leave the options out |
 | User port (SNAC, MT32-pi, an external IEC drive) | none | hide the option **and** force its saved setting off: a config file from a DE10 can still switch it on |
 | Second SD card | none | the image path through Main stays |
-| Serial port to Linux | not connected | the core's `UART_CTS` and `UART_DSR` read 0, which means "ready": a core that looks for a modem finds one (READ) |
+| Serial port to Linux | not usable yet. The framework has one in the fabric, `MISTER_DE25_UART`, and 11 ports are built with it. The kernel's part is not in this repository | without the macro `UART_CTS` and `UART_DSR` read 1, no modem. The framework before 2026-12-24 gave 0, "ready" |
 | ADC, for cassette input | **there is one**, a TI TLA2518 on the FPGA's pins, at the 2x5 header J5 | see below |
-| LEDs | eight, lit by a 0 | the published framework drives them the DE10's way, so they are inverted (READ in the board manual) |
+| LEDs | eight, lit by a 0 | the framework drives them the DE10's way, so they are inverted (READ in the board manual and the framework's source) |
 
-**The ADC.** The published framework ties `ADC_BUS` off and its guide says the board has none. That is wrong. A DE25 body of
-`sys/ltc2308.sv` with the same ports is written and passes its bench (SIM). It is not published, built or run on a board. For
-someone who wants to prepare hardware: J5 pin 2 is the tape signal, through about 1 kΩ; pin 10 is ground; **pin 1 is 5 V
-and must stay open**; the input must never go above 3.4 V, where the DE10's takes 4.1 V.
+**The ADC.** `sys/ltc2308.sv` has a DE25 body with the DE10's ports, in the published framework since 2026-12-24. It
+passes its bench (SIM), and ports with tape input are built with it. No tape has been read on a board. The wiring is
+in [DE25-ADC.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-ADC.md): J5 pin 2 is the
+tape signal, through about 1 kΩ; pin 10 is ground; **pin 1 is 5 V and must stay open**; the input must never go above
+3.4 V, where the DE10's takes 4.1 V.
 
 ## 4. The debugging method that worked
 
@@ -718,17 +756,37 @@ Pitfalls that cost time:
 - **Route A's pixel clock** follows the `0x20` frames of a Main that sends route A's PLL words: v0.7.5 and later. With
   an older Main the picture stays at 148.5 MHz ([DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md#2-what-the-host-sends-the-0x20-frame)).
 
+- **Wait for `SHELL_STAT.released`** before the first mount or file (section 3.2).
+
 ## 6. The cores
 
-The releases are the ones pinned in `package/de25-cores` on 2026-12-23. The latest published card,
-`de25-test-20261218`, has NES, PSX, MemTest and ZX-Spectrum; SNES, N64 and Minimig were pinned after it.
+`package/de25-cores/de25-cores.mk` pins 71 cores, and the test card `de25-test-20261226` has them all: the six below,
+ZX-Spectrum, and 64 from MiSTer-de25-ports (6.2). Not on the card: Saturn, ao486, Atari 800 and 5200. Some core files
+allow non-commercial use only; each repository's licence text says which.
 
-| Core | DE25 release | What it needed beyond the framework | Fit | Board status |
+### 6.1 The cores with a repository of their own
+
+The current releases are of 2026-12-25 (NES: 2026-12-26), on the framework of 2026-12-26. What their release notes say was
+tried on the board:
+
+| Core | Current release | New in it | Tried on the board |
+|---|---|---|---|
+| NES | `de25-nes-20261226` | upstream ea77728; saves without opening the menu; PAL clocks; right filter coefficients for the Famicom Disk System | starts, sound, controls, saves |
+| SNES | `de25-snes-20261225` | upstream 03fd652; saves without opening the menu; a read-ahead and a write queue for savestates and MSU-1 | starts, sound, controls |
+| PSX | `de25-psx-20261225` | video RAM through the low-latency port | starts, sound |
+| N64 | `de25-n64-20261225` | low-latency port; Drawing Speed is Console by default | starts, sound, controls |
+| Minimig | `de25-minimig-20261225` | fast RAM through the low-latency port; a warm reboot during a memory access no longer blocks the core | starts |
+| MemTest | `de25-memtest-20261225` | bank address 0 for LOAD MODE | runs, without errors |
+
+The next table is the record of the first releases: what each port needed, and what was tested on **those** images. It is
+not recorded that the deeper tests were repeated on the current ones.
+
+| Core | Earlier releases | What it needed beyond the framework | Fit then | Board status then |
 |---|---|---|---|---|
 | NES | `de25-nes-20261216` (route A); first `de25-nes-20261208` | tRCD 2 at 208 degrees, ch2 gate, registered requests (3.1); Pro legality edits, unguarded (2.3, 2.5, 2.11, 2.12); `pll_ddr` kept off the SDRAM pads (section 1, step 6) | 38,284 ALMs (82 %) | BOARD: SMB1 and SMB3 2026-12-04; Castlevania past the first boss on the tRCD build; fresh-card test 2026-12-08; the route-A release plays at 720p60 and 1080p60, 2026-12-16. On that release NOT SHOWN: battery saves, PAL |
 | PSX | `de25-psx-20261215` (f96aaae, route A); first `de25-psx-20261206` | NATURAL sign-loss rewrites (2.12); RAM forms incl. lane and split forms (section 1, step 7); SDRAM request edge, CL2 (3.1); video RAM in `DDRAM2`; PAL second PLL; `core_up` cascade | 44,236 ALMs (95 %), r2 | BOARD: Symphony of the Night with savestates and memory card 2026-12-06; FMV and save on a fresh card 2026-12-08. Route-A release: loads, every PLL locks, clocks counted, `vsync_adjust=2` follows the core's frame rate (2026-12-15). On that release NOT SHOWN when it was published: a game played, savestates, PAL |
 | SNES | `de25-snes-20261218` (7ed91c4) | 13458, 13356, 13630, two 13825s, eight undriven nets, the DSP-1's `std_logic` generic (2.1-2.6); `rbuf` multicycle (3.4); SDRAM unchanged | 45,540 ALMs (97 %) | BOARD 2026-12-18: Super Mario World, Super Mario RPG (SA-1), Star Fox (GSU), Mega Man X2 (CX4), Super Mario Kart (DSP-1). PAL NOT SHOWN |
-| N64 | `de25-n64-20261220` (83ab517); first `de25-n64-20261219` | RAM forms with the data-cache relay; RDRAM in `DDRAM2` with split and posted writes; VCLK cascade, PAL and MPAL PLLs; 17821, 19252, two `std_logic` generics (2.6-2.8); the SDRAM precharge fix (3.1); the Main start-file fix (5) | 44,060 ALMs (94 %) | BOARD 2026-12-19: Super Mario 64 and Mario Kart 64 played; SDRAM phase clean 9500-14500 ps. The current release: NTSC and PAL (Super Mario 64, Mario Kart 64 Europe) and MPAL (Shadow Man, South Park, Brazil) boot. NOT SHOWN: 64DD, savestates, Clean HDMI |
+| N64 | `de25-n64-20261220` (83ab517); first `de25-n64-20261219` | RAM forms with the data-cache relay; RDRAM in `DDRAM2` with split and posted writes; VCLK cascade, PAL and MPAL PLLs; 17821, 19252, two `std_logic` generics (2.6-2.8); the SDRAM precharge fix (3.1); the Main start-file fix (5) | 44,060 ALMs (94 %) | BOARD 2026-12-19: Super Mario 64 and Mario Kart 64 played; SDRAM phase clean 9500-14500 ps. `de25-n64-20261220`: NTSC and PAL (Super Mario 64, Mario Kart 64 Europe) and MPAL (Shadow Man, South Park, Brazil) boot. NOT SHOWN: 64DD, savestates, Clean HDMI |
 | Minimig (Amiga) | `de25-minimig-20261221` (d592a03) | two clock sets on two PLLs; SDRAM on one full-rate clock per set; `DDRAM2` with `SELF_HOLD`; a select mask for the on-chip-RAM file path; the A2065 network card left out | 40,791 ALMs (87 %) | BOARD 2026-12-21, Main v0.8.1: AmigaVision from both disk images, a 4 MB disk write read back, floppy reads, CD32 Guardian and Super Stardust start. NOT SHOWN: sound quality, CD32 music, floppy writes, long play |
 | MemTest | `de25-memtest-20261215` (CL2 at 101.606 MHz, the PSX setting) | a fixed clock per build (no `pll_cfg`); `MEMTEST_CL`; `locked` synchronised; testers wrapping NES, SNES and N64 controllers | 9,739 ALMs (21 %) | BOARD: 243 passes over 128 MB; 131 passes at 101.6 MHz CL2; the release, 263 passes in 28 minutes without an error, 2026-12-15 |
 
@@ -736,6 +794,19 @@ ZX-Spectrum (`de25-v0.1.0`, pinned as `ZX-Spectrum_20261215`) is Mikhail Zhukov'
 [his repository](https://github.com/MikhailZhukov/ZX-Spectrum_MISTer). The pinned build has a fixed 148.5 MHz output
 (not route A). It is on the card, but its lessons are not in this page.
 
-Each core's port notes carry the detail: Minimig `de25/SPEC.md`, `de25/NOTES.md` and `de25/TESTER.md`; N64 and SNES
-`de25/SPEC.md`, `de25/WAVE1-NOTES.md` and
-`de25/ROUTEA-NOTES.md`; PSX's and NES's commit messages and README DE25 sections.
+### 6.2 The cores in MiSTer-de25-ports
+
+The [README](https://github.com/mcfbytes/MiSTer-de25-ports#cores) lists the 64 cores, 22 consoles and handhelds and 42
+computers, with one pre-release each and what was tried. That list is the current one; this page does not repeat it.
+In short (2026-12-26, one board):
+
+- All 64 start. "Starts" means the right picture, or a game or program that runs.
+- Sound was heard on five: Atari 7800, Game Boy, Mega Drive, Neo Geo and TurboGrafx-16. Controls were tried on these
+  but Neo Geo, and on Game & Watch and Super Cassette Vision. Saves, long play and SDRAM phase sweeps are not on the list.
+- A core's notes are in `cores/<Core>/files/de25/NOTES.md`. Many were written before the first build: a size called an
+  estimate, or a line "not run on a board", can be older than the README's table.
+- `./port compose <Core> <folder>` writes the complete source of a core.
+
+The port notes of the six carry the detail: Minimig `de25/SPEC.md`, `de25/NOTES.md` and `de25/TESTER.md`; N64 and SNES
+`de25/SPEC.md`, `de25/WAVE1-NOTES.md` and `de25/ROUTEA-NOTES.md`; PSX's and NES's commit messages and README DE25
+sections.

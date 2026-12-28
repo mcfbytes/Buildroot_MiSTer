@@ -508,7 +508,7 @@ choice.
 Full trace with line citations: [`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §3.
 Stock BL31 read at v2.15.0. v2.16.0's `plat/intel/soc/common/socfpga_sip_svc.c` keeps the same
 window, range check and subtraction; its one change is which silicon may request remapper bypass.
-The shipped build is v2.16.0 with patches `0002` and `0003`; `0003` does not touch this contract.
+The shipped build is v2.16.0 with patches `0002` to `0005`; only `0002` changes this contract.
 
 | Step | Kernel (7.3 reading) | Stock BL31 on Agilex 5 |
 |---|---|---|

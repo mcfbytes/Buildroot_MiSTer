@@ -234,6 +234,7 @@ make de25                       # output-de25/images/sdcard-de25.img
 
 **Read next:** [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) is the front page:
 the current state, how the board differs from the DE10-Nano, and a map of every DE25 document.
+For short answers and the reasons behind the approach, read [`docs/de25-faq.md`](docs/de25-faq.md).
 To follow the boot, read [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md); to port a core,
 [`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md).
 
@@ -545,6 +546,7 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 | DE25-Nano | |
 |---|---|
 | [`docs/de25-nano-overview.md`](docs/de25-nano-overview.md) | **Start here:** the state, the differences from the DE10-Nano, and the map of every other DE25 document |
+| [`docs/de25-faq.md`](docs/de25-faq.md) | Common questions, with the reasons behind the approach |
 | [`docs/de25-boot-guide.md`](docs/de25-boot-guide.md) | How the board boots, step by step |
 | [`docs/de25-core-loading.md`](docs/de25-core-loading.md) | How a core gets into the FPGA, and how that was proven |
 | [`docs/de25-porting-lessons.md`](docs/de25-porting-lessons.md) | Porting a core: the checklist, the Quartus Prime Pro traps, the board faults and how they were found |

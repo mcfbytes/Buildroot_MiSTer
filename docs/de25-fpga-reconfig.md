@@ -170,7 +170,7 @@ has no `fpga-bridges` property, and no arm64 Intel DTS references `altr,socfpga-
 #### What BL31 does with those addresses on Agilex 5
 
 Read in TF-A v2.15.0 ([`de25-vendor-kernel-delta.md`](de25-vendor-kernel-delta.md) §3 has the
-line citations). Our build is TF-A v2.16.0 with patches `0002` and `0003`. Unpatched v2.16.0 behaves the
+line citations). Our build is TF-A v2.16.0 with patches `0002` to `0005`. Unpatched v2.16.0 behaves the
 same way: it keeps the window, the range check and the subtraction
 ([`de25-dts-rationale.md`](de25-dts-rationale.md) §4.1).
 
@@ -196,6 +196,8 @@ Patch `0003` (2026-12-23) is about the same mailbox: it makes temperature and vo
 Linux end properly, refuses them while a core loads, and asks the SDM up to four times when it
 refuses to *start* a configuration. Before it, polling the sensors could block core loads until a
 power cycle ([`de25-uboot.md`](de25-uboot.md) §8, [`de25-kernel-config.md`](de25-kernel-config.md) §4.1).
+Patch `0004` (2026-12-24) sends a core's first blocks to the SDM together, and cancels a load that stops
+([`de25-cpu-clocks.md`](de25-cpu-clocks.md) §4).
 
 ### 2.6 There is no second door for this manager
 
@@ -721,7 +723,7 @@ lock until a reboot, and `completed` never catches up with `generation`.
 
 A core with the wrong HPS IO hash hung the service layer the same way on 2026-12-02 **[V, #318]**
 ([`de25-fabric-interface.md`](de25-fabric-interface.md) §3). A check before the load (§12.7 items 2 and 3) is
-the only clean refusal. Neither case has been tried again since TF-A patch `0003` **[U]**. The loop is
+the only clean refusal. Neither case has been tried again since TF-A patches `0003` and `0004` **[U]**. The loop is
 unchanged in 7.4 final, and is worth reporting upstream once traced.
 
 ### 12.5 Reading the SDM firmware version [source-read, not run]

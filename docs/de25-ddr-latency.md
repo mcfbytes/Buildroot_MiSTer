@@ -7,10 +7,11 @@ bytes and wait, so the answer time is what they feel. This page has the measurem
 we considered, and the plan. The memory paths themselves are in
 [`de25-memory-interfaces.md`](de25-memory-interfaces.md) and [`de25-fabric-lpddr4.md`](de25-fabric-lpddr4.md).
 
-Status, 2026-12-24: measured on one board of each kind, 2026-12-22. The new memory port, `ddr_ll`, works on the board in a
-test core and in two N64 test builds. It is in the published framework since 2026-12-23, off by default
-([how to build it](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md)). No released
-core uses it. To port a core, start at [`de25-porting-lessons.md`](de25-porting-lessons.md).
+Status, 2026-12-28: measured on one board of each kind, 2026-12-22. The new memory port, `ddr_ll`, works on the board
+in a test core and in two N64 test builds. It is in the published framework since 2026-12-23, off by default ([how to
+build it](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md)). Six released
+cores use it since 2026-12-25 (the table in section 7). The frame rates and latencies below were not measured again on
+them. To port a core, start at [`de25-porting-lessons.md`](de25-porting-lessons.md).
 
 Labels: **[M]** measured on a board, **[S]** simulated, **[C]** calculated, **[E]** estimated.
 
@@ -42,8 +43,9 @@ scaler. `DDRAM2` is the fabric's own LPDDR4.
 | Single writes at random addresses | 17.8 ns | 73 | 45 | 29 | 16 | **16** |
 | N64-like mix, clocks a round | 403 | 991 | 772 | 568 | 488 | **459** |
 
-Every figure is measured, none simulated. "Plain" is the framework's `ddr_axi4`, which every released core uses. The
-macros are `MISTER_DE25_DDRAM_LL` for the HPS DDR and `MISTER_DE25_DDRAM2_LL`, `_FAST` and `_AP` for the fabric LPDDR4.
+Every figure is measured, none simulated. "Plain" is the framework's `ddr_axi4`, which a core gets when it sets none
+of the macros. The macros are `MISTER_DE25_DDRAM_LL` for the HPS DDR and `MISTER_DE25_DDRAM2_LL`, `_FAST` and `_AP`
+for the fabric LPDDR4.
 
 "Best case" is all three, with the controller's port at 267 MHz, the memory at 1333 MHz and rows closed after short
 reads. 1333 MHz is
@@ -152,7 +154,7 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
 | Shorter clock crossings | our request and return paths | 47 ns [S] | no extra logic on `DDRAM2` | **Built** |
 | Merged, posted writes | writes, and reads queued behind them | 45 to 16 ns a write [M] | the HPS sees a write a few clocks later | **Built** |
 | Controller port at 200 MHz | controller logic, crossings | with the two above, 409 to 286 ns [M] | one more PLL output | **Built** |
-| Port at 267 MHz, memory at 1333 MHz, early row close | the same, plus the pipeline and DRAM | 286 to 232 ns [M] | the memory runs at the FPGA's limit | **Built** |
+| Port at 267 MHz, memory at 1333 MHz, early row close | the same, plus the pipeline and DRAM | 286 to 232 ns [M] | the memory runs at the FPGA's limit | **Built**; N64, Minimig and 3DO ship with it |
 | Port at 320 MHz | controller logic | about 10 ns [C] | almost no timing margin | Out for now |
 | Raise the shared 100 MHz clock | everything on it | about 20 ns [C] | closes at 119 MHz in the N64 and 112 in the Minimig | Out |
 | New port on the HPS memory | our paths, writes | 457 to 410 ns, writes 72 to 16 [M] | 600 to 750 ALMs [E]; the scaler loses its strict priority | Built; use where a core needs it |
@@ -162,7 +164,7 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
 | Several reads in flight | cores that issue them | none while a core waits for each read | needs core changes | Out |
 | Critical word first | nothing | none: 32 bytes arrive in one beat | | Out |
 | Time debt: a late read is repaid by later quick ones | cores with a fixed minimum wait | averages out late reads | a core change; needs a cache to repay from | Reserve |
-| Console waits for each kind of read | accuracy, not speed | closer to a console than one wait for all | a small N64 core change | Proposed, owner's decision |
+| Console waits for each kind of read | accuracy, not speed | closer to a console than one wait for all | a small N64 core change | **Built**; on in `de25-n64-20261225` |
 | On-board SDRAM as N64 main memory | CPU reads | about 200 ns [C] | 250 MB/s at 125 MHz; the console had about 560 | Out |
 | On-board SDRAM and add-on module as 32 bits | CPU reads | about 136 ns [C] | everyone needs the module; graphics slower than the DE10 | Out |
 | SDRAM copy for CPU reads only | CPU reads | lost when the graphics side is busy | must take every write | Out |
@@ -203,22 +205,37 @@ Read gain is for a random 32-byte read on `DDRAM2`, unless stated.
 - **The boot image does not change.** The fabric memory's settings travel in the core image. The HPS I/O hash must still
   equal the boot image's.
 
-## 7. The way forward
+## 7. What ships, and the way forward
 
-1. **N64 test builds:** done. The target is the console, so build B's waits are the candidate.
+All on the fabric LPDDR4, `DDRAM2`. No released core uses `ddr_ll` on the HPS DDR.
+
+| Core, release of 2026-12-25 | `_LL` | `_FAST` | `_AP` | Memory clock |
+|---|---|---|---|---|
+| N64, Minimig, 3DO | yes | 267 MHz | yes | 1333 MHz |
+| X68000 | yes | 200 MHz | no | 1067 MHz |
+| PSX | yes | no: it does not go with its framebuffer option | yes | 1067 MHz |
+| CDi | yes | no | no | 1067 MHz |
+
+Read from the project files. The release notes say what was tried on the board: N64 and PSX with sound, the others only to
+start.
+
+1. **N64:** the release has the console's waits (`N64_DE25_CONSOLEWAITS`), as build B, and "Drawing Speed" set to Console.
 2. **Check Mario's face against a real console.** At about 20 frames a second, build B is right. Nearer 30, something else
    in the core is slower than the console.
 3. **Cache or read-ahead only if step 2 shows a need,** after a counter in the core has measured real hit rates.
-4. **Minimig and PSX** on the new port, each compared with the DE10 before and after. Both are switched on in the source
-   since 2026-12-24 and simulated. Neither has been built or run on a board. On a model of the fabric LPDDR4, PSX's drawing
-   takes 8 to 13 % less time than with the plain port and stays slower than the DE10 [S]. Minimig's random fast-RAM miss
-   goes from 444 to 274 ns, against 201 on the DE10 [S, on fitted models]. PSX with the new port is estimated at about
-   47,000 ALMs, more than the device has [E], so it needs logic saved elsewhere first.
+4. **Minimig and PSX** on the new port are released. A comparison with the DE10 on the board, before and after, is
+   still owed. On a model of the fabric LPDDR4, PSX's drawing takes 8 to 13 % less time than with the plain port and
+   stays slower than the DE10 [S]. Minimig's random fast-RAM miss goes from 444 to 274 ns, against 201 on the DE10 [S,
+   on fitted models]. PSX fits with it at 44,841 ALMs, 96 %, after logic was saved in the core and with Quartus' area
+   mode.
 5. **ao486 and Saturn** need their studies revised with these figures before any port starts.
 
 ## 8. What is not known yet
 
-- How the best-case port behaves over hours and temperature. It has run for under an hour on one board.
+- How the best-case port behaves over hours and temperature. The measured test builds ran for under an hour on one
+  board, and no long run of the releases is recorded.
+- Frame rates and latency of the released cores with the port. The card's release notes still say that N64 runs some
+  scenes slower than on the DE10.
 - `DDRAM` with the new port under a 1080p scaler load.
 - The time from a write to its answer on the fabric LPDDR4. A read behind a write to the same line waits for it.
 - Console figures for a cache line that must first be written back (DE10 68 cycles, build B 74), and for RSP DMA.

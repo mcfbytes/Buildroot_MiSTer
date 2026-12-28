@@ -1,11 +1,9 @@
 # DE25-Nano: a core's clocks, and the PLL that never locked
 
-**Status, 2026-12-24.** Three things are here. §2 is **the clocks a core gets now**, on route A. §8 is how to switch
-between two clock sets.
-The rest is the bench record behind them: the PSX video PLL that never locked (found and fixed 2026-12-05, §4 and §5),
-one observation that
-is still not explained (§6), and how close the clocks can get (§7). §3 to §7 use the PLL layout of 2026-12-06,
-before route A, and say so where it matters.
+**Status, 2026-12-28.** Three things are here. §2 is **the clocks a core gets now**, on route A. §8 is how to switch
+between two clock sets. The rest is the bench record behind them: the PSX video PLL that never locked (found and fixed
+2026-12-05, §4 and §5), one observation that is still not explained (§6), and how close the clocks can get (§7). §3 to
+§7 use the PLL layout of 2026-12-06, before route A, and say so where it matters.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core); the framework's
 [DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md) (how to choose counters
@@ -35,10 +33,11 @@ A core on this board is two stages ([`de25-fabric-interface.md`](de25-fabric-int
 The shell runs from user-mode entry. Everything else, the core included, has no clock edge until
 the host has measured the board clock and written the release.
 
-**Route A** is the framework's clock plan since 2026-12-10, in every release of the project's own cores since 2026-12-15 (the pinned
-ZX-Spectrum build is a third party's and still has a fixed 148.5 MHz output). The board's clock
-chip gives the FPGA two 50 MHz pins. **BF23** is fixed and feeds everything whose rate matters. **V16** can be trimmed
-while it runs, and feeds only the HDMI pixel-clock PLL. So a video mode change or a trim never moves a core's clock.
+**Route A** is the framework's clock plan since 2026-12-10, in every release of the project's own cores since
+2026-12-15 and in the 64 cores of [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) (the pinned
+ZX-Spectrum build is a third party's and still has a fixed 148.5 MHz output). The board's clock chip gives the FPGA
+two 50 MHz pins. **BF23** is fixed and feeds everything whose rate matters. **V16** can be trimmed while it runs, and
+feeds only the HDMI pixel-clock PLL. So a video mode change or a trim never moves a core's clock.
 
 | Clock | Source | Runs from |
 |---|---|---|
@@ -215,8 +214,11 @@ checks every PLL's site and reference after a fit.
   and failed the same way: the scaler got 22.8 frames a second from it. The memory test does not
   use that clock, so its results stand. With the same fix the scaler gets 59.8 frames a second
   **[V: one load, 2026-12-05]**.
-- **A core PLL's lock is not reported to the host.** Route A's pixel-clock page reports `pll_pix`'s. For the others only a
-  probe build, or a word of the core's own, shows it. A status bit per PLL would have shortened this hunt by a day.
+- **A core PLL's lock is not reported to the host.** Since the framework of 2026-12-24 `DDR_STAT` reports the locks of
+  the shell's PLLs: `pll_ddr`, `pll_pix` and `pll_audio` (["When a core does not
+  start"](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md#when-a-core-does-not-start)).
+  For the core's own PLLs only a probe build, or a word of the core's own, shows it. A status bit per PLL would have
+  shortened this hunt by a day.
 
 ## 7. How close the clocks can get
 
@@ -436,8 +438,9 @@ check above changed discs).
 
 ## 8. Switching a core's clocks
 
-A PLL here has fixed counters, so each rate is a PLL of its own, and a glitch-free selector picks one. PSX does it for the
-video clock, Minimig for its whole clock set. Marks as in [`de25-porting-lessons.md`](de25-porting-lessons.md).
+A PLL here has fixed counters, so each rate is a PLL of its own, and a glitch-free selector picks one. PSX does it for
+the video clock. Minimig does it for its whole clock set, and so do NES, C64, VIC-20, Mega Drive and other ports with
+two regions. Marks as in [`de25-porting-lessons.md`](de25-porting-lessons.md).
 
 **Build the selector without an `ENABLE` port.** Minimig's trial fits (COMPILE, 2026-12-20):
 
@@ -446,6 +449,11 @@ video clock, Minimig for its whole clock set. Marks as in [`de25-porting-lessons
 | selectors with an enable, five variants | no placement: errors 175001, 175006, 24403, 23276. The clock gate's enable has no way in from the core's logic |
 | two selectors, no enable | fits, timing met |
 | three selectors, no enable (the release) | fits, timing met |
+| four selectors, no enable: NES with a PAL PLL at `IOPLL_X63_Y0_N84`, and C128 (releases of 2026-12-26 and 25) | fits, timing met |
+
+C128 needed one more line in its timing file: two clocks that reach the same net through a selector, and never run
+together, must be declared exclusive there. Without it the analyser compared them and reported four missed skew bounds
+(its notes).
 
 **The order of a switch** (SIM; Minimig's release has it):
 
@@ -459,10 +467,11 @@ groups, or the tool times one against the other.
 
 **Not settled:**
 
-- **Four or more selectors have never been fitted**, nor a core with four PLLs of its own.
-- A PAL PLL for NES or SNES has not been fitted. `IOPLL_X63_Y0_N84`, free without the fabric memory, is the candidate.
-- One reconfigurable PLL beside a fixed one, for cores with many rates, is written in the framework. It has never been
-  compiled.
+- NES's region switch has passed its bench (SIM). A PAL game is not on the release's list of what was tried.
+- SNES has no PAL PLL.
+- One reconfigurable PLL beside a fixed one, for cores with many rates, is in the framework
+  ([DE25-RATES.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-RATES.md)). It has passed
+  its bench. It has never been in a Quartus build.
 - **1080p with `vsync_adjust=2` cannot follow a core faster than 60.000 Hz** (CALCULATED): NTSC NES and SNES need
   148.745 MHz,
   and the output stops at 148.5. The result is one dropped frame about every 10 s. The same holds for PAL cores just above

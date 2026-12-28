@@ -1,6 +1,6 @@
 # DE25-Nano: the first boot
 
-> **Draft, for test cards. Status as of 2026-12-23.** The normal path on this page has run
+> **Draft, for test cards. Status as of 2026-12-28.** The normal path on this page has run
 > on the developer's board since 2026-12-04, and test cards run on a second board. The failure cases have
 > not been provoked on a board. There is no user release
 > yet. Do this only if you could restore the board from a PC ([`de25-recovery.md`](de25-recovery.md)).
@@ -21,11 +21,10 @@
    board's secure device manager.
 3. **Do not unplug the board during that step.** If power is lost at the wrong moment, the board
    will not start until you restore the flash from a PC over USB
-   ([`de25-recovery.md`](de25-recovery.md)). That recovery always works; nothing on the board is
-   damaged for good.
+   ([`de25-recovery.md`](de25-recovery.md)). Nothing on the board is damaged for good. The restore has
+   worked on two boards, but nobody has yet needed it after a write that was really cut short.
 4. After it, the board behaves like a DE10-Nano: the card is everything, and a new card or a
-   normal update leaves the flash alone. A rare update that must rewrite the start-up image (a
-   new "base generation") will say so before it starts.
+   normal update leaves the flash alone. Today's cards cannot write it a second time.
 
 ## What changes, and how to undo it
 
@@ -43,7 +42,8 @@ image, it writes nothing and carries straight on to the install (step 8).
 ## What you need
 
 - A DE25-Nano and its power supply.
-- A microSD card of 1 GB or more, plus room for your games.
+- A microSD card of 2 GB or more, plus room for your games. Writing erases it, so do not take your only
+  DE10-Nano card. That card is laid out for the other board ([why](../de25-faq.md#4-why-can-i-not-use-my-de10-nanos-card-or-cores)).
 - A computer to write the card.
 - An HDMI display.
 - **Have these to hand, in case:** a USB-C cable and a PC running Windows or Linux
@@ -73,30 +73,31 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
    |---|---|---|---|
    | **Checking, saving the old flash, writing: do not unplug** | blinking | dark | about three minutes |
    | Flash written and checked | **steady on**, nothing else happening | dark | until you unplug (step 7) |
-   | Stopped before erasing anything | slow blink, forever | dark | until you unplug; then power on normally |
-   | Failed after the flash was erased | fast blink, forever | dark | see the table below |
-   | Installing Linux onto the card | not a signal | the "DO NOT POWER OFF" picture, as on a DE10-Nano | one to two minutes |
+   | Stopped before erasing anything | slow blink, about once a second, forever | dark | until you unplug; then power on normally |
+   | Failed after the flash was erased | fast blink, about five times a second, forever | dark | see the table below |
+   | Installing Linux onto the card | not a signal | the "DO NOT POWER OFF" picture, as on a DE10-Nano | 3 to 4 minutes (card of 2026-12-26, 71 cores) |
    | Every later start | not a signal | a MiSTer Kun "Starting up..." picture until Main shows the menu | — |
 
    On a board that already has the new image, the first two rows do not happen. The LED comes on
    and stays on without blinking while the card checks the flash, then goes off, and the install
    starts by itself. Do not unplug then, unless the LED stays on for several minutes.
 
+   While the card works the LED blinks with the flash commands, so not at an even rate. The two fault blinks are even.
    Once Linux runs, the LED blinks for its own reasons; that is not the update.
 
 7. **When the LED has blinked and then stays steadily on, unplug the board, wait five seconds and plug it back in.**
    The flash is written and checked by then, and the board reads its new start-up image at
    power-on. A reset button is not enough. The board cannot do this restart by itself today, so
    expect this unplug once.
-8. The card then finishes installing itself and restarts. Copy your files to `MiSTer_Data`
-   after that, not before.
+8. The card then finishes installing itself and restarts. Do not unplug it during that. Copy your
+   files to `MiSTer_Data` after that, not before.
 
 ## If something goes wrong
 
 | What you see | What it means | What to do |
 |---|---|---|
 | Power was lost during "installing Linux" | usually nothing is harmed | power on again; the install carries on. If it stops with a message to write the card again, power went while the installer's files existed only in memory: write the card again |
-| Power was lost during the flash step, and the board now starts normally | power went before the erase (the old flash is intact), or after the write had finished | nothing to do. The card does not retry the update by itself; ask for help if you still want it |
+| Power was lost during the flash step, and the board now starts normally | power went before the erase (the old flash is intact), or after the write had finished | if the menu appears later, nothing to do. If the screen stays dark, the update did not happen, and this card does not try again by itself: write the card again |
 | Power was lost during "writing the flash", and the board no longer starts, with any card | the flash is half written | [`de25-recovery.md`](de25-recovery.md). The board is not damaged |
 | The LED blinks fast and never stops | the write failed after the flash was erased | [`de25-recovery.md`](de25-recovery.md); the old flash is on the card as `de25-qspi/saved-<number>.rpd` |
 | The blinking goes on much longer than three minutes | not seen so far | do not unplug while it blinks unless you are ready to restore the flash from a PC. A serial console shows which step it is on |
@@ -108,14 +109,21 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 ## Afterwards
 
 - New cards and updates behave as on a DE10-Nano. They do not write the flash.
-- A much later release may need a newer start-up image. That would be announced, and would
-  follow the same rules as this page. Today's cards cannot write a board that already has the new
-  image, so nothing sends such an update yet.
+- The board keeps its network (MAC) address with every new card, from the test card of 2026-12-26 on: it is
+  made from the FPGA's own ID. To choose another one, add a line `ethaddr=02:…` (six pairs of hex digits) to
+  `linux/u-boot.txt` on `MiSTer_Data` after the install, and end the line with Enter. A new card needs it again.
+- **Network login is open, as on a stock MiSTer:** SSH accepts `root` with MiSTer's well-known default password. The
+  hardened settings of this project's new DE10-Nano cards are not on the DE25-Nano test cards yet. Use the board on a
+  network you trust.
+- The card brings the cores, not games, system ROMs or BIOS files. Most cores were only seen to start; the
+  [list](https://github.com/mcfbytes/MiSTer-de25-ports) says what was tried.
+- A much later release may need a newer start-up image. That would be announced. Today's cards
+  cannot write a board that already has the new image, so it would need a PC, or a method that does not exist yet.
 - To return the board to factory state, for resale or for Terasic's demos:
   [`de25-recovery.md`](de25-recovery.md).
 - To understand what the board does at each step of a start, and what can be changed:
   [`../de25-boot-guide.md`](../de25-boot-guide.md). What is on the card and how it is laid out:
-  [`../de25-sdcard.md`](../de25-sdcard.md).
+  [`../de25-sdcard.md`](../de25-sdcard.md). Common questions: [`../de25-faq.md`](../de25-faq.md).
 
 ## The text on the card (`MISTERSETUP/README.txt`)
 

@@ -17,7 +17,7 @@ study.
 | Mainline lacks the `agilex5` match strings | We name the service node `intel,agilex-svc` and patch BL31; the kernel driver is unpatched ([ADR 0034](decisions/0034-de25-fpga-service-path.md)) |
 | Leaving the SMMU on makes missing stream IDs fault | It ships disabled |
 | The SD card must stay at 25 MHz | It runs at 50 MHz, on Linux 7.4's SD6HC driver **[V]** |
-| Every DE25-Nano gets the same MAC address | Ours gets its own, written once by the installer |
+| Every DE25-Nano gets the same MAC address | Ours gets its own, made from the FPGA's chip ID ([`de25-uboot.md`](de25-uboot.md) §16) |
 | QSPI flash slots hold the cores | Cores are files on the card. The flash is written once, at first boot ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)) |
 
 The rest is the study as written, with dated notes. §4 lists choices as they looked then; they were

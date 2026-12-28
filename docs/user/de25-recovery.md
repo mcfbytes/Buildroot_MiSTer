@@ -1,6 +1,6 @@
 # DE25-Nano: restoring the board's flash from a PC
 
-> **Draft. Status as of 2026-12-23.** The procedure is Terasic's own, from the board's Getting
+> **Draft. Status as of 2026-12-28.** The procedure is Terasic's own, from the board's Getting
 > Started Guide. What has been done with it: a tester flashed one board twice (#318). The
 > developer's board was put back to MiSTer's image with it, and to its factory contents from a copy
 > read out of its own flash (2026-12-04), both with the 26.3.0 Programmer. **Not tried on the

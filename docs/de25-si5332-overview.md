@@ -9,11 +9,12 @@ clock chip, why it matters for MiSTer, what is proven and what is not. Every cla
 detail documents listed at [the end](#11-where-to-read-more); words in **bold** are in the
 [glossary](#10-glossary).
 
-**Status, 2026-12-23: found, built and released.** The framework uses the finding. Since 2026-12-15 the released cores
-and, since 2026-12-16, the Menu give the HDMI pixel clock an input of its own ("route A"). With `vsync_adjust=2` the FPGA
-trims that input until the screen follows the game. PSX did so on the owner's board on 2026-12-15. The current
-design is in the framework's [DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md), which is the authority on it. This page
-explains how the chip was found and why it matters.
+**Status, 2026-12-28: found, built and released.** The framework uses the finding. Since 2026-12-15 the released cores
+(all on the test card of 2026-12-26 but ZX-Spectrum, a third party's port) and, since 2026-12-16, the Menu give the
+HDMI pixel clock an input of its own ("route A"). With `vsync_adjust=2` the FPGA trims that input until the screen
+follows the game. PSX did so on the owner's board on 2026-12-15. The current design is in the framework's
+[DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md),
+which is the authority on it. This page explains how the chip was found and why it matters.
 
 **What it rests on.** One DE25-Nano, at room temperature: the chip is reachable from the FPGA, we
 know its settings, and we moved one of the board's 50 MHz clocks up and down by up to 1000 **ppm** while the board
@@ -179,9 +180,9 @@ trim became useful when the pixel clock was the one thing left on V16. That is r
 
 ## 7. What was built from it, and what is left
 
-| piece | what it is | state, 2026-12-23 |
+| piece | what it is | state, 2026-12-28 |
 |---|---|---|
-| **The pin swap** ("route A") | Only the HDMI pixel PLL uses V16. Everything else (the core, the memory port, audio, the bridge) runs on BF23, the fixed 50 MHz pin | **done**: in the framework and in the Menu, NES, PSX, SNES, N64, Minimig and MemTest releases since 2026-12-15 |
+| **The pin swap** ("route A") | Only the HDMI pixel PLL uses V16. Everything else (the core, the memory port, audio, the bridge) runs on BF23, the fixed 50 MHz pin | **done**: in the framework and in the Menu, NES, PSX, SNES, N64, Minimig and MemTest releases since 2026-12-15, and in the 64 cores of [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) |
 | **The pixel clock per video mode** | The pixel PLL's whole numbers are rewritten when the mode changes, and V16 makes up the small remainder. V16 stays near 50 MHz. (The other proposals, "A1" and moving V16 by tens of percent, were not taken) | **done**: 720p60 and 1080p60 read back locked on the board, 2026-12-16 |
 | **The loop** | Hardware in the FPGA that compares the game's frame timing with the screen's and trims V16 | **done**: PSX's output followed the core's frame rate, 2026-12-15 |
 | **Main's part** | Main sends the mode's numbers and the `vsync_adjust` request. It never touches the clock chip | **done** in Main v0.7.5 (2026-12-15). The FPGA itself puts V16 back to nominal at every core load |

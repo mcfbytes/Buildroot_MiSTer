@@ -1,12 +1,11 @@
 # DE25-Nano: Quartus for a core developer
 
-**What this is.** What you need to compile anything for the DE25-Nano's FPGA, and the one rule
-that has no DE10 equivalent: a core loads only on a board whose flash holds the matching base.
-**Status, 2026-12-23.** Generation 1 (§5) is in use. The board's flash gets Altera's stock 26.3 image, and the Menu
-core and every core in `package/de25-cores` are built elsewhere against generation 1 and load on the
-owner's board (since 2026-12-04). The policy in §5 is
-[ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed). This repo holds no HDL: the core
-framework is the public Template_MiSTer branch `de25-framework`.
+**What this is.** What you need to compile anything for the DE25-Nano's FPGA, and the one rule that has no DE10
+equivalent: a core loads only on a board whose flash holds the matching base. **Status, 2026-12-28.** Generation 1
+(§5) is in use. The board's flash gets Altera's stock 26.3 image, and the Menu core and every core in
+`package/de25-cores` are built elsewhere against generation 1 and load on the owner's board (since 2026-12-04). The
+policy in §5 is [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed). This repo holds no HDL: the
+core framework is the public Template_MiSTer branch `de25-framework`.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core; its section 2 is
 the list of Quartus Prime Pro traps), [`de25-synthesis-differences.md`](de25-synthesis-differences.md) (VHDL that Pro
@@ -166,7 +165,7 @@ Generation 1 has been called a **candidate** until hash test 2 passes. The test'
 | Test | What | Result |
 |---|---|---|
 | 1 | the unmodified baseline, compiled in our container, reproduces Altera's published hashes | **pass [V 2026-11-28]**: HPS IO hash `DF9589F2…` and IO hash `9E82C9A17CF700A994EBE01D191137F59C3CDDB4CA0B7615D929EC4FBFD1DD7D`, both identical to Altera's `ghrd.core.rbf`. Timing met (worst setup slack 3.113 ns, TNS 0) |
-| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. **Since 2026-12-04, on the owner's board [V]:** the Menu, MemTest, NES, PSX, and later SNES, N64 and Minimig cores, each compiled on its own, load over Altera's stock phase-1. The baseline plus `de25_hdmi` was never built as such; the Menu core carries the same scan-out block |
+| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. **Since 2026-12-04, on the owner's board [V]:** the Menu, MemTest, NES, PSX, and later SNES, N64 and Minimig cores, each compiled on its own, load over Altera's stock phase-1. By 2026-12-26 it is all 71 cores of `package/de25-cores`. The baseline plus `de25_hdmi` was never built as such; the Menu core carries the same scan-out block |
 
 Test 1's steps, for anyone reproducing it:
 
@@ -203,10 +202,10 @@ component exports, not whether fabric logic drives it. A design that exports a d
 
 ## 6. What a core build must do
 
-The framework carries these rules. One gap, for rule 4: its `build.sh` prints the HPS IO hash but stops on a wrong one
-only when `DE25_EXPECT_HPS_IO_HASH` is set. Set it to generation 1's hash (§5). A second gap: when the build is started again
-at the report step, the published script can end with exit code 0 although timing failed. Read the timing summary. Both are
-fixed in tools that are not published yet.
+The framework carries these rules. Since 2026-12-24 its `build.sh` compares the HPS IO hash with generation 1's (§5)
+by default and stops on another one; `DE25_EXPECT_HPS_IO_HASH` names another value, and `any` turns the check off.
+Failed timing does not stop the build: it finishes and exits 3, from every step. A tree with an older copy of the
+tools has neither: there, set the variable and read the timing summary.
 
 1. **Build with the generation's exact Quartus build.** Not a newer patch level.
 2. **Keep the HPS side byte-for-byte:** the HPS and memory-interface IP settings, and every pin
@@ -250,6 +249,11 @@ re-applied on every clock, not ignored. One host framework's compile lost its HD
 None of our baseline's reports list it **[V 2026-12-01]**. Check `syn.rpt` for 16754 on every
 base compile. The framework's lint rejects it, and the other traps are in
 [`de25-porting-lessons.md`](de25-porting-lessons.md) section 2.
+
+**Quartus Pro trap: negative decimal numbers.** A negative decimal constant turned into bits loses its low bits,
+without a warning. It made the Mega Drive hiss
+([`de25-synthesis-differences.md`](de25-synthesis-differences.md#negative-decimal-numbers)). The lint refuses one
+since 2026-12-26.
 
 ## 7. When the version must change
 

@@ -6,9 +6,10 @@ bench that proves something, and what to run before the first build. The board s
 [`de25-bench-methods.md`](de25-bench-methods.md); the faults themselves are in
 [`de25-porting-lessons.md`](de25-porting-lessons.md).
 
-**Status, 2026-12-24.** Written from the simulation work on the released cores, on the framework, and on a large set of
-new ports. **Most of those new ports have not been built with Quartus or run on a board.** What this page calls a
-result is a result of a simulator or another free tool, unless it says otherwise.
+**Status, 2026-12-28.** Written from the simulation work on the first released cores, on the framework, and on the
+ports in [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports). Those 64 ports have since been built and
+start on one board; most have not been tested further. What this page calls a result is a result of a simulator or
+another free tool, unless it says otherwise.
 
 ## 1. The tools, and what each one misses
 
@@ -42,8 +43,15 @@ yosys -m slang -p "read_slang --allow-use-before-declare --top emu ...; hierarch
   output that drives it is `WIDTHEXPAND`, not `WIDTHTRUNC`.
 
 **What these tools cannot show.** They do not build what Quartus builds. The classes in
-[`de25-synthesis-differences.md`](de25-synthesis-differences.md), the contents of a ROM in the image, RAM inference, PLL
-sites and timing need a Quartus run.
+[`de25-synthesis-differences.md`](de25-synthesis-differences.md), the contents of a ROM in the image, RAM inference,
+PLL sites and timing need a Quartus run. Two faults that no simulation of the source showed, found on the board in
+December 2026:
+
+- **CDi's black picture from a disc.** Quartus moved a FIFO's read pointer into the block RAM, where it has no known start
+  value. The framework's build lists such RAMs in `<rev>.addrreg.txt`.
+- **The Mega Drive's hiss.** Quartus Prime Pro converts a negative decimal constant wrongly
+  ([`de25-synthesis-differences.md`](de25-synthesis-differences.md#negative-decimal-numbers)). A simulation of the
+  netlist beside the RTL shows it.
 
 ## 2. A bench that proves something
 
@@ -67,10 +75,10 @@ A Python model is a good way to find a design. It is not evidence for the RTL.
 
 | Model | What it must do |
 |---|---|
-| SDRAM | Check every limit in the table of [`de25-porting-lessons.md`](de25-porting-lessons.md#31-sdram) in nanoseconds, tRFC at 80. Check command and data hold, not only setup. Check DQ only at a WRITE. Report when the FPGA and the chip drive DQ together. Count each auto-precharge that starts before tRAS, and have a switch that does not grant the chip's lockout. Refuse LOAD MODE with a bank address other than 0, and a start without its wait and refreshes. Count refreshes in every 64 ms, downloads and pauses included |
+| SDRAM | Check every limit in the table of [`de25-porting-lessons.md`](de25-porting-lessons.md#31-sdram) in nanoseconds, tRFC at 80. Check command and data hold, not only setup. Check DQ only at a WRITE. Report when the FPGA and the chip drive DQ together. Count each auto-precharge that starts before tRAS, and have a switch that does not grant the chip's lockout. Refuse LOAD MODE with a bank address other than 0, and a start without its wait and refreshes. Count refreshes in every 64 ms, downloads and pauses included. Start it once filled with another core's data, not only with zeros: the real chips keep theirs over a core load, and the cause of the TI-99/4A's cyan screen was found this way |
 | SDRAM clock | Give the clock, command and data paths a board delay, and run several values of it |
 | DDR port | Hold BUSY high at random, now and then for 30 µs or more (28.5 µs was measured on the HPS DDR's port, on the scaler's side). Try BUSY high and low while read words arrive. Obey the order rules of the port in use. Count the beats of a write burst, so that a cut burst shows |
-| Host | Send downloads at the core's real gap, write a file straight after another, change the menu's reset at any moment |
+| Host | Send downloads at the core's real gap, write a file straight after another, change the menu's reset at any moment. Answer block requests late, and after the guest has gone on to its next command. Send a mount as soon as the shell reports `released` |
 | Resets | At a random clock of every kind of transfer, then use the memory again |
 | PLL and selector | Lock late, stop the outputs during a switch, start the two clocks at several phases |
 | RAM forms | Compare with the vendor's simulation model at every port shape the core uses, collisions included |

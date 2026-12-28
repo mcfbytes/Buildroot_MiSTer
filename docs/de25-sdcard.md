@@ -3,10 +3,11 @@
 **What this covers.** The card image: its layout, how it is built, checked and written, what the
 first-boot installer does, and what to watch for on serial.
 
-**Status as of 2026-12-23.** The card installs itself and boots to the menu on two boards, the owner's
+**Status as of 2026-12-28.** The card installs itself and boots to the menu on two boards, the owner's
 and #318's. The current layout dates from 2026-12-17 (`921fb16`): p1 is 63 MiB of boot files, the
 installer payload ships on p2, and U-Boot boots the kernel from `linux/` on the exFAT, as on the DE10.
-It ran on the owner's board that day, and again as the published card `de25-test-20261218` [V]. On a
+It ran on the owner's board that day, and again as the published cards `de25-test-20261218` and
+`de25-test-20261226` [V]. The second has the xz-compressed payload with 71 cores. On a
 board that still has Terasic's factory flash, the first boot also writes the flash (§2), and that step
 ends with a power cycle, because the SDM refuses the reload. The goal
 ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md)): write the card, power on, reach the
@@ -53,7 +54,8 @@ need.
 | 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 407 MiB on 2026-12-26) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.xz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
 
 The image is about 490 MB (2026-12-26), and grows with the cores on it. `post-image.sh` refuses a
-payload over 320 MiB, because the installer has to hold it in RAM. `linux.img` and each core's `.rbf`
+payload over 320 MiB, because the installer has to hold it in RAM: about 430 MiB is free there (seen in QEMU), and
+it keeps 64 MiB spare. `linux.img` and each core's `.rbf`
 are therefore xz-compressed on p2; the payload was 289 MiB with 71 cores (2026-12-26). p2 starts at 64 MiB
 because that is a multiple of every SD erase-unit size, so the exFAT it becomes is AU-aligned
 from its first sector. Users may drop pre-seed files on `MISTERSETUP` before the first boot (§3).
@@ -63,7 +65,7 @@ After the installer has run (§3):
 | # | Device | Type | Size | Filesystem | Contents |
 |---|---|---|---|---|---|
 | 1 | `/dev/mmcblk0p1` | `0x1c`, bootable | 63 MiB | unchanged | unchanged (plus `de25-qspi/saved-<crc32>.rpd` if the flash was written, §2) |
-| 2 | `/dev/mmcblk0p2` | `0x07` | from 64 MiB to the end of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` (copied from p1; what U-Boot boots), `linux/u-boot.txt` (the board's MAC), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/` and `_Utility/` with the cores (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
+| 2 | `/dev/mmcblk0p2` | `0x07` | from 64 MiB to the end of the card | exFAT, label **`MiSTer_Data`** | `linux/linux.img` (= `rootfs.ext4`), `linux/Image` and `linux/socfpga_agilex5_de25nano.dtb` (copied from p1; what U-Boot boots), `linux/u-boot.txt` (only if the FPGA's chip ID gave no MAC address, §3), `MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/` and `_Utility/` with the cores (`.rbf` + `.json` each), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png`, plus the user's pre-seed files; `/media/fat` |
 
 ### The ext4 card
 
@@ -330,8 +332,8 @@ matching hash [V, #318, 2026-12-01, error `0xf0010056`].
 a warm reboot, and with a missing file; Main switches cores through it on both boards. Main checks the
 pairing before a load, by the framework's documentation and the project's statement on #318; a
 refusal by Main has not been shown on a board. The loader itself does not check (task D2.11). A load the
-SDM refuses through Linux hangs the stratix10 service layer permanently instead of returning an
-error. This repo holds no HDL: the scan-out block's register map is in
+SDM refused through Linux hung the stratix10 service layer permanently instead of returning an
+error (#318, 2026-12-01; not tried again with TF-A patches `0003` and `0004`). This repo holds no HDL: the scan-out block's register map is in
 [`de25-fabric-interface.md`](de25-fabric-interface.md) §6.
 
 **Pictures.** ItsAlive is not used for the boot or install pictures. The rootfs still carries the
@@ -419,7 +421,9 @@ payload is staged in RAM), it runs four boots:
 
 On hardware the earlier installer (payload on p1) ran on a real SD controller and a real card
 once [V, #318, 2026-11-26]. The RAM-staged installer ran on the owner's board on 2026-12-17 and from
-the published card on 2026-12-18 [V]. An install takes one to two minutes. A power cut during an
+the published card on 2026-12-18 [V]. The xz payload with 71 cores ran there on 2026-12-26: 3 to 4 minutes
+from a fresh write, and all 144 core and Menu files read back identical [V]. (The smaller payload of 4 cores
+took one to two minutes.) A power cut during an
 install has been tried in QEMU only.
 
 ---
@@ -499,7 +503,7 @@ can check it.
 
 **Prebuilt cards.** Instead of building (§5), download the newest `de25-test-YYYYMMDD` pre-release
 from the repository's [Releases page](https://github.com/mcfbytes/Buildroot_MiSTer/releases)
-(2026-12-23: `de25-test-20261218`). These are test cards for the bench, not user releases, built
+(2026-12-28: `de25-test-20261226`, for a card of 2 GB or more). These are test cards for the bench, not user releases, built
 locally. They are never offered by `db.json` and never marked "latest". The release notes say what
 is on each card and its known issues. A release workflow exists
 ([`ci.md#de25-manual-lane`](ci.md#de25-manual-lane)) and would tag `de25-YYYYMMDD`; it has not
@@ -539,7 +543,7 @@ The card finishes itself on first power-on, in two steps:
 1. The flash update (§2), only on a board that does not have it yet. The screen stays dark for about
    three minutes; the HPS LED blinks while it works. Do not unplug while it blinks. When the LED goes
    steady, unplug the power, wait five seconds and plug it in again.
-2. The install (§3), which shows the "DO NOT POWER OFF" picture, takes one to two minutes and ends
+2. The install (§3), which shows the "DO NOT POWER OFF" picture, takes 3 to 4 minutes and ends
    in a reboot.
 
 Copy ROMs to `MiSTer_Data` after that, not before: the setup volume is erased, apart from the
@@ -670,7 +674,7 @@ shown:
 |---|---|---|
 | The factory SPL reads an **MBR** table | U-Boot track | **[V]** on hardware, #318 (10/10 boots) |
 | The factory SPL accepts a **hidden (`0x1c`)** p1 | §1 | **[V]** on hardware, 2026-11-26 (#318) |
-| The installer works on the board's real SD controller and a real card | §3 | **[V]**: the first version on #318's board (2026-11-26), the current RAM-staged one on the owner's (2026-12-17, 2026-12-18). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
+| The installer works on the board's real SD controller and a real card | §3 | **[V]**: the first version on #318's board (2026-11-26), the current RAM-staged one on the owner's (2026-12-17, 2026-12-18, and with the xz payload 2026-12-26). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
 | U-Boot's extlinux search path | [`de25-uboot.md`](de25-uboot.md) §9.1 | **[V]**: the built environment has `boot_prefixes="/ /boot/"` and `boot_syslinux_conf="extlinux/extlinux.conf"`, so `/extlinux/extlinux.conf` at the root of p1 is tried first |
 | A `uboot.env` on p1 is needed | [`de25-uboot.md`](de25-uboot.md) §10 | **No.** With `ENV_IS_IN_UBI` off, a missing file makes `env_fat_load()` load the built-in environment with no write anywhere. The checker's allow-list rejects `uboot.env`. |
 | Windows shows only `MiSTer_Data` | §1 | **No**: Windows 11 (build 26300) gives the `0x1c` p1 a drive letter on a removable card (2026-12-17). Harmless: p1 holds boot files only |

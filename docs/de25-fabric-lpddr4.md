@@ -6,9 +6,9 @@ the fabric reaches it through the one FPGA-to-SDRAM port. The other is wired to 
 to itself, behind a second port `DDRAM2`, so that its gameplay traffic does not share a port with
 the scaler and Linux.
 
-**Status, 2026-12-24: in use.** Three released cores keep their working memory there: PSX (since 2026-12-07), N64
-(2026-12-19) and Minimig (2026-12-21). The framework builds it with `MISTER_DE25_DDRAM2`. The sections say which
-facts are measured on a board and which come from a build only. The bench figures are from one board, 2026-12-06.
+**Status, 2026-12-28: in use.** Six released cores keep working memory there: PSX (since 2026-12-07), N64
+(2026-12-19), Minimig (2026-12-21), and 3DO, CDi and X68000 (2026-12-25). The framework builds it with
+`MISTER_DE25_DDRAM2`. The sections say which facts are measured on a board and which come from a build only. The bench figures are from one board, 2026-12-06.
 
 **Neighbours:** [`de25-memory-interfaces.md`](de25-memory-interfaces.md) (which data goes on which port),
 [`de25-ddr-latency.md`](de25-ddr-latency.md) (what one read costs a core, and the faster port),
@@ -30,7 +30,8 @@ facts are measured on a board and which come from a build only. The bench figure
   Terasic's).
 - Neither Linux nor the scaler uses it, with one option as the exception: `MISTER_DE25_DDRAM2_FB` lets the scaler read a
   framebuffer that the core draws there.
-- About 2 in 100 loads on one board did not get it started ("A start that never ends", below).
+- About 2 in 100 loads on one board did not get it started, before the framework got a guard against it ("A start that
+  never ends", below).
 - The CPU reaches it only through the fabric: the HPS-to-FPGA bridge window at `0x4000_0000`.
 
 ## The hardware
@@ -261,7 +262,7 @@ Which data belongs on which port, with PSX as the example, is in
 | `MISTER_DE25_DDRAM2` | The core gets the `DDRAM2_*` port (`sys/emu_ports.vh`), and is held in reset until the memory is ready |
 | `MISTER_DE25_DDRAM2_CPU` | The HPS-to-FPGA bridge window is the fabric memory, for Main. Alone, it builds the memory with no core port (the Menu bench build) |
 | `MISTER_DE25_DDRAM2_SELF_HOLD` | With `DDRAM2`: the core is released before the memory is ready and must hold its own memory users until then. For a core whose host upload has to land during calibration (Minimig) |
-| `MISTER_DE25_DDRAM2_LL`, `_FAST`, `_AP` | With `DDRAM2`: the low-latency port `ddr_ll`, its faster port clock, and early row close. Off by default; no released core uses them. `_FAST` cannot be combined with `_CPU` or `_FB`. Read the [rules for a client](de25-memory-interfaces.md#7-rules-for-a-ddr-client) first. See [DE25-DDR-LATENCY.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md) |
+| `MISTER_DE25_DDRAM2_LL`, `_FAST`, `_AP` | With `DDRAM2`: the low-latency port `ddr_ll`, its faster port clock, and early row close. Off by default; which released cores use them is in [`de25-ddr-latency.md`](de25-ddr-latency.md) section 7. `_FAST` cannot be combined with `_CPU` or `_FB`. Read the [rules for a client](de25-memory-interfaces.md#7-rules-for-a-ddr-client) first. See [DE25-DDR-LATENCY.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DDR-LATENCY.md) |
 | `MISTER_DE25_DDRAM2_FB` | With `DDRAM2`: the core's `FB_BASE` is a `DDRAM2` address, so the scaler reads that framebuffer from the fabric memory |
 
 Each option is a `generate` choice: a core carries only what it selected. A core also needs the
@@ -315,8 +316,11 @@ cores without it had no such failure.
   stays 0. The core stays in reset. Loading it again helps.
 - **The likely cause, not measured:** `pll_ddr` did not lock. With this memory it sits at `IOPLL_X1_Y3_N346`, and the
   memory's port and the timeout both need its clock. So the timeout cannot report the fault either.
-- **The fix** is written and simulated, not published and not shown on a board: the shell waits about 10 ms for the lock,
-  recalibrates the PLL up to three times, and reports a failure with a reason within about 5.4 s.
+- **The guard** is in the published framework since 2026-12-24, and in the N64, PSX and Minimig releases of 2026-12-25: the
+  shell waits about 10 ms for the lock, recalibrates the PLL up to three times, and reports a failure with a reason. On
+  one board it started an N64 test build in 9 of 9 loads in which the PLL had been held back on purpose. That it cures a
+  failure that comes by itself is not shown; no count of loads with it is recorded. Detail: the framework's
+  [DE25_PLL.md, section 2.6](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md#26-pll_ddrs-start-de25_pll_guard).
 - **For a host program:** put a time limit on "ready or failed", then offer to load again.
 
 ### What Main does
@@ -364,9 +368,8 @@ where built, adds about 690 for its arbiter port and 190 for the bridge adapter.
 
 ## Open
 
-- The start fault above: the lock of `pll_ddr` has to be read in a failed load.
+- The start fault above: loads with the guard have to be counted, and `DDR_STAT` read if one still fails.
 - A recorded calibration time after a cold power-on, with equalisation off.
 - The write-combining device node (`/dev/mister/core-ram`): not in the device tree, so its real write rate is unknown.
 - PSX's own framebuffer option ("DDR3 Framebuffer") shows a garbled picture on `DDRAM2`. The option is off by default;
   the analysis is in [`de25-ddram2-publication-plan.md`](de25-ddram2-publication-plan.md).
-- Whether any released core moves to `ddr_ll` ([`de25-ddr-latency.md`](de25-ddr-latency.md) section 7).

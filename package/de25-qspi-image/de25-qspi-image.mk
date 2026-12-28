@@ -11,8 +11,9 @@ DE25_QSPI_IMAGE_SOURCE = ghrd.hps.jic
 DE25_QSPI_IMAGE_EXTRA_DOWNLOADS = \
 	$(DE25_QSPI_IMAGE_SITE)/ghrd.hps.rbf \
 	https://raw.githubusercontent.com/altera-fpga/agilex5-ed-hps-baseline/8d88fc5aaa426942f63684d2a7cbc8acab82bb73/LICENSE
-DE25_QSPI_IMAGE_LICENSE = Altera baseline licence (MIT-style; Altera devices only; export terms)
+DE25_QSPI_IMAGE_LICENSE = Altera baseline licence (MIT-style; Altera devices only; export terms), GPL-2.0+ (the SPL)
 DE25_QSPI_IMAGE_LICENSE_FILES = LICENSE
+# Its SPL is U-Boot (GPL-2.0+), built by Altera; the source commit is in docs/de25-uboot.md §14.
 DE25_QSPI_IMAGE_REDISTRIBUTE = YES
 DE25_QSPI_IMAGE_INSTALL_TARGET = NO
 DE25_QSPI_IMAGE_INSTALL_IMAGES = YES

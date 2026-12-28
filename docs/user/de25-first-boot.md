@@ -113,8 +113,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
   made from the FPGA's own ID. To choose another one, add a line `ethaddr=02:…` (six pairs of hex digits) to
   `linux/u-boot.txt` on `MiSTer_Data` after the install, and end the line with Enter. A new card needs it again.
 - **Network login is open, as on a stock MiSTer:** SSH accepts `root` with MiSTer's well-known default password. The
-  hardened settings of this project's new DE10-Nano cards are not on the DE25-Nano test cards yet. Use the board on a
-  network you trust.
+  hardened settings of this project's new DE10-Nano cards come to this board before its first user release. Until then,
+  use it on a network you trust.
 - The card brings the cores, not games, system ROMs or BIOS files. Most cores were only seen to start; the
   [list](https://github.com/mcfbytes/MiSTer-de25-ports) says what was tried.
 - A much later release may need a newer start-up image. That would be announced. Today's cards

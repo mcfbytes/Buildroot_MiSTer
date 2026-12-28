@@ -1,13 +1,17 @@
 # ADR 0034 — DE25-Nano FPGA service path: fix the firmware, keep the kernel vanilla
 
-**Status:** Proposed (2026-11-17). The decision is confirmed or reversed by tests T1 and T3 in
+**Status:** Accepted (2026-12-28, by the owner; proposed 2026-11-17). In use on every card. *As it stands
+now:* the firmware carries two more patches on this path, `0003` (sensor requests no longer block a load) and `0004`
+(a late block no longer hangs one). §2's "no DE25-specific kernel patch is needed" still holds for loading a core, but
+the kernel now has three small DE25 patches near it: `0104` and `0105` (sensor driver) and `0107` (FPGA driver).
+The history: tests T1 and T3 were to confirm or reverse the decision,
 [`de25-vendor-kernel-delta.md`](../de25-vendor-kernel-delta.md) §8. *2026-11-26:* both passed on
 #318's bench, on this tree's kernel and `u-boot.itb`, over an HPS-first flash image: one
 `fpga load` at the U-Boot prompt, then 20 loads in a row from Linux through the service layer and
 one after each of 10 warm reboots, with the SMMU off ([`de25-fpga-reconfig.md`](../de25-fpga-reconfig.md) §12). That is the result items 1, 2
 and 4 below predicted. *2026-12-01:* the tester confirms that BL31 was master's with patch `0002`.
 All 21 captured boots show `BL31: Built : 18:31:40, Nov 17 2026`, 1 h 21 min after `73ba69f`
-landed. Owed before this is marked Accepted: the owner's acceptance.
+landed.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D8** (reversed: the service node is
 described as `intel,agilex-svc` and kernel patch `0102` is dropped) and **D9** (its open TF-A
 read is done, and its test is replaced). **Keeps** ADR 0029 **D10** (SMMU disabled), and records

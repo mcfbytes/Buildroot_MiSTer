@@ -217,7 +217,8 @@ The bench gates for the flash image come from
 | B8 | can the board restart itself after the write? | **no** on the factory image and on generation 1. **Yes** on an RSU layout, once, from U-Boot (ADR 0039 R2) |
 | B9 | can the card write the flash a second time? | **no** on generation 1 |
 
-**What stands between the test cards and a user release:** a power-cut campaign on the flash write,
+**What stands between the test cards and a user release:** a power-cut campaign on the flash write, the decision on
+whose SPL goes in the flash, hardened network settings on the card ([ADR 0031](decisions/0031-secure-by-default-network-posture.md)),
 the recovery guide rehearsed end to end with times, the pairing check in the loader, a way to
 update an installed card, and declaring generation 1.
 [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (Proposed) would remove the
@@ -291,7 +292,7 @@ Pick your row, then read down.
 |---|---|---|
 | [0027](decisions/0027-de25-nano-multi-board-readiness.md) | same repository, manual CI lane, release namespace | Accepted, amended by 0036 |
 | [0029](decisions/0029-de25-implementation-path.md) | the first build's shape: mainline kernel, TF-A, U-Boot | Proposed; partly replaced by 0034 to 0036 |
-| [0034](decisions/0034-de25-fpga-service-path.md) | fix the FPGA path in TF-A, keep the kernel plain | Proposed; built and in use |
+| [0034](decisions/0034-de25-fpga-service-path.md) | fix the FPGA path in TF-A, keep the kernel plain | Accepted 2026-12-28 |
 | [0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) | the first boot writes the flash once | Proposed; built and in use |
 | [0036](decisions/0036-de25-scope-and-base-generations.md) | the goal, and base generations | Proposed; in use |
 | [0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) | a second flash generation with update slots | On hold |

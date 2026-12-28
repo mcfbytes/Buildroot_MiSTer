@@ -1023,7 +1023,11 @@ The image is Altera's stock 26.3 DE25-Nano `ghrd.hps.jic`, converted to an `.rpd
 `package/de25-qspi-image`. It carries **base generation 1** (candidate): Quartus Prime Pro 26.3.0
 Build 114, Altera's `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR`, commit
 `8d88fc5`, HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at
-offset `0x6A374` of the core. Altera's SPL ships. There is no
+offset `0x6A374` of the core. Altera's SPL ships. It is U-Boot 2026.07 under GPL-2.0-or-later, and its source is
+[altera-fpga/u-boot-socfpga](https://github.com/altera-fpga/u-boot-socfpga/tree/5ba74aeda63ed07e98670f8c2f0135de06543ba0),
+tag `QPDS26.3_REL_BASELINE_PR`, commit `5ba74ae`. How that was found (2026-12-28): the SPL inside our image is byte for
+byte the `u-boot-spl-dtb.bin` Altera publishes beside the `.jic`, and its build stamp, Oct 13 2026 06:39:50 UTC, is that
+commit's time. The SPL was not rebuilt from it. There is no
 Linux-side QSPI handover: the SDM does the flash I/O (ADR 0035 D4).
 
 | Part | Where | Role |

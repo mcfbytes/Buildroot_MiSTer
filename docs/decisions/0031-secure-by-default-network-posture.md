@@ -8,6 +8,9 @@ modes to that file (item 3 in `lan`/`off`, item 4 declined). The other Tier 1 it
 Tier 2, Q2 and Q3 are paused, to be picked up later under this acceptance; each still
 needs its rig check before it is claimed. The plan that acts on it is
 [`docs/security-hardening-plan.md`](../security-hardening-plan.md).
+**DE25-Nano (owner, 2026-12-28):** its test cards ship without the card state file, so they behave like stock: SSH accepts
+`root` with the default password. That is on purpose while the cards are early test builds, because users expect stock's
+behaviour. The DE25 card is to be hardened like the DE10's before its first user release.
 **Supersedes:** the "keep parity, note the risk in the FAQ rather than silently hardening"
 posture recorded against P3.7 in `TASKS.md`, and the same sentiment in
 `board/mister/de10nano/post-build.sh` ("hardening ... is the beyond-parity security pass

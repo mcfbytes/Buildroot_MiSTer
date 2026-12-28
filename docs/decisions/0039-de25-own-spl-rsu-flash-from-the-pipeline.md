@@ -3,6 +3,9 @@
 **Status:** Proposed (2026-12-17). Gates R1 and R2 ran on the bench the same day (§6).
 *2026-12-23:* still proposed. Nothing of it is in the tree: cards write generation 1 and end the flash
 update with a power cycle, and gates R3 to R7 have not run.
+*2026-12-28, owner:* test cards keep Altera's stock flash image with Altera's SPL. Whether our own SPL replaces it is
+decided again before the first user release, so this record stays Proposed. The source of Altera's SPL is named in
+[`de25-uboot.md`](../de25-uboot.md) §14.
 **Amends:** [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) (on hold). This keeps its RSU
 layout and gates, and adds two things it lacked: our own SPL, and a way to build the flash image in
 CI without a Quartus compile.

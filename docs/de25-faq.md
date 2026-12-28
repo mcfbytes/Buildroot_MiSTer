@@ -119,7 +119,7 @@ firmware changed]**. So the match has to be known before the load. Copy both fil
 `.json` names the `.rbf`. Without the `.json` Main leaves the core dark and goes back to the Menu. The DE10-Nano needs
 no such file, because any core built for it loads.
 
-More: [ADR 0036 D3 and §7](decisions/0036-de25-scope-and-base-generations.md#7-the-manifest-format-1-agreed-with-a-host-framework-2026-11-30)
+More: [ADR 0036 D3 and §7](decisions/0036-de25-scope-and-base-generations.md#7-the-manifest-rewritten-2026-12-28-to-what-ships)
 (the shipped files differ from that format in details);
 [`de25-fabric-interface.md` §4](de25-fabric-interface.md#4-rules-around-a-load).
 
@@ -230,8 +230,8 @@ More: [`de25-porting-lessons.md` §3.5](de25-porting-lessons.md#35-what-the-boar
 On the DE10-Nano the version is a habit. Here the chip enforces it: it refuses a core whose HPS IO hash differs from
 the flash's, and that hash changes with the base design and with the Quartus version. It also refuses a core made
 for another version of its own firmware **[V, tester's board]**. So the project froze one set, "base generation 1":
-Quartus Prime Pro 26.3.0 Build 114 with Altera's baseline design. (Some pages still call it a candidate, because one
-test is not formally closed. Every released core uses it.) Following Altera's releases was rejected, because each one
+Quartus Prime Pro 26.3.0 Build 114 with Altera's baseline design. Every released core
+uses it. Following Altera's releases was rejected, because each one
 would mean a new flash image and a rebuild of every core. Lite and Standard cannot build for this chip at all.
 
 More: [`de25-quartus.md` §5](de25-quartus.md#5-the-version-freeze-base-generations).

@@ -408,4 +408,3 @@ write the flash again; U-Boot only reads it, with `qspiread` **[V, owner's board
 | The `hdskack` messages after a warm reset | ADR 0035 §5 |
 | The write-combining node for the fabric memory, `/dev/mister/core-ram` | here; no released core needs it |
 | One video contract (§6) | ADR 0036 §5, D2.14 |
-| Hash test 2's formal close: 71 separately compiled cores and the Menu already load on the owner's board; whether generation 1 stops being a *candidate* is the owner's call | [`de25-quartus.md`](de25-quartus.md) §5, [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) §4 |

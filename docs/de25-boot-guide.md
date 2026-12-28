@@ -409,7 +409,7 @@ developer work with Quartus Pro. It also defines which cores load afterwards, so
 per-user choice. This project names the choice a *base generation* and freezes it ([ADR
 0036](decisions/0036-de25-scope-and-base-generations.md) D3).
 
-**What we do.** Candidate generation 1 is Altera's stock 26.3 image for this board, `ghrd.hps.jic`,
+**What we do.** Generation 1 is Altera's stock 26.3 image for this board, `ghrd.hps.jic`,
 unmodified: Quartus Prime Pro 26.3.0 Build 114, HPS-first, HPS IO hash `DF9589F2…4B1F`. The card's
 first boot writes it (step 7). Before that write the board runs Terasic's FPGA-first image, under
 which no core loads and HDMI stays dark: the HDMI chip is wired to FPGA pins only, and Terasic's

@@ -374,7 +374,7 @@ The per-core timeout belongs on the overlay, not on the base region.
   bring-up, FSBL embedded; `quartus_pfg -o hps=on -o hps_path=…`; QSPI-resident) and a **phase-2**
   `<design>.core.rbf` (the fabric image; SD-resident) **[V *GHRD*]**.
 - The SDM accepts a core only if its **HPS IO hash** equals the phase-1's. Our base generation 1
-  (candidate) is Quartus Prime Pro 26.3.0 Build 114, Altera baseline
+  is Quartus Prime Pro 26.3.0 Build 114, Altera baseline
   `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR` commit `8d88fc5`, hash
   `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at offset `0x6A374`
   ([`de25-quartus.md`](de25-quartus.md) §6). Hash test 1 passed on 2026-11-28. Hash test 2 passed

@@ -4,7 +4,7 @@
 equivalent: a core loads only on a board whose flash holds the matching base. **Status, 2026-12-28.** Generation 1
 (§5) is in use. The board's flash gets Altera's stock 26.3 image, and the Menu core and every core in
 `package/de25-cores` are built elsewhere against generation 1 and load on the owner's board (since 2026-12-04). The
-policy in §5 is [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed). This repo holds no HDL: the
+policy in §5 is [ADR 0036](decisions/0036-de25-scope-and-base-generations.md). This repo holds no HDL: the
 core framework is the public Template_MiSTer branch `de25-framework`.
 
 **Neighbours:** [`de25-porting-lessons.md`](de25-porting-lessons.md) (start there to port a core; its section 2 is
@@ -148,7 +148,7 @@ Quartus version, patches included **[S: [KB 000074153](https://www.intel.com/con
 
 So the project names **base generations**. A generation is a triple:
 
-| Part | Candidate generation 1 |
+| Part | Generation 1 |
 |---|---|
 | Quartus build, patch level included | Prime Pro **26.3.0 Build 114**, no patches (`de25/quartus-pro:26.3.0.114-agilex5`) |
 | Base design | Altera's `terasic-de25-nano-devkit/baseline-a55`, tag **`QPDS26.3_REL_BASELINE_PR`** (commit `8d88fc5`) |
@@ -159,13 +159,13 @@ card's first boot ([`de25-uboot.md`](de25-uboot.md) §14). Every boot, U-Boot lo
 and checks its hash against the flash's ([`de25-uboot.md`](de25-uboot.md) §15). The Menu core
 (`package/de25-menu-core`) is built against generation 1.
 
-Generation 1 has been called a **candidate** until hash test 2 passes. The test's formal close is the owner's call
-(§8); in practice every published core uses generation 1:
+Generation 1 was called a **candidate** until 2026-12-28, when the owner declared it. Every published core uses it. The
+two tests behind it:
 
 | Test | What | Result |
 |---|---|---|
 | 1 | the unmodified baseline, compiled in our container, reproduces Altera's published hashes | **pass [V 2026-11-28]**: HPS IO hash `DF9589F2…` and IO hash `9E82C9A17CF700A994EBE01D191137F59C3CDDB4CA0B7615D929EC4FBFD1DD7D`, both identical to Altera's `ghrd.core.rbf`. Timing met (worst setup slack 3.113 ns, TNS 0) |
-| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **partly [V 2026-11-30]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. **Since 2026-12-04, on the owner's board [V]:** the Menu, MemTest, NES, PSX, and later SNES, N64 and Minimig cores, each compiled on its own, load over Altera's stock phase-1. By 2026-12-26 it is all 71 cores of `package/de25-cores`. The baseline plus `de25_hdmi` was never built as such; the Menu core carries the same scan-out block |
+| 2 | the baseline plus `de25_hdmi`, and a third design with clearly different fabric, keep the HPS IO hash and load over one phase-1 | **pass, by use.** *2026-11-30* **[V]:** a host framework's first core (its own fabric on the same baseline and build) carries `DF9589F2…` at the same offset, `0x6A374`, timing met. **Since 2026-12-04, on the owner's board [V]:** the Menu, MemTest, NES, PSX, and later SNES, N64 and Minimig cores, each compiled on its own, load over Altera's stock phase-1. By 2026-12-26 it is all 71 cores of `package/de25-cores`. The baseline plus `de25_hdmi` was never built as such; the Menu core carries the same scan-out block |
 
 Test 1's steps, for anyone reproducing it:
 
@@ -269,8 +269,6 @@ Plan on a new Quartus version meaning a new generation: new phase-1, every core 
 
 | Item | Settles it |
 |---|---|
-| Hash test 2, formally | separately compiled cores (§5) load over Altera's stock phase-1 on the owner's board since 2026-12-04; the Menu core carries the scan-out block (the `de25_hdmi` register map) and NES and PSX are clearly different fabric, so both legs have a board result **[I]**. Whether that closes the test and generation 1 stops being a candidate is the owner's call |
 | Pairing check in the runtime loader (`package/de25-fpga-load`) | task D2.11. A load the SDM refuses through Linux hung the stratix10 service layer instead of returning an error (#318, 2026-12-01 and 12-02; not tried again since) |
-| Whether 26.3 lists `A5EB013BB23` under *final* device support | the 26.3 release notes (683706), read in a browser |
 | Whether the user LEDs sit in the HPS bank (the baseline's `.qsf` puts them on a 1.1 V bank) | the device pin-out |
 | The Quartus licence's clause on distributing output files | the licence text inside the installed Quartus (ADR 0035 gate B7) |

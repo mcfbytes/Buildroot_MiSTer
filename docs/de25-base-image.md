@@ -11,7 +11,7 @@ before Linux. Both jobs went elsewhere:
 
 - **The phase-1 image** is Altera's stock 26.3 `ghrd.hps.jic`, written unmodified by the
   first-boot QSPI update ([ADR 0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md)).
-  Its HPS IO hash, `DF9589F2…`, defines candidate base generation 1
+  Its HPS IO hash, `DF9589F2…`, defines base generation 1
   ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D3).
 - **The picture** comes from the Menu core: U-Boot loads it on every boot and points its
   scan-out block at a splash ([`de25-uboot.md`](de25-uboot.md) §15). The Menu core is built in

@@ -176,7 +176,7 @@ This answers §3.1: the factory image is replaced, once, by one that takes cores
 
 Every core is built against one named **base generation**: a Quartus build, a base design and the
 HPS IO hash they produce ([ADR 0036](decisions/0036-de25-scope-and-base-generations.md) D3;
-[`de25-quartus.md`](de25-quartus.md) §5). Generation 1 (still marked *candidate*):
+[`de25-quartus.md`](de25-quartus.md) §5). Generation 1:
 
 | Part | Value |
 |---|---|

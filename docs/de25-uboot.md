@@ -1020,7 +1020,7 @@ generation's firmware and HPS-first phase-1 (ADR 0035, "SDM firmware"). It is on
 `de25-qspi/write-on-boot.rpd` from p1 before the first boot skips it.
 
 The image is Altera's stock 26.3 DE25-Nano `ghrd.hps.jic`, converted to an `.rpd` by
-`package/de25-qspi-image`. It carries **base generation 1** (candidate): Quartus Prime Pro 26.3.0
+`package/de25-qspi-image`. It carries **base generation 1**: Quartus Prime Pro 26.3.0
 Build 114, Altera's `terasic-de25-nano-devkit/baseline-a55` tag `QPDS26.3_REL_BASELINE_PR`, commit
 `8d88fc5`, HPS IO hash `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at
 offset `0x6A374` of the core. Altera's SPL ships. It is U-Boot 2026.07 under GPL-2.0-or-later, and its source is

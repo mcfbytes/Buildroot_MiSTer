@@ -7,7 +7,7 @@ the state and the shape of the project read [`de25-nano-overview.md`](de25-nano-
 published; the newest, `de25-test-20261226`, carries 71 cores. What is left is mostly safety, updates and proof on
 more than one board. States below were checked against the tree and the published releases on that date.
 
-- **Goal and scope:** [ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed). A
+- **Goal and scope:** [ADR 0036](decisions/0036-de25-scope-and-base-generations.md). A
   user writes an SD card, powers on and reaches the MiSTer menu, with no PC step. JTAG is the
   recovery ([`user/de25-recovery.md`](user/de25-recovery.md)), not the install.
 - **The flash image and its bench gates (B0 to B9):**
@@ -83,7 +83,7 @@ the first version of this list, because other pages cite them. Items 2 (in part)
 
 | # | Where | What | Needs |
 |---|---|---|---|
-| 1 | D | Accept or amend ADR 0036. Read the 26.3 release notes' device-support table and the Quartus licence's clause on output files | — |
+| 1 | D | Read the Quartus licence's clause on output files. *(ADR 0036 was accepted on 2026-12-28.)* | — |
 | 2 | O | Rehearse the user's recovery guide as written, from the factory file, with times. The board has been reflashed over JTAG several times on the bench, but not by that guide | — |
 | 3 | O | B1, the fuse status | — |
 | 5 | D | Close hash test 2 and declare base generation 1. Separately built cores already load over the stock image | 1 |

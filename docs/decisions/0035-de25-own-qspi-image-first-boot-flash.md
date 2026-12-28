@@ -1,24 +1,18 @@
-# ADR 0035 — DE25-Nano: our own QSPI image, written once by the first boot
+# ADR 0035 — DE25-Nano: one QSPI image for every board, written once by the first boot
 
-**Status:** Proposed (2026-11-25). *2026-12-23 note:* built and running. The card's first boot writes
-Altera's stock 26.3 image once (D4), and that has run on the owner's board since 2026-12-04; the
-later dated notes below supersede the older ones. Still open: the power-cut campaign (D4), and D6 to
-D6b, now [ADR 0039](0039-de25-own-spl-rsu-flash-from-the-pipeline.md)'s subject. The owner agreed the
-direction on 2026-11-25. Bench gates B0–B7 (§4) confirm or reverse each part. *2026-11-26:* B0 and
-B2 passed on #318's bench, with an HPS-first image built there rather than one of ours (§5), so
-D2 is decided. *2026-11-28:* the owner confirmed self-flash as the user path
-([ADR 0036](0036-de25-scope-and-base-generations.md) D4). An independent review amended D3 to D6,
-added gates B2b and B8, and extended B3 and B4; each change is dated below. *2026-12-01:* the
-write moves from Linux to U-Boot, through the SDM (D4 amendment below). The image it writes is
-Altera's stock 26.3 `ghrd.hps.jic`, packaged and on by default. *2026-12-02:* the whole path is
-in the tree and on the `de25-test-20261202` card; none of it has run on a board yet.
-*2026-12-03:* gate B8 now also tests a reload requested through the SDM, so that the first boot
-can end without the user touching the power (§4, "B8 in order"). The owner also set the direction
-for later flash updates: delivered like kernel and Main updates, and applied at the next boot
-(D6a; gate B9). Not built. A possible future state, generations kept in slots with the card
-choosing one, is recorded as a goal pending testing and review (D6b).
-*2026-12-04:* the first day on the owner's board answered B9 (no: the generation-1 flash is
-HPS-owned) and B8 (the SDM refuses the reload on a standard layout). [ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md) proposes the follow-up.
+**Status:** Accepted (2026-12-28, by the owner; proposed 2026-11-25): D1, D2, D4 and D5, as amended. In use on the
+owner's board since 2026-12-04. The image is **Altera's stock 26.3 `ghrd.hps.jic`**, not one of our own making.
+
+| Decision | State |
+|---|---|
+| D1, D2, D4, D5 | accepted |
+| D3 (our own SPL) | not done. Owner, 2026-12-28: Altera's SPL on test cards; decided again before the first user release |
+| D6, D6a, D6b (later updates, slots) | moved to [ADR 0039](0039-de25-own-spl-rsu-flash-from-the-pipeline.md), still Proposed |
+
+**Still owed before a user release, and not claimed by this acceptance:** the power-cut campaign, the measured window
+(gate B4) and a rehearsed recovery. Gates B0 and B2 passed on #318's bench (2026-11-26). B8 and B9 were answered on the
+owner's board (2026-12-04): the first boot ends with a power cycle, and a board already updated cannot be written again
+by this route ([ADR 0037](0037-de25-generation-2-sdm-owned-flash-rsu.md)). The dated notes below tell the history.
 **Amends:** [ADR 0029](0029-de25-implementation-path.md) **D4**. Posture 1 stays the shipping
 state until this ADR's image exists. After that, the rule "nothing we ship writes QSPI" becomes
 "exactly one thing writes QSPI: the first-boot installer, once, verified". Also amends
@@ -69,10 +63,10 @@ SPL nor the bitstream needs a vendor signature.
 
 ## 2. Decision
 
-**D1 — We ship our own QSPI image.** It holds SDM firmware, a phase-1 bitstream and an SPL. It and
+**D1 — Every board gets one QSPI image, ours to choose.** *(2026-12-01: Altera's stock 26.3 image.)* It holds SDM firmware, a phase-1 bitstream and an SPL. It and
 every core are built from **one pinned Quartus version and one pinned base design**, so their HPS
 IO hashes match. A core built against any other pin is refused before it is loaded (D2.9 item 2).
-*2026-11-28:* the pin has a name, a **base generation**, and a candidate
+*2026-11-28:* the pin has a name, a **base generation**
 ([ADR 0036](0036-de25-scope-and-base-generations.md) D3).
 
 **D2 — The image is HPS-first** *(decided 2026-11-26 by B2)*. The QSPI holds the phase-1 (I/O
@@ -94,7 +88,9 @@ U-Boot loads the Menu core and shows a splash through its scan-out block,
 fabric by itself, even at power-on (§5), so that load step is always needed. Linux then
 replaces the boot-time core with the Menu.
 
-**D3 — The SPL becomes ours, in two steps.** The first image carries the GHRD's own SPL, to prove
+**D3 — The SPL becomes ours, in two steps.** *(2026-12-28, owner: not on the test cards. They carry Altera's SPL, and
+the choice is made again before the first user release. The source question below is answered for Altera's SPL in
+[`de25-uboot.md`](../de25-uboot.md) §14.)* The first image carries the GHRD's own SPL, to prove
 the image shape. Our mainline U-Boot SPL, which the tree already compiles and never ships
 (`board/mister/de25nano/uboot.fragment`), replaces it in a separate bench flash (B6). An SPL that
 reads exFAT is not needed: the card keeps its FAT boot partition
@@ -177,7 +173,7 @@ files on the card: p1 is hidden from Windows, p2 is 16 MiB until the install has
 `.jic` is 16 MiB ([`de25-sdcard.md`](../de25-sdcard.md) §1). Flashing from a PC stays the
 documented recovery, and the bench tool.
 
-**D6 — RSU for later updates, if it fits.** *(Amended 2026-11-28.)* RSU does **not** protect the
+**D6 — RSU for later updates, if it fits.** *(Amended 2026-11-28. D6 to D6b are now ADR 0039's.)* RSU does **not** protect the
 first write. The factory flash is a standard layout, not an RSU one (§5, B5), and turning it
 into an RSU layout means rewriting the region the SDM starts from; no fallback exists while
 that happens. What RSU buys is every write after that: a cut mid-update then boots the other

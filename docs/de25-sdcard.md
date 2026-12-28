@@ -320,7 +320,7 @@ loaded: it takes over `RUN` and the scan-out and moves `BASE` to fb0 at `0xA000_
 `/dev/mem`. Before a reboot or shutdown the fabric DDR master is stopped: the installer runs
 `boot-core quiesce`, and `/etc/init.d/S13fabric-quiesce` does it at shutdown.
 
-**Base generation 1 (candidate).** The Menu core is built against Quartus Prime Pro 26.3.0 Build 114
+**Base generation 1.** The Menu core is built against Quartus Prime Pro 26.3.0 Build 114
 and Altera's `terasic-de25-nano-devkit/baseline-a55` (tag `QPDS26.3_REL_BASELINE_PR`, commit
 `8d88fc5`). Its HPS IO hash is `DF9589F2122209AF6D453BEE8BA0DD18F3192FA556B0B6E245CD3CB1A8FE4B1F` at
 offset `0x6A374`. Hash test 1 passed [V, 2026-11-28]. Hash test 2: a framework core keeps the hash

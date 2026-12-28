@@ -21,7 +21,7 @@ The DE25-Nano is a Terasic board with an Altera Agilex 5 chip: an FPGA and a 64-
 in one package, as the DE10-Nano is with a Cyclone V. The owner's goal: "for a user to be able to
 flash an SD-card and boot MiSTer as they currently do with DE10-Nano without having to mess with
 JTAG or anything else." The decision record is
-[ADR 0036](decisions/0036-de25-scope-and-base-generations.md) (Proposed).
+[ADR 0036](decisions/0036-de25-scope-and-base-generations.md).
 
 **What runs [V, owner's board, since 2026-12-04].** This repository builds an SD card. From a plain
 power-on the bootloader loads the Menu core and shows a picture, Linux starts, Main (the MiSTer host
@@ -79,8 +79,8 @@ Atari 800 and 5200. Some of the cores contain files that allow non-commercial us
 3. **A core loads only over a matching phase-1 and SDM firmware.** The SDM compares a 32-byte value,
    the HPS IO hash, which depends on the base design and the Quartus version. It also refuses a core
    built for another SDM firmware version **[V, #318]**. So every core is built against one named
-   *base generation* ([`de25-quartus.md`](de25-quartus.md) §5). Generation 1, still marked a
-   candidate, is Altera's stock 26.3 image, hash `DF9589F2…`.
+   *base generation* ([`de25-quartus.md`](de25-quartus.md) §5). Generation 1
+   is Altera's stock 26.3 image, hash `DF9589F2…`.
 4. **Terasic's factory flash cannot take cores at all.** It uses the other order, "FPGA-first", and
    refuses every runtime load **[V, #318]**. HDMI is dark under it.
 5. **So the card's first boot rewrites the flash, once.** U-Boot does it through the SDM, before
@@ -219,8 +219,8 @@ The bench gates for the flash image come from
 
 **What stands between the test cards and a user release:** a power-cut campaign on the flash write, the decision on
 whose SPL goes in the flash, hardened network settings on the card ([ADR 0031](decisions/0031-secure-by-default-network-posture.md)),
-the recovery guide rehearsed end to end with times, the pairing check in the loader, a way to
-update an installed card, and declaring generation 1.
+the recovery guide rehearsed end to end with times, the pairing check in the loader, and a way to
+update an installed card.
 [ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) (Proposed) would remove the
 power cycle for later updates and give the card a single visible partition. Tasks and order:
 [`de25-nano-tasks.md`](de25-nano-tasks.md).
@@ -291,10 +291,10 @@ Pick your row, then read down.
 | ADR | Decides | Status |
 |---|---|---|
 | [0027](decisions/0027-de25-nano-multi-board-readiness.md) | same repository, manual CI lane, release namespace | Accepted, amended by 0036 |
-| [0029](decisions/0029-de25-implementation-path.md) | the first build's shape: mainline kernel, TF-A, U-Boot | Proposed; partly replaced by 0034 to 0036 |
+| [0029](decisions/0029-de25-implementation-path.md) | the first build's shape: mainline kernel, TF-A, U-Boot | Accepted 2026-12-28, as the record of the first build; partly replaced by 0034 to 0036 |
 | [0034](decisions/0034-de25-fpga-service-path.md) | fix the FPGA path in TF-A, keep the kernel plain | Accepted 2026-12-28 |
-| [0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) | the first boot writes the flash once | Proposed; built and in use |
-| [0036](decisions/0036-de25-scope-and-base-generations.md) | the goal, and base generations | Proposed; in use |
+| [0035](decisions/0035-de25-own-qspi-image-first-boot-flash.md) | the first boot writes the flash once | Accepted 2026-12-28 |
+| [0036](decisions/0036-de25-scope-and-base-generations.md) | the goal, and base generations | Accepted 2026-12-28; generation 1 declared |
 | [0037](decisions/0037-de25-generation-2-sdm-owned-flash-rsu.md) | a second flash generation with update slots | On hold |
 | [0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) | our own SPL and an update-slot flash, built in CI | Proposed; two of seven gates ran |
 

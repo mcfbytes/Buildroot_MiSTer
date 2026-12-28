@@ -1,18 +1,24 @@
 # ADR 0029 — DE25-Nano implementation path: the nine decisions that bound wave 1
 
-**Status:** Proposed (2026-09-02) — the nine decisions below were taken by @mcfbytes between
-2026-08-19 and 2026-08-22 during D0/D1; this ADR formalises them for acceptance and makes no new one.
-**Amended by:** [ADR 0034](0034-de25-fpga-service-path.md) (2026-11-17) — D8 reversed, D9's test
-replaced, D10 kept with its evidence corrected; and by
-[ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md) (2026-11-25) — D4's posture 1 holds only
-until our own QSPI image exists, which the first boot will write once; and by
-[ADR 0036](0036-de25-scope-and-base-generations.md) (Proposed 2026-11-28) — D1 and D2 no longer
-describe how cores load or what this repo ships. Notes are at each decision; the original text
-stands as the record.
-**Overtaken by the tree (note of 2026-12-23):** D6, the pin is now 7.4 final, for the same reason and
-for v7.4's SD controller driver. D7, the DMA-mask patch was dropped on 2026-11-17, because that driver
-has the mask. D10, confirmed on hardware on 2026-11-26 (ADR 0034). D12, seccomp is now on for both
-boards ([`de25-kernel-config.md`](../de25-kernel-config.md) §3.1).
+**Status:** Accepted (2026-12-28, by the owner; proposed 2026-09-02), as the record of how the first DE25 build was
+decided. Several decisions have since been replaced. **Read this table first:**
+
+| | Decision | Now |
+|---|---|---|
+| D1 | cores load through a device tree overlay | replaced: a small loader module calls the FPGA manager directly ([ADR 0036](0036-de25-scope-and-base-generations.md)) |
+| D2 | the repo ships plumbing only | replaced: the card ships a loader, Main and cores (ADR 0036) |
+| D3 | two partitions, no card shared with a DE10 | stands. p1 is FAT with the boot files; the kernel is on p2 since 2026-12-17 |
+| D4 | nothing writes the board's flash | replaced: the first boot writes it once ([ADR 0035](0035-de25-own-qspi-image-first-boot-flash.md)) |
+| D5 | mainline first | stands |
+| D6 | the kernel is 7.2 | the pin moved to 7.4, for the same reason |
+| D7 | carry a DMA-mask patch | dropped 2026-11-17: 7.4 has it |
+| D8 | fix the kernel's service node | reversed by [ADR 0034](0034-de25-fpga-service-path.md) |
+| D9 | a vendor driver only as a last resort | stands; not needed (ADR 0034) |
+| D10 | the SMMU stays off | stands; confirmed on hardware 2026-11-26 |
+| D11 | the DE10's two-stage card | stands; built 2026-11-24 |
+| D12 | the DE10's firmware set | stands; its "seccomp stays off" is reversed on both boards ([`de25-kernel-config.md`](../de25-kernel-config.md) §3.1) |
+
+The original text below stands as the record, with notes at the decisions that changed.
 **Extends:** [ADR 0027](0027-de25-nano-multi-board-readiness.md). **Supersedes nothing.** Each
 decision refines an ADR 0027 disposition point (DP-x) or Decision — mapped in the index table; where
 no DP covers one, this ADR says so rather than back-fitting a DP.

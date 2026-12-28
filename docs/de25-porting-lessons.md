@@ -9,9 +9,7 @@ between 2026-12-02 and 2026-12-21: NES, PSX, SNES, N64, Minimig (Amiga) and MemT
 tested for. Since these six, 64 more cores were ported. They live in
 [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports) and are on the test card of 2026-12-26. All were
 built with Quartus and met timing, and most were only seen to start (BOARD). The rows marked READ and most rows marked
-SIM come from them. This is the maintained copy. The Template repository has an earlier copy,
-[docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md),
-without the reading order, the Minimig row and most of the later corrections.
+SIM come from them. The Template repository only points here.
 
 **Neighbours:** [the DE25 overview](de25-nano-overview.md) (the board and its boot chain),
 [the framework's own documents](de25-framework-docs.md), and the documents in the table below.
@@ -231,6 +229,7 @@ Each trap below built on Quartus 17 and failed, or built different logic, on Qua
 | 2.12 | a negative decimal constant; a RAM that takes in its read pointer | none; Warning 20223 | Mega Drive, CDi (BOARD) |
 | 2.14 | a framework import that removes a core's own change in `sys/` | none | several new ports (READ) |
 | 2.15 | RAM shapes Agilex 5 does not have | Info 276007 and others | PSX, SNES, N64, new ports |
+| 2.16 | an index that runs past the end of an array of structures | none | 32X (BOARD) |
 
 ### 2.1 `output reg` driven by a port (13458)
 
@@ -472,6 +471,28 @@ check of its own.
 
 `de25/rtl/ram_a5.vhd` and `ram_a5.sv` replace MiSTer's `rtl/dpram.vhd` wrappers by name. A core whose RAMs are written
 another way needs forms of its own.
+
+### 2.16 An index past the end: `ITEMS[pos + 1]` (no message)
+
+```verilog
+wire [16:0] next = FIFO.ITEMS[FIFO.RD_POS + 1].ADDR;   // ITEMS has 4 entries, RD_POS 2 bits: 32X, the Mega Drive VDP
+```
+
+An unsized `1` makes the index 32 bits wide, so after entry 3 it is 4, not 0. The DE10's picture is right, as if the index
+wrapped. Quartus Prime Pro 26.3 gave zeros for entry 4, with no message: every fourth word of a full queue was lost, and Doom's
+menu had gaps. Doom is clean on the board with the fix. Read in the netlist of a small test design (2026-12-28):
+
+| The array | What Pro builds for the index after the last |
+|---|---|
+| elements are structures, packed or not | **zeros**: a synchronous clear on `RD_POS == 3` |
+| elements are plain vectors | wraps to entry 0 |
+
+Do not rely on either. Give the index its width: `wire [1:0] np = FIFO.RD_POS + 2'd1;`, under `MISTER_DE25`. Search a core for
+`[x + 1]` and `[x - 1]` where `x` is a signal, not a loop variable. The released cores' Verilog was searched on 2026-12-28:
+none has the fault, and Pokémon Mini's port already had the fix.
+
+**Start values, for comparison:** a VHDL signal's bit that nothing drives keeps the value in its declaration, also in Pro (netlist, same
+day). Warning 16788 still names it. Only a Verilog net without a driver reads 0 (2.5).
 
 ## 3. What differs on the board
 

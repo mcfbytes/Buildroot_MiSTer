@@ -19,7 +19,7 @@ built with both now, but neither has been tried on a board.
 | Document | What it covers |
 |---|---|
 | [docs/DE25.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25.md) | The porting and host guide: what a core must do, the link, DDR and `DDRAM2`, the OCRAM mailbox, what is shown on a board |
-| [docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md) | An earlier copy of [de25-porting-lessons.md](de25-porting-lessons.md), which is the maintained one |
+| [docs/DE25-PORTING-LESSONS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PORTING-LESSONS.md) | A pointer to [de25-porting-lessons.md](de25-porting-lessons.md) |
 | [de25/README.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/de25/README.md) | The builder's document: files, tools, porting steps, traps, the build and its reports |
 | [docs/DE25_PLL.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25_PLL.md) | The board's PLLs against the DE10's: sites, cascades, how close a core's clocks get, a porter's steps |
 | [docs/DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md) | Route A, the current clock design: the HDMI pixel clock per mode, `vsync_adjust=2` through the Si5332, the rules for core ports |

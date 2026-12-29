@@ -3,9 +3,9 @@ contact_links:
   - name: Project Status & Questions
     url: https://github.com/mcfbytes/Buildroot_MiSTer/discussions
     about: Use Discussions for questions about the project, contributions, or general feedback
-  - name: Phase Status
-    url: https://github.com/mcfbytes/Buildroot_MiSTer/blob/master/TASKS.md
-    about: Check TASKS.md for current phase status and what's being worked on
+  - name: Open Issues
+    url: https://github.com/mcfbytes/Buildroot_MiSTer/issues
+    about: See what is being worked on
   - name: Documentation
-    url: https://github.com/mcfbytes/Buildroot_MiSTer/blob/master/PLAN.md
-    about: Read PLAN.md and TASKS.md for project context and constraints
+    url: https://github.com/mcfbytes/Buildroot_MiSTer/blob/master/README.md#documentation-map
+    about: The README's map of the documentation

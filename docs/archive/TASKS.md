@@ -525,7 +525,7 @@ Exit criterion: the **unmodified stock `MiSTer` binary reaches the menu** on har
   six user-file destinations *"must be regular files (A8)"*. **Invariant A8 is WITHDRAWN**
   (PLAN §3). **Five** are regular files — `/etc/hostname`, `/etc/hosts`,
   `/etc/network/interfaces`, `/etc/dhcpcd.conf`, `/etc/fstab`.
-  **`/etc/resolv.conf` MUST be a SYMLINK into a tmpfs** ([ADR 0011](docs/decisions/0011-resolv-conf-buildroot-default.md)).
+  **`/etc/resolv.conf` MUST be a SYMLINK into a tmpfs** ([ADR 0011](../decisions/0011-resolv-conf-buildroot-default.md)).
   Not for parity — for correctness: `/` is mounted **read-only** at boot (confirmed on
   hardware, P1.13), and `S41dhcpcd`'s `20-resolv.conf` hook writes `/etc/resolv.conf`
   *during* boot. A regular file there is **unwritable at exactly the moment it must be
@@ -797,7 +797,7 @@ Exit criterion: hardware matrix (§11) green (P3.13).
   acceptable pre-hardware).
   **Update (2026-07-21):** the NFS half — reconciled away at the time on the grounds
   that stock ships no `mount.nfs` — is now actually delivered. `nfs-utils` is added
-  **client-only** per [ADR 0022](docs/decisions/0022-nfs-client-userland.md), so
+  **client-only** per [ADR 0022](../decisions/0022-nfs-client-userland.md), so
   `mount -t nfs4` works; `docs/netfs-parity.md` is updated. The kernel needed no
   change (the NFS client was already complete). Still open for [HW] P3.13: exercise a
   real NFSv4 mount against a NAS.
@@ -1086,27 +1086,27 @@ is), never whether it has been proven yet.
 
 ## Phase 5 — Full SD-card image + U-Boot from source (deferred; do not start before Phase 4 exit)
 
-**Rewritten 2026-07-13 per [ADR 0017](docs/decisions/0017-uboot-from-mister-fork-full-sd-image.md);
+**Rewritten 2026-07-13 per [ADR 0017](../decisions/0017-uboot-from-mister-fork-full-sd-image.md);
 the U-Boot half re-decided 2026-07-28 per
-[ADR 0024](docs/decisions/0024-mainline-uboot-capability-artifact.md).**
+[ADR 0024](../decisions/0024-mainline-uboot-capability-artifact.md).**
 Phase 5 adds a **full flashable SD-card image** (kernel + `linux.img` + bootloader +
 mr-fusion-parity payload) so a fresh card can be written without mr-fusion or the Windows
 SD installer. That is what remains here. **The from-source bootloader moved out of this
 phase entirely** — it is now built from **mainline U-Boot 2026.07** (not the 2017.03 fork,
 and with no `u-boot/` submodule) and tracked in
-[`docs/uboot-tasks.md`](docs/uboot-tasks.md). §8's posture is unchanged: highest blast
+[`docs/uboot-tasks.md`](../uboot-tasks.md). §8's posture is unchanged: highest blast
 radius, everything here is opt-in, separate from `linux.img` updates, gated on a
 drilled recovery procedure. **The default channel keeps shipping the stock
 `uboot.img` byte-identical (P4.4) — nothing in this phase changes that.**
 
-- [ ] **P5.1 / P5.2 — the from-source U-Boot → moved to [`docs/uboot-tasks.md`](docs/uboot-tasks.md)**
-  **Superseded by [ADR 0024](docs/decisions/0024-mainline-uboot-capability-artifact.md).**
+- [ ] **P5.1 / P5.2 — the from-source U-Boot → moved to [`docs/uboot-tasks.md`](../uboot-tasks.md)**
+  **Superseded by [ADR 0024](../decisions/0024-mainline-uboot-capability-artifact.md).**
   The from-source bootloader is now built from **mainline U-Boot 2026.07**, not the 2017.03
   fork, and it is a non-shipping capability artifact. **Do not add the `u-boot/`
   submodule** — the mainline build uses Buildroot's own hash-verified tarball, and
   `UBOOT_OVERRIDE_SRCDIR` (which the old P5.1 specified) would have silently skipped the
-  patch step. Design and evidence: [`docs/uboot-mainline-port.md`](docs/uboot-mainline-port.md).
-  Execution: [`docs/uboot-tasks.md`](docs/uboot-tasks.md), tasks U0–U9 for the DE10-Nano
+  patch step. Design and evidence: [`docs/uboot-mainline-port.md`](../uboot-mainline-port.md).
+  Execution: [`docs/uboot-tasks.md`](../uboot-tasks.md), tasks U0–U9 for the DE10-Nano
   (and DU1–DU7 for the DE25-Nano's own `u-boot.itb`).
   **Unchanged:** the default channel keeps shipping the stock `uboot.img` byte-identical
   (P4.4), and `sdcard.img` keeps embedding that same stock blob (ADR 0017 §Decision 4/5
@@ -1152,7 +1152,7 @@ drilled recovery procedure. **The default channel keeps shipping the stock
   unit test proves `/init`'s handling of `itsalive`'s answers, not the answers.
   **Done when:** matrix logged in `docs/testlogs/p5-uboot.md`.
   *(The built-U-Boot hardware matrix and the brick-recovery drill moved to
-  [`docs/uboot-tasks.md`](docs/uboot-tasks.md) U6, which gates them behind a measured
+  [`docs/uboot-tasks.md`](../uboot-tasks.md) U6, which gates them behind a measured
   `0xA2` partition size and a recovery performed from an actually-bricked state.)*
 
 ---
@@ -1171,7 +1171,7 @@ README) to tracking 6.18.y stable through its EOL (Dec 2028), with the Renovate
 automation (P4.6/P4.7) as the mechanism. **If no one signs, stop at the §14 deliverables
 and publish those** — a stale fork is worse than no fork.
 
-**Status: DEFERRED, NOT WAIVED — [ADR 0014](docs/decisions/0014-sustainability-deferred-not-waived.md)
+**Status: DEFERRED, NOT WAIVED — [ADR 0014](../decisions/0014-sustainability-deferred-not-waived.md)
 (2026-07-12).** Phase 1+ proceeds **for personal use**. The gate now blocks **P4.10
 (publication)**, not Phase 1 development.
 

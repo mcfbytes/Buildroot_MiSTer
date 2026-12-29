@@ -35,7 +35,7 @@ DE25-Nano's `u-boot.itb` desk work; and do **all of it without a board.**
 
 ## Conventions
 
-Inherited verbatim from [`TASKS.md` §0](../TASKS.md): **[HAIKU]** mechanical work,
+Inherited verbatim from [`TASKS.md` §0](archive/TASKS.md): **[HAIKU]** mechanical work,
 **[SONNET]** implementation, **[OPUS]** analysis and hard debugging; escalate one tier after two
 failed acceptance runs; **[NET]** needs downloads; sizes S (< half day), M (a day-ish), L
 (multi-day). Two additions used by the DE25 waves and here:

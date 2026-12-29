@@ -483,7 +483,7 @@ kernel itself mounts `/media/fat` and loop-mounts `linux.img`. Here, a small Bus
 initramfs embedded in the kernel does that in a shell script. It retries with `rootwait`,
 probes vfat then exFAT, and drops to a rescue shell on failure, so it is debuggable and one
 kernel patch fewer. It is also architecture-neutral: the DE25-Nano card boots the same way
-([`docs/loop-boot-6.18.md`](docs/loop-boot-6.18.md), [`PLAN.md` §5](PLAN.md)).
+([`docs/loop-boot-6.18.md`](docs/loop-boot-6.18.md), [ADR 0002](docs/decisions/0002-initramfs.md)).
 
 ---
 
@@ -518,10 +518,9 @@ The workflow-by-workflow table and its rationale: [`docs/ci.md`](docs/ci.md) ·
 | Start here | |
 |---|---|
 | [`docs/user/`](docs/user/) | Running it on real hardware |
-| [`PLAN.md`](PLAN.md) | Goals, ABI contract, design rationale, risks |
-| [`TASKS.md`](TASKS.md) | Phase-by-phase plan with acceptance criteria |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Before changing anything |
 | [`docs/decisions/`](docs/decisions/) | The ADRs |
+| [`docs/archive/`](docs/archive/) | The original plan and task list, kept for history |
 
 | Kernel | |
 |---|---|

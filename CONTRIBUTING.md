@@ -126,7 +126,6 @@ Every task that changes build output must end with a successful build of the aff
 
 Docs are updated in the same PR (or commit) as the code they describe.
 
-- Changes to `TASKS.md` checklist: update it when you complete the task.
 - Changes to kernel patches: update `docs/patch-provenance.md` at the same time.
 - Changes to build mechanics: update relevant docs in `docs/` or the Makefile's inline help.
 - New decision or trade-off: create an ADR in `docs/decisions/` (see existing ADRs for format).
@@ -167,7 +166,7 @@ Signed-off-by: Your Name <your@email.com>
 ```
 
 Also:
-- **PR title:** Keep it short (< 70 characters). Reference the task ID (e.g., `P4.9: community & governance files`).
+- **PR title:** Keep it short (< 70 characters). Start with the part it changes (e.g., `de25: the installer parks its files at the end of the card`).
 - **PR body:** Explain the *why*, link to related issues/PRs, and list any testing you've done.
 
 **Rationale:** `git blame` is a maintenance tool. Future maintainers (including you in 6 months) need to understand not just *what* changed, but *why* it was necessary.
@@ -176,12 +175,12 @@ Also:
 
 ## Contribution Workflow
 
-1. **Check the task list** (`TASKS.md`) — find an open task with a `- [ ]` checkbox.
-2. **Discuss first** (for large changes) — open an issue or comment on the task to coordinate.
+1. **Find something to do** — the open issues, or the lists in `docs/uboot-tasks.md` and `docs/de25-nano-tasks.md`.
+2. **Discuss first** (for large changes) — open an issue or comment on one to coordinate.
 3. **Work in a branch** — create a feature branch off `master`.
 4. **Test locally** — run `make` to verify the build succeeds (or document why it cannot).
 5. **Commit with sign-off** — `git commit -s` with a clear message explaining *why*.
-6. **Push and open a PR** — reference the task ID (`TASKS.md` P*.*) in the PR title.
+6. **Push and open a PR** — link the issue it belongs to, if there is one.
 7. **Respond to review** — we may ask for provenance details, test results, or documentation updates.
 
 ---
@@ -193,15 +192,15 @@ Contributions should fit the project's scope and constraints:
 - **In scope:** Kernel patches (with provenance), Buildroot package configs, CI/CD, documentation, and test infrastructure.
 - **Out of scope:** Forking cores, changing the musl/Alpine, adding a package manager, or anything that breaks the ABI contract.
 
-See `PLAN.md` for the full list of goals and non-goals.
+See the README and `docs/abi-contract.md` for the goals and the contract.
 
 ---
 
 ## Questions?
 
-- **Project context:** Start with `PLAN.md` and `TASKS.md`.
+- **Project context:** Start with the README and its documentation map.
 - **Patch discipline:** See `docs/patch-provenance.md` and existing patches in `board/mister/de10nano/linux-patches/`.
 - **Technical details:** Check `docs/decisions/` for ADRs on specific trade-offs.
-- **Sustainability model:** See `PLAN.md` §13 and ADR 0014.
+- **Sustainability model:** See ADR 0014.
 
 Thank you for helping make MiSTer more sustainable.

@@ -71,7 +71,7 @@ hash-verified update channel. **No permission, no fork of the cores, no fork of 
 *correct* and should be preserved; the problem is the unpublished config, not the paradigm.
 * Not replacing U-Boot in v1 — and, as of 2026-07-13, **not porting it to mainline at
 all**: Phase 5 builds the existing `u-boot_MiSTer` fork from source instead (§8,
-[ADR 0017](docs/decisions/0017-uboot-from-mister-fork-full-sd-image.md)).
+[ADR 0017](../decisions/0017-uboot-from-mister-fork-full-sd-image.md)).
 
 ---
 
@@ -183,7 +183,7 @@ over the corresponding files under `/etc` inside the image. Networking is ifupdo
   offline image* — which the tmpfs mount over `/tmp` then shadows at boot. **That restore
   step has therefore never worked, on any MiSTer, ever.**
 
-  **⇒ RESOLVED — Q2, [ADR 0011](docs/decisions/0011-resolv-conf-buildroot-default.md).
+  **⇒ RESOLVED — Q2, [ADR 0011](../decisions/0011-resolv-conf-buildroot-default.md).
   Invariant A8 is withdrawn; the "no symlink-into-tmpfs schemes" rule above is deleted.**
   We keep the symlink and adopt **Buildroot's own skeleton default**,
   `/etc/resolv.conf -> ../run/resolv.conf` — preferring an upstream default over code we
@@ -242,7 +242,7 @@ after it are provably the complete MiSTer delta. Excluding the two vendored WiFi
 |**D. HID, still out-of-tree**|`xone`, GunCon 2/3, Fanatec, Flydigi Vader, remaining `xpad` IDs|**Carry** as patches, or as Buildroot kernel-module packages where an upstream exists.|
 |**E. Realtek USB WiFi**|`rtl8188eu`, `rtl8188fu`, `rtl8812au`, `rtl8821au`, `rtl8821cu`, `rtl88x2bu`|**Re-source from morrownr upstream as Buildroot `kernel-module` packages.** Do not vendor.|
 |**F. Misc quirks**|mmc LED, btusb VID/PIDs, usb-storage CD-ROM blacklist|Check upstream first; carry the remainder.|
-|**G. exfat replacement** **[P0 — new class, not in the original taxonomy]**|The fork **replaces mainline exfat with the out-of-tree Samsung driver**|**DROP — mainline exfat + vfat. [ADR 0010](docs/decisions/0010-drop-out-of-tree-exfat.md). Carries three mandatory P1.10 requirements — see below.**|
+|**G. exfat replacement** **[P0 — new class, not in the original taxonomy]**|The fork **replaces mainline exfat with the out-of-tree Samsung driver**|**DROP — mainline exfat + vfat. [ADR 0010](../decisions/0010-drop-out-of-tree-exfat.md). Carries three mandatory P1.10 requirements — see below.**|
 
 **[P0] Class G was the largest unbudgeted finding in Phase 0.** Stock's `fs/exfat` is not
 mainline's. The Samsung out-of-tree driver:
@@ -257,7 +257,7 @@ gets away with one mount call);
 resolves symlinks on `/media/fat`** (`file_io.cpp:1592`, `de->d_type == DT_LNK`, since Jan
 2019).
 
-**⇒ RESOLVED — Q1, [ADR 0010](docs/decisions/0010-drop-out-of-tree-exfat.md): DROP the
+**⇒ RESOLVED — Q1, [ADR 0010](../decisions/0010-drop-out-of-tree-exfat.md): DROP the
 driver.** Evidence: a live stock MiSTer has **0 symlinks** across `/media/fat` *and* every
 `/media/usb0..7`. Carrying an out-of-tree filesystem driver to 6.18 and then tracking it to
 Dec 2028 is exactly the open-ended burden §13 identifies as fatal to this project.
@@ -300,7 +300,7 @@ P1.10 test matrix, which must therefore include a **FAT32 card with a non-ASCII 
 Forward-porting forces you to *read* code that has otherwise been copied forward untouched
 since 2021, and that turned up **six real defects in the stock 5.15 kernel** — none of them
 regressions we introduced. Two are memory-safety bugs. **Full table with evidence:
-[`docs/patch-provenance.md` §10](docs/patch-provenance.md).**
+[`docs/patch-provenance.md` §10](../patch-provenance.md).**
 
 | | Bug in stock | Consequence on a stock MiSTer |
 |---|---|---|
@@ -676,14 +676,14 @@ one-line change, and CI tells us immediately if a patch stopped applying.
 ## 8\. U-Boot: deliberately deferred
 
 > **[2026-07-28] This section is superseded from "Phase 5 path" onward by
-> [ADR 0024](docs/decisions/0024-mainline-uboot-capability-artifact.md).** The from-source
+> [ADR 0024](../decisions/0024-mainline-uboot-capability-artifact.md).** The from-source
 > bootloader is now built from **mainline U-Boot 2026.07** (2026.04 when first decided;
 > re-pinned to 2026.07 on 2026-09-14 — see `docs/uboot-mainline-port.md`'s revision note),
 > not the 2017.03 fork, as a
 > non-shipping capability artifact — the mainline port surface has been measured rather
 > than estimated, and it is smaller than this section assumed. **Do not add the `u-boot/`
-> submodule.** Design and evidence: [`docs/uboot-mainline-port.md`](docs/uboot-mainline-port.md).
-> Execution: [`docs/uboot-tasks.md`](docs/uboot-tasks.md). Everything below about *v1
+> submodule.** Design and evidence: [`docs/uboot-mainline-port.md`](../uboot-mainline-port.md).
+> Execution: [`docs/uboot-tasks.md`](../uboot-tasks.md). Everything below about *v1
 > shipping the stock blob byte-identical* still stands and is still the decision; only the
 > Phase 5 path changed.
 
@@ -714,7 +714,7 @@ saved environment at sector 1**. Two consequences: shipping the stock `uboot.img
 byte-identical is load-bearing (whatever we ship gets flashed), and no state survives in the
 saved environment — the effective env is always built-in defaults + `u-boot.txt`.
 
-**Phase 5 path — REVISED 2026-07-13 ([ADR 0017](docs/decisions/0017-uboot-from-mister-fork-full-sd-image.md)): build the existing fork from source; do not port to mainline.**
+**Phase 5 path — REVISED 2026-07-13 ([ADR 0017](../decisions/0017-uboot-from-mister-fork-full-sd-image.md)): build the existing fork from source; do not port to mainline.**
 The original Phase 5 plan was a mainline U-Boot port (`socfpga_de10_nano_defconfig` +
 re-implementing `u-boot.txt` env-from-FAT, `fpgaload`/`fpgacheck`, the MiSTer-only `mt`
 command, the warm-reboot mailbox). Every one of those re-implementations is new code in
@@ -961,7 +961,7 @@ criteria — lives in `TASKS.md`.
 |`MiSTer_fb` / `/dev/mem` FPGA ABI breaks on 6.x|**High**|P2's exit criterion *is* this test. Fail fast.|
 |Realtek USB WiFi drivers don't build on 6.18|High|Source from morrownr upstream, who track modern kernels. Do not vendor 2021 copies.|
 |**`spidev` binding hazard** — **[P0: mis-described.]** `altspi` is **not** a catch-all bind: it is an explicit one-line entry in `spidev_dt_ids[]` (`drivers/spi/spidev.c:699`, added by fork commit `246984fce`). The hazard is still real on 6.18 — an unlisted compatible means spidev never probes ⇒ no `/dev/spidev1.0` — but the fix is cleaner than feared.|Low **[P0: was Medium]**|**Since we author our own DTS (§4.1a), retarget the compatible to one mainline spidev already accepts and delete patch `0005` entirely.** Also **[P0]**: this drives a **pi-top hub** (brightness/lid), *not* MiSTer's own I/O board — the original "silent loss of I/O-board brightness control" was the wrong peripheral, which lowers the blast radius considerably.|
-|**[P0] exFAT symlinks (class G, §4.1)** — stock's out-of-tree exfat driver supports symlinks on `/media/fat`; Main_MiSTer resolves them; mainline exfat/vfat cannot.|~~High~~ → **Retired**|**RESOLVED — Q1, [ADR 0010](docs/decisions/0010-drop-out-of-tree-exfat.md): drop the driver.** 0 symlinks across `/media/fat` and every `/media/usb0..7` on a live stock MiSTer. Risk **replaced** by a smaller, concrete one below.|
+|**[P0] exFAT symlinks (class G, §4.1)** — stock's out-of-tree exfat driver supports symlinks on `/media/fat`; Main_MiSTer resolves them; mainline exfat/vfat cannot.|~~High~~ → **Retired**|**RESOLVED — Q1, [ADR 0010](../decisions/0010-drop-out-of-tree-exfat.md): drop the driver.** 0 symlinks across `/media/fat` and every `/media/usb0..7` on a live stock MiSTer. Risk **replaced** by a smaller, concrete one below.|
 |**[P0] FAT32 media fail to boot after dropping the exfat driver** — mainline exfat cannot mount FAT32, and the rootfs is a file *on* that partition.|**High**|**New, and invisible to local testing** (maintainer's card is 238.7 GB exFAT). The P1.10 initramfs must try `exfat` then fall back to `vfat` (**A2**), and the vfat mount must set `utf8=1` or non-ASCII filenames mojibake and Main_MiSTer's stored paths stop resolving. **The P1.10 test matrix must include a FAT32 card carrying a non-ASCII filename**, or neither defect can ever be caught.|
 |**[P0] `CONFIG_BLK_DEV_INITRD` is OFF in stock** — and `CONFIG_INITRAMFS_SOURCE` depends on it.|**High**|P1.3's own instruction ("port the stock config via `olddefconfig`") would produce a kernel with **no initramfs slot at all**, silently removing the mechanism §5 depends on to delete the `loop=` patch. Now constraint **A11**; P1.3 must turn it on as an explicit divergence.|
 |**[P0] The Downloader's flash phase cannot report its own failure** (no `set -e`; script ends in `touch`).|Medium|Not fixable by us — it is in the shipped updater. P4.8's rollback runbook must assume a reported-successful update may have half-failed. Argues for a serial-console recovery guide.|

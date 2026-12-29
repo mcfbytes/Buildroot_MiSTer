@@ -11,7 +11,7 @@
 > ongoing work runs as increments driven by `docs/kernel-recon/fork-sync.conf` +
 > `scripts/check-fork-sync.sh` with `docs/kernel-recon/worker-instructions.md` as the
 > worker contract, and the current increment — the first against stock's own 6.18 branch —
-> is planned in [`docs/kernel-recon/fork-sync-2026-09/PLAN.md`](docs/kernel-recon/fork-sync-2026-09/PLAN.md).
+> is planned in [`docs/kernel-recon/fork-sync-2026-09/PLAN.md`](../kernel-recon/fork-sync-2026-09/PLAN.md).
 > Section numbers below are still referenced from those files; do not renumber.
 
 A parallelizable task spec for a **full, independent reconciliation of every commit** in

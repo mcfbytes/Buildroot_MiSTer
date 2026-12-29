@@ -3,4 +3,7 @@ keycode 88 =
 keycode 113 =
 keycode 114 =
 keycode 115 =
-
+# ISO keyboards' key beside Enter: the MiSTer kernel reports it as F24 (194)
+keycode 194 = backslash bar
+	control keycode 194 = Control_backslash
+	alt keycode 194 = Meta_backslash

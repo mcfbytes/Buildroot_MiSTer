@@ -304,6 +304,9 @@ matters is **16788, a net with no driver**. Since Template c389bd2, `build.sh` f
 is harmless; N64 lists three nets upstream never drives (N64 8c592fe). **DE10 proof:** guarded, and `de10_same`
 passes.
 
+**16788 does not name every such net.** In a core where one declaration held two debug indexes that nobody drives, the report named
+only the first. The next build, with that one repaired, named the second (COMPILE, 2026-12-29). Look at the neighbours before building again.
+
 **A register with only an initial value** also gives 16788. Upstream may leave one on purpose, for a feature that one variant of
 the core lacks: `generate if (MODEL==0) initial zoom = 0;`, with the only write in a state that this variant never reaches
 (JTFRAME's `s16`). The message names a single bit of the net (`zoom[14]`). Check each use against the constant 0, and check the
@@ -401,6 +404,7 @@ file, so every file that uses `SSREG_*` names imports `regs_savestates` itself (
 | old-data mixed-port read on a TDP M20K | 16338, 23309, 23865 | late writes with forwarding | SNES 5137246 |
 | a clock enable on the `SDRAM_DQ` output register, packed into the I/O cell | periphery placement error | load the register every clock | Minimig 628e1c6 |
 | fast output or output-enable registers on `SDRAM_DQ` in a small tester | fitter Internal Error, `u2b2_re_network_tracer.cpp` | drop those two assignments in the tester | Minimig 06ac3cf |
+| a synchronous clear on a register that goes into an SDRAM I/O cell (`dq_oe <= 0` in a reset branch, for example) | the same fitter Internal Error | `ALLOW_SYNCH_CTRL_USAGE OFF` for the controller's instance: the clear stays in logic, the cycle is the same | FM-7, Acorn Electron, Suna 8-bit (COMPILE, 2026-12-29: the only change to the netlist between a crash and a full fit) |
 | `inout reg` on `SDRAM_DQ` | refused | output and enable registers | PSX 1abe287 |
 | `~'Z` on a floating SDRAM port | Warning 13410 | drive the ports | Template fa8967e |
 | an initial value inside an `always` block on a variable of a **typedef'd** type (`state_t state = IDLE;`), or on a static variable of a task or function | the framework's lint does not see it; Warning 16754 after synthesis | move it to module scope, and search by hand | two new ports, READ |

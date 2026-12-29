@@ -29,6 +29,7 @@ built with both now, but neither has been tried on a board.
 | [docs/DE25-ADC.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-ADC.md) | Cassette input through the board's ADC: wiring, limits, the cores that use it |
 | [docs/DE25-DISK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-DISK.md) | The disk lane: block requests over the OCRAM mailbox (`MISTER_OCRAM_DISK`). Simulated, never built; it needs a part in Main |
 | [docs/DE25-PIXEL-CLOCK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-PIXEL-CLOCK.md) | History: the pixel-clock design study written before route A was built |
+| [docs/CORE-MAIN-PATHS.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/CORE-MAIN-PATHS.md) | For newcomers: how a core and Main choose between the link, the LW bridge and OCRAM, and when a core cannot fall back |
 | [docs/LW_BRIDGE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/LW_BRIDGE.md) | The LW bridge: register maps, tiers, host rules and clock contracts |
 | [docs/OCRAM_MAILBOX.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/OCRAM_MAILBOX.md) | The OCRAM mailbox: the bulk path for OSD rows, disk blocks and downloads |
 

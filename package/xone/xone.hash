@@ -7,6 +7,6 @@
 #   https://github.com/dlundqvist/xone/archive/f2aa9fe01103d7600553b505b298ff0bd47ff280/xone-f2aa9fe01103d7600553b505b298ff0bd47ff280.tar.gz
 #
 #   sha256sum xone-f2aa9fe01103d7600553b505b298ff0bd47ff280.tar.gz
-sha256  126a52864b8e02f9566ec4fa984c5c52133efac2c6b2ad91df20de45d4db9cf5  xone-a8da16a3e1f90266c32b3fc35326a1ffb00ad6fe.tar.gz
+sha256  672e416285f6479ba2959920c0b1d92b4d0ce2e626633a822644c68d27f6b251  xone-fbabef5c168d4de2d0e6212d60e7279e1a71220b.tar.gz
 # LICENSE -- see XONE_LICENSE_FILES comment in the .mk
 sha256  8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643  LICENSE

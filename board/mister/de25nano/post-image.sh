@@ -274,7 +274,7 @@ fi
 # =============================================================================
 # 2b. Stage the shipped p2: the installer's payload and a README
 # =============================================================================
-# xz, not gzip: the installer holds all of this in RAM. crc32 is the check BusyBox's xzcat knows.
+# xz keeps the download small. crc32 is the check BusyBox's xzcat knows.
 XZ_ARGS="-6 --check=crc32 -T4"
 payload="$binaries_dir/$SETUP_DIR/$PAYLOAD_DIR"
 rm -rf "${binaries_dir:?}/${PAYLOAD_DIR:?}" "${binaries_dir:?}/${SETUP_DIR:?}"
@@ -322,10 +322,10 @@ the update, delete de25-qspi/write-on-boot.rpd from that partition
 before the first boot.
 
 After that, the next boot takes a few minutes: it copies this
-partition's files to memory, grows it to fill the card, formats it
-exFAT (label MiSTer_Data) and installs Linux onto it, then reboots.
-If power is lost while it is copying the files back, the card has to
-be written again; at any other point the next power-on carries on.
+partition's files to the end of the card, grows the partition to fill
+the card, formats it exFAT (label MiSTer_Data), installs from the copy
+and reboots. The copy's space is free again afterwards. If power is
+lost on the way, the next power-on starts the install again.
 
 Optional: files placed here before that first boot are kept --
 wpa_supplicant.conf (Wi-Fi), samba.sh, and Scripts/ or config/.
@@ -335,9 +335,13 @@ EOF
 # p2's FAT image, sized like the DE10's payload FAT (scripts/mk-sdcard.sh): content + 30% + 32 MiB.
 setup_vfat="$binaries_dir/$SETUP_VFAT"
 setup_kib=$(du -sk --apparent-size "$binaries_dir/$SETUP_DIR" | awk '{print $1}')
-# The installer stages this in RAM: under mem=479M ~430 MiB is free (QEMU), and it keeps 64 MiB spare.
-[ "$setup_kib" -le 327680 ] || die "the setup payload is $setup_kib KiB, over the 320 MiB the installer can stage in RAM"
 setup_kib=$(( (setup_kib * 13 / 10 + 32768 + 1023) / 1024 * 1024 ))
+# The installer needs the volume twice, the installed files and 256 MiB spare: keep a "4 GB" card (3.7e9 bytes) enough.
+cores_bytes=0
+[ ! -d "$binaries_dir/de25-cores" ] || cores_bytes=$(du -sb "$binaries_dir/de25-cores" | cut -f1)
+inst_kib=$(( ($(stat -c %s "$binaries_dir/$ROOTFS_NAME") + cores_bytes) / 1024 + setup_kib ))
+[ $((65536 + inst_kib + 262144 + setup_kib + 2048)) -le 3613281 ] ||
+	die "the install needs $(( (65536 + inst_kib + 262144 + setup_kib + 2048) / 1024 )) MiB, more than a 4 GB card has"
 rm -f "$setup_vfat"
 mkfs.vfat -F 32 -i 4d695354 -n MISTERSETUP -C "$setup_vfat" "$setup_kib" >/dev/null ||
 	die "mkfs.vfat failed building $SETUP_VFAT"

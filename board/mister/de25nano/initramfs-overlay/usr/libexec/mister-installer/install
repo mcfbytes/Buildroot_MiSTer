@@ -1,6 +1,6 @@
 #!/bin/sh
 # DE25-Nano first-boot SD-card installer, exec'd by stage-1 /init as PID 1 on an armed flag.
-# Stages p2's payload in RAM, grows p2 to the card as exFAT and installs; p1 is never written. docs/de25-sdcard.md §3
+# Parks p2's setup volume at the end of the card, makes p2 a card-sized exFAT and installs. docs/de25-sdcard.md §3
 set -u
 
 # --- Tunables ---------------------------------------------------------------
@@ -15,13 +15,15 @@ ALIGN_SECTORS=2048                     # 1 MiB
 FLAG_CONF="/usr/lib/mister/install-flag.conf"
 INSTALL_FLAG="/usr/lib/mister/install-flag"
 MKFS_EXFAT="/usr/libexec/mister-installer/mkfs.exfat"
-# Written right after mkfs: the only exFAT this installer will format a second time.
+# Written right after mkfs, removed when every file is in place.
 INSTALL_TOKEN="linux/.mister-install-in-progress"
-PRESEED_DIR="linux/.mister-preseed"
-PRESEED_ITEMS="wpa_supplicant.conf _wpa_supplicant.conf samba.sh _samba.sh Scripts config"
+PARK_MAGIC="MISTER-DE25-PARK-1"                 # the park record: MAGIC start sectors p2-start p2-size sha256
+SPARE_SECTORS=524288                   # 256 MiB kept free between the installed files and the parked copy
+TRIM_CHUNK_SECTORS=524288              # one discard: 256 MiB
+TRIM_BUDGET=60                         # seconds the whole trim may take
 
 cmdline=""; DATA_PART="${1:-}"; DISK=""; disk_name=""; P1=""; P2=""
-p2_type=""; p2_label=""; card_state=""; stage="starting up"; stop_after_stage=""
+p2_type=""; p2_label=""; card_state=""; stage="starting up"; stop_after_stage=""; loopdev=""
 
 log() { printf '[installer] %s\n' "$*"; }
 
@@ -142,6 +144,111 @@ reread_table() {
 	[ -b "$P2" ]
 }
 
+# --- the parked copy: docs/de25-sdcard.md, "The parked copy" ---
+uptime_s() { read -r _u _ < /proc/uptime; printf '%s' "${_u%%.*}"; }
+# Everything before p2: the MBR, the flag and p1, past the buffer cache.
+read_front() {
+	blockdev --flushbufs "$DISK" 2>/dev/null || return 1
+	dd if="$DISK" bs=1M count=$((p2_start / ALIGN_SECTORS)) 2>/dev/null
+}
+# The record's sector is the last whole MiB of p2's final area; the parked copy ends below it.
+park_record_lba() { printf '%s' $(( (p2_start + full_size) / ALIGN_SECTORS * ALIGN_SECTORS - ALIGN_SECTORS )); }
+write_record() {  # write_record TEXT -- one 512-byte sector
+	printf '%-511s\n' "$1" | dd of="$DISK" bs=512 seek="$(park_record_lba)" count=1 conv=notrunc,fsync 2>/dev/null || return 1
+	blockdev --flushbufs "$DISK" 2>/dev/null || true
+}
+# Sets park_lba, park_sectors and park_sum from a record that fits this card.
+read_record() {
+	dd if="$DISK" bs=512 skip="$(park_record_lba)" count=1 2>/dev/null > /run/park.rec || return 1
+	_m=""; park_lba=""; park_sectors=""; _s=""; _n=""; park_sum=""
+	read -r _m park_lba park_sectors _s _n park_sum _ < /run/park.rec 2>/dev/null || true
+	[ "$_m" = "$PARK_MAGIC" ] && [ "$_s" = "$p2_start" ] && [ "$_n" = "$full_size" ] || return 1
+	case "$park_lba$park_sectors" in ''|*[!0-9]*) return 1 ;; esac
+	[ "${#park_sum}" -eq 64 ] && [ $((park_lba % ALIGN_SECTORS)) -eq 0 ] && [ "$park_lba" -gt "$p2_start" ] &&
+		[ $((park_lba + park_sectors)) -le "$(park_record_lba)" ]
+}
+parked_sum() {
+	blockdev --flushbufs "$DISK" 2>/dev/null || return 1
+	_h="$(dd if="$DISK" bs=1M skip=$((park_lba / ALIGN_SECTORS)) count=$((park_sectors / ALIGN_SECTORS)) 2>/dev/null | sha256sum)"
+	printf '%s' "${_h%% *}"
+}
+mount_parked() {
+	loopdev="$(losetup -f 2>/dev/null)" && [ -n "$loopdev" ] || return 1
+	losetup -o $((park_lba * 512)) "$loopdev" "$DISK" || return 1
+	mount -t vfat -o ro "$loopdev" /mnt/src
+}
+umount_parked() { umount /mnt/src && losetup -d "$loopdev"; }
+
+# Copy the setup volume to the end of the card and prove the copy. p2 itself is not touched.
+park_payload() {
+	# The FAT's own size (BPB 0x20): p2 is already larger after a cut between the MBR write and mkfs.
+	park_sectors="$(hexdump -s 32 -n 4 -e '1/4 "%u"' "$P2" 2>/dev/null)"
+	case "$park_sectors" in ''|0|*[!0-9]*) rescue "cannot read the size of the setup volume on $P2" ;; esac
+	park_sectors=$(( (park_sectors + ALIGN_SECTORS - 1) / ALIGN_SECTORS * ALIGN_SECTORS ))
+	[ "$park_sectors" -le "$p2_size" ] ||
+		rescue "the setup volume on $P2 has an unexpected size ($park_sectors sectors) -- re-flash sdcard-de25.img"
+	park_lba=$(( $(park_record_lba) - park_sectors ))
+	[ "$park_lba" -ge $((p2_start + park_sectors)) ] ||
+		rescue "this card is too small ($((dev_sectors / 2048)) MiB) -- nothing was changed; use a larger one"
+
+	require_armed "copy the installer's files to the end of $DISK"
+	read_front > /run/front || rescue "cannot read the start of $DISK"
+	write_record "" || rescue "cannot write to the end of $DISK -- nothing was changed"
+	log "parking the installer's files at the end of the card ($((park_sectors / 2048)) MiB at $((park_lba / 2048)) MiB)"
+	_n=$((park_sectors / ALIGN_SECTORS))
+	_h="$(dd if="$P2" bs=1M count="$_n" 2>/dev/null | sha256sum)"
+	park_sum="${_h%% *}"
+	dd if="$P2" of="$DISK" bs=1M count="$_n" seek=$((park_lba / ALIGN_SECTORS)) conv=notrunc,fsync 2>/dev/null ||
+		rescue "cannot copy to the end of $DISK -- nothing was changed"
+	[ "$(parked_sum)" = "$park_sum" ] ||
+		rescue "the copy at the end of the card reads back wrong: a failing or counterfeit card -- use another one"
+	# A card that lies about its size wraps the writes round to its start.
+	read_front | cmp -s - /run/front ||
+		rescue "writing to the end of the card changed its start: it is counterfeit (fake capacity) -- use another one"
+	rm -f /run/front
+
+	stage="checking the installer's files"
+	mount_parked || rescue "cannot mount the parked copy of the setup volume"
+	SRC="/mnt/src/$PAYLOAD_DIR"
+	[ -s "$SRC/linux/linux.img.xz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.xz on $P2 -- re-flash sdcard-de25.img"
+	log "verifying the compressed files (a corrupt download fails here, before p2 is changed)"
+	_kib=$(du -sk "$SRC"); _kib=${_kib%%[!0-9]*}
+	for f in "$SRC"/linux/linux.img.xz "$SRC"/_*/*.xz; do
+		[ -e "$f" ] || continue
+		# The flag file carries xzcat's result out of the pipe: this ash has no pipefail.
+		_b="$( { xzcat "$f" || : > /run/xz.bad; } | wc -c)"
+		[ ! -e /run/xz.bad ] || rescue "${f#/mnt/src/} is corrupt -- re-flash sdcard-de25.img"
+		_kib=$((_kib + _b / 1024 + 1))
+	done
+	# exFAT hands out clusters from the start of the volume: what is installed must end below the copy.
+	[ $((p2_start + _kib * 2 + SPARE_SECTORS)) -le "$park_lba" ] ||
+		rescue "this card is too small: $((_kib / 1024)) MiB to install, $((dev_sectors / 2048)) MiB in all -- nothing was changed"
+	umount_parked || rescue "cannot unmount the parked copy"
+	{ write_record "$PARK_MAGIC $park_lba $park_sectors $p2_start $full_size $park_sum" && read_record; } ||
+		rescue "cannot write the park record at the end of $DISK"
+	log "payload parked and verified ($((_kib / 1024)) MiB to install)"
+	stop_after parked
+}
+
+# Discard p2's free clusters, the parked copy among them. Advisory, except if the card's start changes.
+trim_free() {
+	_max="$(cat "/sys/block/$disk_name/queue/discard_max_bytes" 2>/dev/null)" || _max=""
+	case "$_max" in ''|0) log "trim: skipped -- $DISK does not support discard"; return 0 ;; esac
+	read_front > /run/front || { log "trim: skipped -- cannot read the start of $DISK"; return 0; }
+	_t0="$(uptime_s)"; _off=0; _why="done"
+	while [ "$_off" -lt "$full_size" ]; do
+		_out="$(fstrim -o $((_off * 512)) -l $((TRIM_CHUNK_SECTORS * 512)) /mnt/dst 2>&1)" ||
+			{ _why="stopped by an error: $_out"; break; }
+		_off=$((_off + TRIM_CHUNK_SECTORS))
+		[ $(( $(uptime_s) - _t0 )) -lt "$TRIM_BUDGET" ] || { _why="stopped at the ${TRIM_BUDGET}s budget"; break; }
+	done
+	[ "$_off" -le "$full_size" ] || _off="$full_size"
+	log "trim: $_why -- $((_off / 2048)) of $((full_size / 2048)) MiB in $(( $(uptime_s) - _t0 ))s"
+	read_front | cmp -s - /run/front ||
+		rescue "the card changed its first partition while discarding free space -- use another card"
+	rm -f /run/front
+}
+
 commit_and_reboot() {
 	stage="spending the installer flag (the commit point)"
 	require_armed "commit the install"
@@ -162,7 +269,7 @@ commit_and_reboot() {
 }
 
 # ------------------------------------------------------- what /init handed us
-mkdir -p /mnt/boot /mnt/dst /run/preseed
+mkdir -p /mnt/boot /mnt/dst /mnt/src /run
 [ -r /proc/cmdline ] && [ -d /sys/block ] && [ -c /dev/null ] ||
 	rescue "/init did not hand over /proc, /sys and /dev"
 [ -r "$FLAG_CONF" ] && [ -x "$INSTALL_FLAG" ] && [ -x "$MKFS_EXFAT" ] ||
@@ -197,7 +304,6 @@ log "disk=$DISK  p1(boot)=$P1  p2(data)=$P2  flag armed"
 
 # ------------------------------------------------------- what is on p2?
 stage="assessing the card"
-mkdir -p /mnt/src /run/stage
 p2_type="$(blkid_field "$P2" TYPE)"
 p2_label="$(blkid_field "$P2" LABEL)"
 dev_sectors="$(cat "/sys/block/$disk_name/size" 2>/dev/null)" || dev_sectors=""
@@ -210,25 +316,22 @@ done
 	rescue "p2 does not start on a 1 MiB boundary after p1 -- not a card this installer made"
 full_size=$((dev_sectors - p2_start))
 [ "$full_size" -le "$MBR_MAX_SECTORS" ] || full_size=$((MBR_MAX_SECTORS / ALIGN_SECTORS * ALIGN_SECTORS))
-token=0; has_img=0; has_payload=0; mounted=0
+token=0; has_img=0
 if [ "$p2_type" = exfat ] && [ "$p2_label" = "$DATA_LABEL" ]; then
 	mount -t exfat -o ro "$P2" /mnt/dst 2>/dev/null && {
-		mounted=1
 		[ -f "/mnt/dst/$INSTALL_TOKEN" ] && token=1
 		[ -s /mnt/dst/linux/linux.img ] && has_img=1
-		[ -d "/mnt/dst/$PAYLOAD_DIR" ] && has_payload=1
 		umount /mnt/dst
 	}
 fi
-# p2 is still the shipped FAT after a cut before mkfs: growing the entry leaves its data alone.
-if [ "$p2_type" = vfat ] && [ "$p2_label" = "$SETUP_LABEL" ]; then
-	card_state="fresh"
-elif [ "$token" = 1 ] && [ "$has_payload" = 1 ]; then
-	card_state="resume"
-elif [ "$token" = 0 ] && [ "$has_img" = 1 ]; then
+if [ "$token" = 0 ] && [ "$has_img" = 1 ]; then
 	card_state="finish"
+elif [ "$p2_size" = "$full_size" ] && read_record; then
+	# Whatever p2 holds, the files are whole at the end of the card: format it again and start over.
+	card_state="parked"
+elif [ "$p2_type" = vfat ] && [ "$p2_label" = "$SETUP_LABEL" ]; then
+	card_state="fresh"
 elif [ "$token" = 1 ] || [ "$p2_size" = "$full_size" ]; then
-	# Grown but neither resumable nor finished: the payload was only in RAM when power went.
 	card_state="lost"
 else
 	card_state="foreign"
@@ -243,52 +346,18 @@ foreign)
 finish)
 	stage="tidying up a finished install"
 	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount $P2 to finish the install"
-	rm -rf "/mnt/dst/$PAYLOAD_DIR" "/mnt/dst/$PAYLOAD_DIR.part" "/mnt/dst/$PRESEED_DIR" ||
-		log "WARNING: could not remove the installer's leftovers (harmless clutter)"
+	rm -rf "/mnt/dst/$PAYLOAD_DIR" || log "WARNING: could not remove the installer's leftovers (harmless clutter)"
 	sync
+	write_record "" || log "WARNING: could not clear the park record (harmless)"
 	umount /mnt/dst || rescue "cannot unmount $P2"
 	commit_and_reboot ;;
 lost)
-	[ "$p2_type" = exfat ] && [ "$p2_label" = "$DATA_LABEL" ] && [ "$mounted" = 0 ] &&
-		rescue "$P2 is exFAT but will not mount -- re-flash sdcard-de25.img"
-	rescue "power was lost while the installer's files were only in memory -- re-flash sdcard-de25.img" ;;
+	rescue "the installer's files at the end of the card are missing or damaged -- re-flash sdcard-de25.img" ;;
 esac
 
 if [ "$card_state" = fresh ]; then
-	# ------------------------------------------------------- the payload on p2
-	stage="checking the payload on $P2"
-	mount -t vfat -o ro "$P2" /mnt/src || rescue "cannot mount the setup partition $P2 read-only"
-	SRC="/mnt/src/$PAYLOAD_DIR"
-	[ -s "$SRC/linux/linux.img.xz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.xz on $P2 -- re-flash sdcard-de25.img"
-	log "verifying the compressed files (a corrupt download fails here, before anything is written)"
-	for f in "$SRC"/linux/linux.img.xz "$SRC"/_*/*.xz; do
-		[ -e "$f" ] || continue
-		xzcat "$f" > /dev/null || rescue "${f#/mnt/src/} on $P2 is corrupt -- re-flash sdcard-de25.img"
-	done
-
-	stage="collecting user pre-seed"
-	for item in $PRESEED_ITEMS; do
-		[ -e "/mnt/src/$item" ] || continue
-		if cp -a "/mnt/src/$item" /run/preseed/ 2>/dev/null; then
-			log "pre-seed: captured $item"
-		else
-			log "pre-seed: WARNING could not capture $item (ignored)"
-		fi
-	done
-
-	# The DE10's way (docs/installer-init.md): p2 is reformatted under the payload, so stage it in RAM.
-	stage="copying the payload to memory"
-	need_kib=$(du -sk "$SRC"); need_kib=${need_kib%%[!0-9]*}
-	avail_kib=""
-	while read -r _k _v _u; do [ "$_k" = MemAvailable: ] && avail_kib=$_v; done < /proc/meminfo
-	case "$need_kib$avail_kib" in ''|*[!0-9]*) rescue "cannot measure the payload or free memory" ;; esac
-	[ $((need_kib + 65536)) -le "$avail_kib" ] ||
-		rescue "the payload ($need_kib KiB) does not fit in free memory ($avail_kib KiB) -- nothing was changed"
-	mount -t tmpfs -o size=$((need_kib + 16384))k tmpfs /run/stage || rescue "cannot mount a tmpfs for the payload"
-	cp -a "$SRC" /run/stage/ || rescue "copying the payload into memory failed -- nothing was changed"
-	sync
-	umount /mnt/src || rescue "cannot unmount $P2"
-	log "payload in memory ($need_kib KiB; $avail_kib KiB was free)"
+	stage="parking the installer's files at the end of the card"
+	park_payload
 
 	# =========== from here p2 is being rewritten; p1 never is ===========
 	stage="growing p2 to the end of the card"
@@ -302,56 +371,51 @@ if [ "$card_state" = fresh ]; then
 		log "p2 = [$p2_start,+$full_size) sectors, to the end of the card"
 	fi
 	stop_after grown
-
-	stage="formatting $P2 as exFAT"
-	card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
-	case "$card_au" in
-	1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
-	25165824) au=8388608 ;;
-	*) au=4194304 ;;
-	esac
-	log "formatting exFAT, aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"
-	require_armed "format $P2"
-	"$MKFS_EXFAT" -n "$DATA_LABEL" -b "$au" --pack-bitmap "$P2" || rescue "mkfs.exfat on $P2 failed"
-	sync
-	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount the new exFAT $P2"
-	mkdir -p "/mnt/dst/linux" "/mnt/dst/$PRESEED_DIR" || rescue "cannot create linux/ on $P2"
-	printf 'MiSTer first-boot install in progress; the installer removes this file.\n' \
-		> "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot write $INSTALL_TOKEN on $P2"
-	cp -a /run/preseed/. "/mnt/dst/$PRESEED_DIR/" || rescue "cannot stage the user pre-seed on $P2"
-	sync
-	stop_after formatted
-
-	# Back onto the card under a .part name; the rename is the point after which a cut can resume.
-	stage="copying the payload back from memory"
-	rm -rf "/mnt/dst/$PAYLOAD_DIR.part"
-	cp -a "/run/stage/$PAYLOAD_DIR" "/mnt/dst/$PAYLOAD_DIR.part" || rescue "copying the payload onto $P2 failed"
-	sync
-	mv "/mnt/dst/$PAYLOAD_DIR.part" "/mnt/dst/$PAYLOAD_DIR" || rescue "cannot rename the payload on $P2"
-	sync
-	umount /run/stage 2>/dev/null || true
-	stop_after staged
-else
-	stage="remounting $P2 to resume"
-	mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount $P2 to resume the install"
-	log "resuming from the payload already on $P2"
 fi
 
-# ------------------------------------------------------- finish from the payload on p2
+stage="formatting $P2 as exFAT"
+card_au="$(cat "/sys/block/$disk_name/device/preferred_erase_size" 2>/dev/null)" || card_au=""
+case "$card_au" in
+1048576|2097152|4194304|8388608|16777216|33554432|67108864) au="$card_au" ;;
+25165824) au=8388608 ;;
+*) au=4194304 ;;
+esac
+log "formatting exFAT, aligned to $((au / 1048576)) MiB (preferred_erase_size '${card_au:-none}')"
+require_armed "format $P2"
+"$MKFS_EXFAT" -n "$DATA_LABEL" -b "$au" --pack-bitmap "$P2" || rescue "mkfs.exfat on $P2 failed"
+sync
+# mkfs writes only the start of p2; prove it on every install.
+stage="checking the parked files after the format"
+[ "$(parked_sum)" = "$park_sum" ] || { card_state="lost"; rescue "the installer's files at the end of the card are damaged"; }
+log "the parked files are intact after the format"
+mount -t exfat -o rw,noatime "$P2" /mnt/dst || rescue "cannot mount the new exFAT $P2"
+mount_parked || rescue "cannot mount the parked copy of the setup volume"
+SRC="/mnt/src/$PAYLOAD_DIR"
+mkdir -p /mnt/dst/linux "/mnt/dst/$PAYLOAD_DIR" || rescue "cannot create linux/ on $P2"
+printf 'MiSTer first-boot install in progress; the installer removes this file.\n' \
+	> "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot write $INSTALL_TOKEN on $P2"
+# U-Boot shows its picture from here while the flag is armed (de25-boot-core.cmd).
+[ ! -f "$SRC/menu.rbf" ] || cp "$SRC/menu.rbf" "/mnt/dst/$PAYLOAD_DIR/menu.rbf" || rescue "cannot write to $P2"
+sync
+stop_after formatted
+
+# ------------------------------------------------------- install from the parked copy
 stage="installing files on the card"
-SRC="/mnt/dst/$PAYLOAD_DIR"
-# Copies, not moves: the payload stays whole until the token is gone, so a resume redoes this.
 for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/linux/* "$SRC"/linux/.[!.]*; do
 	[ -e "$entry" ] || continue
-	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.xz") continue ;; esac
+	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.xz"|"$SRC"/_*) continue ;; esac
 	dest="/mnt/dst/${entry#"$SRC"/}"
 	{ rm -rf "$dest" && cp -a "$entry" "$dest"; } || rescue "copying ${entry#"$SRC"/} into place on $P2 failed"
 done
 stage="unpacking the cores"
-for f in "$SRC"/_*/*.xz; do
-	[ -e "$f" ] || continue
+for f in "$SRC"/_*/*; do
+	[ -f "$f" ] || continue
 	dest="/mnt/dst/${f#"$SRC"/}"
-	{ xzcat "$f" > "${dest%.xz}" && rm -f "$dest"; } || rescue "unpacking ${f#"$SRC"/} on $P2 failed (card out of space?)"
+	mkdir -p "${dest%/*}" || rescue "cannot create ${dest%/*}"
+	case "$f" in
+	*.xz) xzcat "$f" > "${dest%.xz}" ;;
+	*) cp -a "$f" "$dest" ;;
+	esac || rescue "installing ${f#"$SRC"/} on $P2 failed (card out of space?)"
 done
 sync
 stage="copying the kernel from $P1"
@@ -370,9 +434,9 @@ stop_after expanded
 
 stage="applying user pre-seed"
 apply_preseed() {
-	[ -e "/mnt/dst/$PRESEED_DIR/$1" ] || return 0
+	[ -e "/mnt/src/$1" ] || return 0
 	mkdir -p "/mnt/dst/${2%/*}"
-	if cp -a "/mnt/dst/$PRESEED_DIR/$1" "/mnt/dst/$2" 2>/dev/null; then
+	if cp -a "/mnt/src/$1" "/mnt/dst/$2" 2>/dev/null; then
 		log "pre-seed applied: $1 -> $2"
 	else
 		log "pre-seed: WARNING failed to apply $1 (ignored)"
@@ -383,8 +447,8 @@ apply_preseed _wpa_supplicant.conf linux/_wpa_supplicant.conf
 apply_preseed samba.sh             linux/_samba.sh
 apply_preseed _samba.sh            linux/_samba.sh
 for d in Scripts config; do
-	[ -d "/mnt/dst/$PRESEED_DIR/$d" ] || continue
-	if cp -a "/mnt/dst/$PRESEED_DIR/$d" /mnt/dst/; then log "pre-seed applied: $d/"; else log "pre-seed: WARNING $d/ failed (ignored)"; fi
+	[ -d "/mnt/src/$d" ] || continue
+	if cp -a "/mnt/src/$d" /mnt/dst/; then log "pre-seed applied: $d/"; else log "pre-seed: WARNING $d/ failed (ignored)"; fi
 done
 # U-Boot takes the MAC from the chip ID; an ethaddr in linux/u-boot.txt replaces it. Without a chip ID, write a random one.
 stage="writing per-board MAC"
@@ -399,10 +463,16 @@ else
 	log "WARNING: could not generate a MAC; the board will pick a random one each boot"
 fi
 sync
+umount_parked || rescue "cannot unmount the parked copy"
 rm -f "/mnt/dst/$INSTALL_TOKEN" || rescue "cannot remove $INSTALL_TOKEN from $P2"
 sync
 # After the token: a cut from here on is a finished card, and "finish" removes any leftovers.
-rm -rf "$SRC" "/mnt/dst/$PRESEED_DIR" 2>/dev/null || log "WARNING: could not remove the installer's leftovers (harmless clutter)"
+rm -rf "/mnt/dst/$PAYLOAD_DIR" || log "WARNING: could not remove the installer's leftovers (harmless clutter)"
+sync
+write_record "" || log "WARNING: could not clear the park record (harmless)"
+stop_after installed
+stage="discarding the free space"
+trim_free
 
 stage="flushing the data partition"
 sync

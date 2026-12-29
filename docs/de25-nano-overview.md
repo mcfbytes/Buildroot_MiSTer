@@ -169,7 +169,8 @@ another repository; [`de25-framework-docs.md`](de25-framework-docs.md) says wher
 | The card on a flash that already holds generation 1 | reads it, writes nothing, boots on | owner, 2026-12-08 (`15c64cc`) |
 | Card installer, today's layout (payload on p2, kernel on the exFAT) | installed from a fresh card, including from the factory SPL | owner, 2026-12-17 (`921fb16`), 2026-12-18 (`de25-test-20261218`) |
 | The same with an xz-compressed payload and 71 cores | installed from a fresh write in 3 to 4 minutes; all 144 core and Menu files read back identical | owner, 2026-12-26 (`de25-test-20261226`) |
-| Installer, power cuts | resumes in QEMU; no cut tried on hardware | QEMU |
+| The same with the payload parked at the end of the card (2026-12-28) | QEMU only | QEMU |
+| Installer, power cuts | finishes after a cut at any of eight points in QEMU; no cut tried on hardware | QEMU |
 | U-Boot's Menu load and picture | every boot. It refused a core when it could not match the flash's hash | owner; the refusal 2026-12-04 over the factory flash, and 2026-12-17 ([ADR 0039](decisions/0039-de25-own-spl-rsu-flash-from-the-pipeline.md) §6) |
 | Runtime loads, bench module | 20 in a row, then one after each of 10 warm reboots | tester, 2026-11-26 |
 | Runtime loads, our loader | 58 of 58 with the sensors being read without a pause | owner, 2026-12-23 ([`de25-kernel-config.md`](de25-kernel-config.md) §4.1) |

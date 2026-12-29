@@ -42,7 +42,7 @@ image, it writes nothing and carries straight on to the install (step 8).
 ## What you need
 
 - A DE25-Nano and its power supply.
-- A microSD card of 2 GB or more, plus room for your games. Writing erases it, so do not take your only
+- A microSD card of 4 GB or more, plus room for your games. Writing erases it, so do not take your only
   DE10-Nano card. That card is laid out for the other board ([why](../de25-faq.md#4-why-can-i-not-use-my-de10-nanos-card-or-cores)).
 - A computer to write the card.
 - An HDMI display.
@@ -96,7 +96,7 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 | What you see | What it means | What to do |
 |---|---|---|
-| Power was lost during "installing Linux" | usually nothing is harmed | power on again; the install carries on. If it stops with a message to write the card again, power went while the installer's files existed only in memory: write the card again |
+| Power was lost during "installing Linux" | nothing is harmed | power on again; the install starts over by itself. (Cards from before 2026-12-28 may stop with a message to write the card again: do that) |
 | Power was lost during the flash step, and the board now starts normally | power went before the erase (the old flash is intact), or after the write had finished | if the menu appears later, nothing to do. If the screen stays dark, the update did not happen, and this card does not try again by itself: write the card again |
 | Power was lost during "writing the flash", and the board no longer starts, with any card | the flash is half written | [`de25-recovery.md`](de25-recovery.md). The board is not damaged |
 | The LED blinks fast and never stops | the write failed after the flash was erased | [`de25-recovery.md`](de25-recovery.md); the old flash is on the card as `de25-qspi/saved-<number>.rpd` |
@@ -129,8 +129,8 @@ You do **not** need Quartus, a licence, a JTAG adapter or a serial cable.
 
 The card carries a short text for the person who mounts it before booting. It is written by
 `board/mister/de25nano/post-image.sh`. It covers the HPS LED patterns, that the old flash is
-saved first, how to skip the update, the grow-and-install step that follows (including the one
-moment when a power cut means writing the card again), and which files are kept. Its recovery
+saved first, how to skip the update, the grow-and-install step that follows (and what a power cut
+does then), and which files are kept. Its recovery
 pointer names `docs/user/de25-recovery.md` in the source, not a download URL.
 
 ## For the people preparing that release

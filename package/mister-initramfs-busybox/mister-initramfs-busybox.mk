@@ -60,10 +60,11 @@ MISTER_INITRAMFS_BUSYBOX_MAKE_OPTS = \
 	CONFIG_PREFIX="$(@D)/_install"
 
 # Static is the point; pin it whatever the committed config says.
-# xzcat: the DE25's installer unpacks an xz payload (docs/de25-sdcard.md §3). The DE10's stage 1 has none.
+# xzcat, sha256sum: the DE25's installer (docs/de25-sdcard.md §3). The DE10's has neither.
 define MISTER_INITRAMFS_BUSYBOX_KCONFIG_FIXUP_CMDS
 	$(call KCONFIG_ENABLE_OPT,CONFIG_STATIC)
 	$(if $(BR2_aarch64),$(call KCONFIG_ENABLE_OPT,CONFIG_XZCAT))
+	$(if $(BR2_aarch64),$(call KCONFIG_ENABLE_OPT,CONFIG_SHA256SUM))
 endef
 
 define MISTER_INITRAMFS_BUSYBOX_APPLY_UPSTREAM_PATCHES

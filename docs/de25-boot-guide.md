@@ -735,16 +735,14 @@ and unpacked into memory. Its one program is the same `/init` script as on the D
 the SD card, then looks for the *installer flag*: a marker in the card's partition table that a
 freshly written card carries.
 
-- **Flag armed (a new card).** The DE25 installer runs. It copies the system from the setup volume
-  (partition 2) into memory, grows partition 2 to the end of the card, formats it exFAT as
-  `MiSTer_Data`, copies the system back, and installs it: `linux/linux.img`, the kernel and device
-  tree (from partition 1), Main, the Menu core and the bundled cores. The system and the cores are
-  xz-compressed on the setup volume, so that they fit in memory together. Files a user placed on the
+- **Flag armed (a new card).** The DE25 installer runs. It copies the setup volume (partition 2) to
+  the very end of the card and checks the copy, grows partition 2 over the whole card, formats it
+  exFAT as `MiSTer_Data`, and installs from the copy: `linux/linux.img`, the kernel and device
+  tree (from partition 1), Main, the Menu core and the bundled cores. Files a user placed on the
   setup volume beforehand (`wpa_supplicant.conf`, `samba.sh`, `Scripts/`, `config/`) are carried
-  over. Then it clears the flag and reboots. It never writes partition 1, so the card always
-  boots. A power cut means the install carries on at the next power-on, except one between the
-  format and the end of the copy back: the system was only in memory then, so the card has to be
-  written again.
+  over. Then the copy's space is released, the flag is cleared and the board reboots. It never writes
+  partition 1, so the card always boots. After a power cut the next power-on starts the install again
+  from the copy.
 - **Flag spent (every later boot).** Stage 1 mounts partition 2, attaches `linux/linux.img` to a
   loop device (which makes a file behave like a disk) and mounts it read-only, makes the partition
   appear as `/media/fat`, and switches to the real system.

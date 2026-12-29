@@ -87,9 +87,10 @@ if [ "$installer" = installer ]; then
 		[ -e "$root/bin/$a" ] || [ -e "$root/sbin/$a" ] || [ -e "$root/usr/bin/$a" ] ||
 			[ -e "$root/usr/sbin/$a" ] || fail "the installer needs '$a' but it is not in the tree"
 	done
-	if grep -q '^[^#]*xzcat' "$inst/install"; then
-		[ -e "$root/bin/xzcat" ] || [ -e "$root/usr/bin/xzcat" ] || fail "the installer needs 'xzcat' but it is not in the tree"
-	fi
+	for a in xzcat sha256sum; do
+		grep -q "^[^#]*\\b$a\\b" "$inst/install" || continue
+		[ -e "$root/bin/$a" ] || [ -e "$root/usr/bin/$a" ] || fail "the installer needs '$a' but it is not in the tree"
+	done
 	if [ "$splash" = itsalive ]; then
 		for spec in 1280x720:3686400 640x480:1228800; do
 			f="$root/usr/share/mister-installer/splash-${spec%%:*}.raw.gz"

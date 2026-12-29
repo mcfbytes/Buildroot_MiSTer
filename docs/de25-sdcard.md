@@ -53,10 +53,10 @@ need.
 | 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 63 MiB, at 1 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` (§2) |
 | 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 407 MiB on 2026-12-26) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.xz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
 
-The image is about 490 MB (2026-12-26), and grows with the cores on it. `post-image.sh` refuses a
-payload over 320 MiB, because the installer has to hold it in RAM: about 430 MiB is free there (seen in QEMU), and
-it keeps 64 MiB spare. `linux.img` and each core's `.rbf`
-are therefore xz-compressed on p2; the payload was 289 MiB with 71 cores (2026-12-26). p2 starts at 64 MiB
+The image is about 490 MB (2026-12-26), and grows with the cores on it. RAM no longer limits the
+payload (§3); a small card does: `post-image.sh` refuses a payload that would not install on a
+"4 GB" card. `linux.img` and each core's `.rbf` are xz-compressed on p2 to keep the download small.
+p2 starts at 64 MiB
 because that is a multiple of every SD erase-unit size, so the exFAT it becomes is AU-aligned
 from its first sector. Users may drop pre-seed files on `MISTERSETUP` before the first boot (§3).
 
@@ -350,57 +350,67 @@ from the DE10's. It shares the flag ([`installer-init.md#the-flag`](installer-in
 board's installer. The QSPI update (§2) runs earlier, in U-Boot, so on a fresh card the user sees
 two boots: the flash update, which ends in a power cycle, then the install.
 
-**How it differs from the DE10's.** 2026-12-17: the payload moved from p1 to the shipped p2, so,
-like the DE10 installer, this one rewrites the partition its payload lives on and stages the
-payload in RAM while it does. Unlike the DE10, the boot partition is p1 and **is never written**.
-Steps:
+**How it differs from the DE10's.** The payload is on the shipped p2, the partition that the
+installer reformats. The DE10's installer holds its payload in RAM meanwhile; until 2026-12-28 this
+one did too, which limited it to 320 MiB and left a window in which a power cut meant writing the
+card again. Now it keeps a second copy at the end of the card. The boot partition is p1 and
+**is never written**. Steps:
 
-1. Classify the card and act on its state:
-   - **fresh:** p2 is FAT labelled `MISTERSETUP`, whether or not entry 2 was already grown
-     (growing the entry leaves the FAT's data intact, so a cut before `mkfs` still reads fresh).
-     Install.
-   - **resume:** exFAT `MiSTer_Data` with the in-progress token **and** `mister-payload/`. Finish
-     from the payload on the card.
-   - **finish:** exFAT `MiSTer_Data`, no token, with `linux/linux.img`. Remove any leftover
-     `mister-payload/` and pre-seed copy, then spend the flag.
-   - **lost:** the token without `mister-payload/`, or a p2 already grown to the full card that is
-     neither of the above (including an exFAT that will not mount). Power was cut between `mkfs`
-     and the payload's rename, while the payload existed only in RAM. The flag stays armed, so
-     every boot stops at the rescue message, which says to re-flash. The flag is never spent on
-     such a card.
-   - **foreign:** p2 not grown and not the setup FAT. Spend the flag and boot normally, never
-     format.
-2. **fresh only:** mount p2 read-only and test `mister-payload/linux/linux.img.xz` and every
-   `.rbf.xz` end to end with `xzcat`. A corrupt download stops here, before anything is written.
-3. Stash the user's pre-seed files from the setup volume into RAM: `wpa_supplicant.conf`,
-   `_wpa_supplicant.conf`, `samba.sh`, `_samba.sh`, `Scripts/`, `config/`. These are the same
-   names as the DE10's, and README.txt tells the user about them.
-4. Copy `mister-payload/` into a tmpfs. If it does not fit in `MemAvailable` minus 64 MiB the
-   installer refuses before writing anything. Then unmount p2.
-5. Rewrite MBR entry 2 to type `0x07`, from p2's shipped start (64 MiB) to the end of the card
-   (capped at the MBR's 32-bit limit). Every other MBR byte is kept, including entry 1's type and
-   bootable flag, and the kernel's new view is checked against the intended start and size.
-6. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then write the
-   in-progress token and the pre-seed files to the card.
-7. Copy the payload from RAM to `mister-payload.part/` on the exFAT and rename it to
-   `mister-payload/`. The rename is the resume checkpoint. From here on the install finishes from
-   the card, which is also where a **resume** starts:
-8. Copy each payload entry into place (`MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/`,
-   `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/`), replacing what is there. They are
-   copies, not moves, so the payload stays whole and a resume can redo the step. Copy `Image`
-   and the DTB from p1 into `linux/`, and expand `linux.img.xz` to `linux/linux.img`, each
-   through a `.part` name. Unpack each core's `.rbf.xz` beside its `.json` and remove the `.xz`.
-9. Apply the pre-seed files (same destinations as the DE10), write `linux/u-boot.txt` with a
-   per-board MAC (only if there is neither one on the card nor one from the chip ID), and remove the token. Only then remove `mister-payload/`
-   and the pre-seed copy: a cut before the token goes resumes, and one after it is **finish**.
-10. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
+1. Classify the card and act on its state, in this order:
+   - **finish:** exFAT `MiSTer_Data`, no in-progress token, with `linux/linux.img`. Remove leftovers
+     and the park record, then spend the flag.
+   - **parked:** entry 2 already spans the card and there is a valid park record. Whatever p2 holds,
+     go to step 4: format again and install from the parked copy.
+   - **fresh:** p2 is FAT labelled `MISTERSETUP`. Install.
+   - **lost:** the token, or a p2 grown to the full card, without a valid record. No power cut leads
+     here; a failing card can. The flag stays armed and every boot stops at a message that says to
+     write the card again.
+   - **foreign:** anything else. Spend the flag and boot normally, never format.
+2. **fresh only:** park the setup volume (below) and verify it: the copy's SHA-256, every `.xz` end
+   to end, and that the card has room. A corrupt download, a small card and a counterfeit one stop
+   here, with p2 unchanged.
+3. **fresh only:** rewrite MBR entry 2 to type `0x07`, from p2's shipped start (64 MiB) to the end of
+   the card (capped at the MBR's 32-bit limit). Every other MBR byte is kept, including entry 1's type
+   and bootable flag, and the kernel's new view is checked against the intended start and size.
+4. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then check the parked
+   copy's SHA-256 again. Mount the exFAT, write the in-progress token, and put `menu.rbf` in
+   `mister-payload/`, where U-Boot looks for it while the flag is armed (§2).
+5. Loop-mount the parked copy read-only and install from it: `MiSTer`, `menu.rbf`, `menu.json`,
+   `menu.png`, `config/`, `wallpapers/`, and the cores, each `.rbf.xz` unpacked beside its `.json`.
+   Copy `Image` and the DTB from p1 into `linux/`, and expand `linux.img.xz` to `linux/linux.img`,
+   each through a `.part` name.
+6. Apply the user's pre-seed files from the parked volume: `wpa_supplicant.conf`,
+   `_wpa_supplicant.conf`, `samba.sh`, `_samba.sh`, `Scripts/`, `config/` (same names and destinations
+   as the DE10; README.txt tells the user about them). Write `linux/u-boot.txt` with a per-board MAC,
+   only if there is neither one on the card nor one from the chip ID.
+7. Remove the token, `mister-payload/` and the park record. A cut before the token goes is **parked**,
+   one after it is **finish**.
+8. Discard p2's free space with `fstrim`, in 256 MiB steps and at most 60 s. This is the only trim, and
+   it comes last because it erases the parked copy. A card without discard skips it, and so does
+   a **finish** boot. If the card's first 64 MiB change meanwhile, the installer stops and says so.
+9. Spend the flag (the commit point), delete entry 3, and reboot. Before the reboot the installer
     runs `boot-core quiesce` (§2).
 
-Until step 10 the flag is armed, so a power cut re-runs the installer. The only window that needs
-a re-flash is from `mkfs` (step 6) to the rename (step 7); README.txt says so.
+Until step 9 the flag is armed, so a power cut re-runs the installer, and from the moment p2 is
+touched there is a verified copy of everything to start again from.
+
+**The parked copy.** It is not a partition. The setup volume is copied sector by sector to the end of
+the area that p2 will cover, and one 512-byte record after it, in the last whole MiB, names its place,
+its size and its SHA-256. After the install the same space is ordinary free space of the exFAT. Three
+things keep the format and the install away from it:
+- `mkfs.exfat` (1.2.9) in its default quick mode writes the boot region, the FAT, the bitmap, the
+  up-case table and the root directory, all at the start of the volume. It contains no discard call.
+- The kernel's exFAT driver gives out clusters from the start of the volume after a mount, and discards
+  freed ones only with the `discard` mount option, which the installer does not use. The
+  installer writes each file once, and refuses a card on which those files plus 256 MiB would reach
+  the copy.
+- It does not rely on either: the SHA-256 is checked after every format, and `xzcat` checks each
+  file's CRC as it unpacks.
+
+A counterfeit card that wraps writes at its real size would overwrite its own start. The installer
+compares the first 64 MiB before and after parking and stops if they changed.
 
 **Not carried over from the DE10:**
-- the free-space trim and its fake-capacity check;
 - the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only). The HDMI
   picture comes from U-Boot instead: on the install boot it loads the Menu core from
   `mister-payload/menu.rbf` on p2 and shows the "DO NOT POWER OFF" frame (§2).
@@ -409,22 +419,26 @@ Progress text goes to the serial console only.
 
 **QEMU test:** `scripts/test-sdcard-install-de25.sh`, after `make de25` and
 `scripts/test-initramfs.sh --board de25nano` (which builds the aarch64 test kernel around this
-build's cpio). On a 2 GiB virtio card, with 512 MiB of RAM (near the board's `mem=479M`, since the
-payload is staged in RAM), it runs four boots:
-1. a fresh install with a pre-seeded `wpa_supplicant.conf`, power cut during the expand;
-2. the resume, from the payload on p2. The host then checks that the MBR is as above, the flag is
-   gone, p1 is byte-identical to the shipped image's, and p2 passes `fsck.exfat -n`;
-3. a normal boot through stage 1 to `switch_root`;
-4. a shell that checks `linux.img` against this build's `rootfs.ext4`, `linux/Image` and the DTB
-   against p1's, that `mister-payload/` is gone and Main and `menu.rbf` are in place, and finds the
-   pre-seed in `linux/`.
+build's cpio). Its cases run in parallel, each on its own virtio card with 512 MiB of RAM:
+- **whole:** an uninterrupted install on a 64 GiB card, the trim, and a normal boot to `switch_root`;
+- **eight power cuts:** while parking, once parked, after the MBR write, during and after the format,
+  while unpacking the cores, during the expand (on a card without discard), and in the tail. After
+  each cut from the second to the seventh the host compares the parked copy with the setup volume,
+  byte for byte. Then the next boot must finish;
+- **refusals:** a card that is too small, a damaged `linux.img.xz` (p2 unchanged in both), and a
+  parked copy damaged after a cut.
+
+Every finished card is checked from the host (the MBR, the flag, p1 byte-identical to the shipped
+image's, `fsck.exfat -n`) and from a shell (`linux.img` against this build's `rootfs.ext4`, the kernel
+and the DTB against p1's, the SHA-256 of Main and of every menu and core file, the pre-seed, no
+leftovers). A counterfeit card is not simulated.
 
 On hardware the earlier installer (payload on p1) ran on a real SD controller and a real card
-once [V, #318, 2026-11-26]. The RAM-staged installer ran on the owner's board on 2026-12-17 and from
+once [V, #318, 2026-11-26]. The RAM-staged installer (until 2026-12-28) ran on the owner's board on 2026-12-17 and from
 the published card on 2026-12-18 [V]. The xz payload with 71 cores ran there on 2026-12-26: 3 to 4 minutes
 from a fresh write, and all 144 core and Menu files read back identical [V]. (The smaller payload of 4 cores
 took one to two minutes.) A power cut during an
-install has been tried in QEMU only.
+install has been tried in QEMU only. **The parked-copy installer has not run on a board yet.**
 
 ---
 
@@ -674,7 +688,7 @@ shown:
 |---|---|---|
 | The factory SPL reads an **MBR** table | U-Boot track | **[V]** on hardware, #318 (10/10 boots) |
 | The factory SPL accepts a **hidden (`0x1c`)** p1 | §1 | **[V]** on hardware, 2026-11-26 (#318) |
-| The installer works on the board's real SD controller and a real card | §3 | **[V]**: the first version on #318's board (2026-11-26), the current RAM-staged one on the owner's (2026-12-17, 2026-12-18, and with the xz payload 2026-12-26). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
+| The installer works on the board's real SD controller and a real card | §3 | **[V]**: the first version on #318's board (2026-11-26), the RAM-staged one on the owner's (2026-12-17, 2026-12-18, and with the xz payload 2026-12-26). QEMU covers the logic (virtio disk, no `preferred_erase_size`). |
 | U-Boot's extlinux search path | [`de25-uboot.md`](de25-uboot.md) §9.1 | **[V]**: the built environment has `boot_prefixes="/ /boot/"` and `boot_syslinux_conf="extlinux/extlinux.conf"`, so `/extlinux/extlinux.conf` at the root of p1 is tried first |
 | A `uboot.env` on p1 is needed | [`de25-uboot.md`](de25-uboot.md) §10 | **No.** With `ENV_IS_IN_UBI` off, a missing file makes `env_fat_load()` load the built-in environment with no write anywhere. The checker's allow-list rejects `uboot.env`. |
 | Windows shows only `MiSTer_Data` | §1 | **No**: Windows 11 (build 26300) gives the `0x1c` p1 a drive letter on a removable card (2026-12-17). Harmless: p1 holds boot files only |

@@ -31,7 +31,7 @@ linked pages.
 4. [Why can I not use my DE10-Nano's card or cores?](#4-why-can-i-not-use-my-de10-nanos-card-or-cores)
 5. [Why is a core two files?](#5-why-is-a-core-two-files)
 6. [Why does Main have to be a DE25 build?](#6-why-does-main-have-to-be-a-de25-build)
-7. [Why does the card install itself, and why in RAM?](#7-why-does-the-card-install-itself-and-why-in-ram)
+7. [Why does the card install itself, and where do the files wait?](#7-why-does-the-card-install-itself-and-where-do-the-files-wait)
 8. [Why only 71 cores, and which are missing?](#8-why-only-71-cores-and-which-are-missing)
 9. [Why do some games run slower than on a DE10-Nano?](#9-why-do-some-games-run-slower-than-on-a-de10-nano)
 10. [How do I update an installed card?](#10-how-do-i-update-an-installed-card)
@@ -134,15 +134,16 @@ so do not copy a DE10-Nano `MiSTer` file over it.
 More: [`de25-core-loading.md` §1](de25-core-loading.md#1-the-short-answer);
 [`de25-nano-plan.md` §6, DP-4](de25-nano-plan.md#6-decision-points-future-adrs-deliberately-undecided); `package/de25-main`.
 
-### 7. Why does the card install itself, and why in RAM?
+### 7. Why does the card install itself, and where do the files wait?
 
 The image has to fit a small card and then use all of a large one, and Linux cannot grow an exFAT partition. So the
 first boot formats the second partition again at the card's real size. The installer's files are on that same
-partition, so they wait in RAM meanwhile. Linux has only 479 MiB here (the rest is kept for the FPGA), so the files
-are xz-compressed: 289 MiB of at most 320 MiB on the newest card. Before 2026-12-17 the files were on the boot
-partition, which had to be 512 MiB for that and is 63 MiB now. A fresh install took 3 to 4 minutes **[V, owner's
-board, 2026-12-26]**. After a power cut it carries on; only a cut between the format and the first copy back means
-writing the card again. Power cuts were tried in QEMU only.
+partition, so they are first copied to the very end of the card. That is not a partition of its own: the new exFAT
+covers it, the format does not touch it, and once the files are installed it is free space like the rest. Until
+2026-12-28 the files waited in RAM, which limited them to 320 MiB, and a power cut at the wrong moment meant writing
+the card again. Now a verified copy is on the card the whole time, and the next power-on starts the install again.
+A fresh install took 3 to 4 minutes with the RAM version **[V, owner's board, 2026-12-26]**; the new one has run in
+QEMU only, power cuts included.
 
 More: [`de25-sdcard.md` §3](de25-sdcard.md#3-the-first-boot-installer).
 

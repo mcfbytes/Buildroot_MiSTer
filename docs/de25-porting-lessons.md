@@ -304,6 +304,12 @@ matters is **16788, a net with no driver**. Since Template c389bd2, `build.sh` f
 is harmless; N64 lists three nets upstream never drives (N64 8c592fe). **DE10 proof:** guarded, and `de10_same`
 passes.
 
+**A register with only an initial value** also gives 16788. Upstream may leave one on purpose, for a feature that one variant of
+the core lacks: `generate if (MODEL==0) initial zoom = 0;`, with the only write in a state that this variant never reaches
+(JTFRAME's `s16`). The message names a single bit of the net (`zoom[14]`). Check each use against the constant 0, and check the
+synthesis report's "Registers Removed" table: what the net feeds should be "Stuck at GND". Then give it a driver under
+`MISTER_DE25` (`if (MODEL==0) zoom <= 0;`) rather than an entry in `fwdref16788.allow`, so a real missing driver is still caught.
+
 ### 2.6 `std_logic` generics set from Verilog (no error)
 
 ```verilog
@@ -465,9 +471,29 @@ check of its own.
 | byte enables on a true dual-port | built from registers (276007) | one RAM per byte lane |
 | a live clock enable on a true dual-port | built from registers (276007) | let the RAM run, and hold its output in a register outside |
 | a true dual-port whose one port never writes | built as two copies, so twice the M20K (COMPILE, SNES object RAM) | count it in the estimate |
+| a two-port RAM where one port's address has a bit that is always 0, or both ports share address nets | can become registers (276012, "too many ports") | `preserve_syn_only` on the delayed write address; see below |
 | read without a clock | not an M20K | give it the next address one clock early, with a bypass for a write to that address |
 | old data on a read during a write | refused on a true dual-port | late writes with forwarding |
 | a depth that is not a power of two | `a5_dpram_difclk` rounds it up | check reads past the end |
+
+**A RAM can turn into registers and the build still passes.** `Info (276012): RAM logic "..." is uninferred due to too
+many ports` is only an Info. In JTFRAME's shared two-port RAM it hit 5 of 72 builds (COMPILE, 2026-12-29): `outrun`, `shanon`
+(Super Hang-On), `dd2` and `ddrbl` passed with 3,600 to 7,500 ALMs too many, and `twin16` needed 130,000 LUTs and did not fit.
+The other cores inferred the same module.
+
+The cause is the instance, not the module: one port had an address such as `{1'b0, cpu_addr}`. With late writes and
+forwarding, the write address is a register that starts at 0. A bit that is always 0 makes it a constant. The write and the
+read address then probably share a net, and Quartus no longer finds the four separate addresses of a quad-port block (this
+step is inferred from which cases fail). A bit that is always 1 did no harm, and neither did a write enable tied to 0.
+
+- Do: `(* preserve_syn_only *)` on the delayed write address registers. It cost no logic in RAMs that inferred before.
+- If both ports have the same bit at 0, or share address nets, that is not enough: put `(* keep *)` on one port's read address
+  (one LUT for each bit), or make the RAM smaller if half of it is never used.
+- Look: search every synthesis report for 276007, 276009 and 276012, also when the build passes. One RAM instance with
+  thousands of ALUTs or registers in "Resource Utilization by Entity" is the same sign.
+- Better, let the build stop: a `POST_MODULE_SCRIPT_FILE` that reads `<rev>.syn.rpt` after `quartus_syn` and ends with
+  `qexit -error` stops the flow before the fit.
+- To find such a cause: one small design with an instance for each suspected case, synthesis only. It takes one to four minutes.
 
 `de25/rtl/ram_a5.vhd` and `ram_a5.sv` replace MiSTer's `rtl/dpram.vhd` wrappers by name. A core whose RAMs are written
 another way needs forms of its own.

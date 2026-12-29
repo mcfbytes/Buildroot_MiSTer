@@ -1,6 +1,8 @@
 # Contributing to MiSTer Linux Modernization
 
-Thank you for your interest in contributing. This project is not yet accepting public contributions — Phase 4 is in progress and the sustainability gate (ADR 0014) must be signed before this is open. When it is open, please follow the discipline below.
+Thank you for your interest in contributing. Test reports help most. For a larger change, open an issue first; one volunteer maintains this project. Code changes follow the rules below.
+
+Everyone taking part follows the [Code of Conduct](.github/CODE_OF_CONDUCT.md).
 
 ---
 

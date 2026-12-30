@@ -836,12 +836,23 @@ else
 				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
 				-e 'mister-payload/menu.png' -e 'mister-payload/config/' -e 'mister-payload/config/MENU.CFG' |
 			grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf\.xz|json))?$' |
+			grep -v -E '^mister-payload/(Filters|Filters_Audio|Gamma|Shadow_Masks|Presets)/' |
 			grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
 		if tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep -qxF README.txt; then
 			ok "p2 holds README.txt"
 		else
 			bad "p2 has no README.txt"
 		fi
+		for d in Filters Filters_Audio Gamma Shadow_Masks Presets; do
+			[ -d "$ref_dir/mister-video-presets/$d" ] || continue
+			have=$(tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep "^mister-payload/$d/" | grep -vc '/$' || true)
+			want=$(find "$ref_dir/mister-video-presets/$d" -type f | wc -l)
+			if [ "$have" -eq "$want" ]; then
+				ok "p2 holds all $want files of $d/"
+			else
+				bad "p2 holds $have files of $d/, this build made $want"
+			fi
+		done
 		if [ -z "$p2_extras" ]; then
 			ok "p2 holds README.txt and the installer payload, nothing else"
 		else

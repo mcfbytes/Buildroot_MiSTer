@@ -81,6 +81,10 @@ menu "FPGA loading (out-of-tree)"
 	source "$BR2_EXTERNAL_MISTER_PATH/package/de25-qspi-image/Config.in"
 endmenu
 
+menu "SD card files"
+	source "$BR2_EXTERNAL_MISTER_PATH/package/mister-video-presets/Config.in"
+endmenu
+
 menu "Input-device userspace tooling"
 	# Deliberately NOT folded into the "USB controller drivers" menu above:
 	# everything there is an out-of-tree KERNEL MODULE, and these are plain

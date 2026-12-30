@@ -1,0 +1,10 @@
+config BR2_PACKAGE_MISTER_VIDEO_PRESETS
+	bool "mister-video-presets"
+	help
+	  The scaler filters, audio filters, gamma curves, shadow masks
+	  and video presets that MiSTer's updater puts on the card:
+	  Filters, Filters_Audio, Gamma, Shadow_Masks and Presets.
+	  Staged in the images directory; the DE25-Nano's card installs
+	  them to /media/fat.
+
+	  https://github.com/MiSTer-devel/Filters_MiSTer

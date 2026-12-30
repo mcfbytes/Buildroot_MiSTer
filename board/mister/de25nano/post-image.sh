@@ -296,6 +296,11 @@ if [ -d "$binaries_dir/de25-cores" ]; then
 	find "$payload" -mindepth 2 -path "$payload/_*" -name '*.rbf' -print0 | xargs -0 -P4 -n1 "$HOST_DIR/bin/xz" $XZ_ARGS
 	note "staged $PAYLOAD_DIR: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 fi
+# Filters, audio filters, gamma curves, shadow masks and presets, as the updater would fetch them.
+if [ -d "$binaries_dir/mister-video-presets" ]; then
+	cp -pR "$binaries_dir/mister-video-presets/." "$payload/"
+	note "staged $PAYLOAD_DIR: $(find "$binaries_dir/mister-video-presets" -type f | wc -l) filter, mask, gamma and preset files"
+fi
 # Menu backgrounds: Main picks one of /media/fat/wallpapers at random when there is no menu.png.
 mkdir -p "$payload/wallpapers"
 cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$payload/wallpapers/"

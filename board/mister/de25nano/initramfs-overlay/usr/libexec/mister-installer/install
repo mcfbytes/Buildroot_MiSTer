@@ -4,7 +4,9 @@
 set -u
 
 # --- Tunables ---------------------------------------------------------------
-PAYLOAD_DIR="mister-payload"           # on the shipped p2: the tree the installer installs
+PAYLOAD_DIR="mister-payload"           # on the shipped p2: the install archive, and menu.rbf for U-Boot
+ARCHIVE="install.tar.xz"               # in it: every file of /media/fat, linux.img last
+IMG_PART="linux/linux.img.part"        # linux.img's name in the archive; renamed once it is whole
 KERNEL_FILES="Image socfpga_agilex5_de25nano.dtb"   # copied from p1 to linux/, where U-Boot boots them
 SETUP_LABEL="MISTERSETUP"              # the shipped p2's FAT label (genimage-sdcard.cfg)
 DATA_LABEL="MiSTer_Data"               # the exFAT label the installed p2 carries
@@ -177,6 +179,11 @@ mount_parked() {
 	losetup -o $((park_lba * 512)) "$loopdev" "$DISK" || return 1
 	mount -t vfat -o ro "$loopdev" /mnt/src
 }
+# The archive's tar on stdout. The flag file carries xzcat's result out of the pipe: this ash has no pipefail.
+unxz_archive() {
+	rm -f /run/xz.bad
+	xzcat "$SRC/$ARCHIVE" || : > /run/xz.bad
+}
 umount_parked() { umount /mnt/src && losetup -d "$loopdev"; }
 
 # Copy the setup volume to the end of the card and prove the copy. p2 itself is not touched.
@@ -210,16 +217,20 @@ park_payload() {
 	stage="checking the installer's files"
 	mount_parked || rescue "cannot mount the parked copy of the setup volume"
 	SRC="/mnt/src/$PAYLOAD_DIR"
-	[ -s "$SRC/linux/linux.img.xz" ] || rescue "no $PAYLOAD_DIR/linux/linux.img.xz on $P2 -- re-flash sdcard-de25.img"
-	log "verifying the compressed files (a corrupt download fails here, before p2 is changed)"
-	_kib=$(du -sk "$SRC"); _kib=${_kib%%[!0-9]*}
-	for f in "$SRC"/linux/linux.img.xz "$SRC"/_*/*.xz; do
-		[ -e "$f" ] || continue
-		# The flag file carries xzcat's result out of the pipe: this ash has no pipefail.
-		_b="$( { xzcat "$f" || : > /run/xz.bad; } | wc -c)"
-		[ ! -e /run/xz.bad ] || rescue "${f#/mnt/src/} is corrupt -- re-flash sdcard-de25.img"
-		_kib=$((_kib + _b / 1024 + 1))
-	done
+	[ -s "$SRC/$ARCHIVE" ] || rescue "no $PAYLOAD_DIR/$ARCHIVE on $P2 -- re-flash sdcard-de25.img"
+	log "verifying the install archive (a corrupt download fails here, before p2 is changed)"
+	unxz_archive | tar -tvf - > /run/files || : > /run/xz.bad
+	[ ! -e /run/xz.bad ] || rescue "$PAYLOAD_DIR/$ARCHIVE is corrupt -- re-flash sdcard-de25.img"
+	# mkfs.exfat's own cluster size: 32 KiB up to a 32 GiB volume, 128 KiB above. A folder takes one too.
+	_clu=32; [ "$full_size" -le 67108864 ] || _clu=128
+	_kib=0; _img=0
+	while read -r _ _ _b _ _ _f; do
+		case "$_b" in ''|*[!0-9]*) rescue "cannot read the file list of $PAYLOAD_DIR/$ARCHIVE -- nothing was changed" ;; esac
+		_kib=$((_kib + (_b / 1024 / _clu + 1) * _clu))
+		[ "$_f" != "$IMG_PART" ] || _img=1
+	done < /run/files
+	rm -f /run/files
+	[ "$_img" = 1 ] || rescue "no $IMG_PART in $PAYLOAD_DIR/$ARCHIVE -- re-flash sdcard-de25.img"
 	# exFAT hands out clusters from the start of the volume: what is installed must end below the copy.
 	[ $((p2_start + _kib * 2 + SPARE_SECTORS)) -le "$park_lba" ] ||
 		rescue "this card is too small: $((_kib / 1024)) MiB to install, $((dev_sectors / 2048)) MiB in all -- nothing was changed"
@@ -400,24 +411,13 @@ sync
 stop_after formatted
 
 # ------------------------------------------------------- install from the parked copy
-stage="installing files on the card"
-for entry in "$SRC"/* "$SRC"/.[!.]* "$SRC"/linux/* "$SRC"/linux/.[!.]*; do
-	[ -e "$entry" ] || continue
-	case "$entry" in "$SRC/linux"|"$SRC/linux/linux.img.xz"|"$SRC"/_*) continue ;; esac
-	dest="/mnt/dst/${entry#"$SRC"/}"
-	{ rm -rf "$dest" && cp -a "$entry" "$dest"; } || rescue "copying ${entry#"$SRC"/} into place on $P2 failed"
-done
-stage="unpacking the cores"
-for f in "$SRC"/_*/*; do
-	[ -f "$f" ] || continue
-	dest="/mnt/dst/${f#"$SRC"/}"
-	mkdir -p "${dest%/*}" || rescue "cannot create ${dest%/*}"
-	case "$f" in
-	*.xz) xzcat "$f" > "${dest%.xz}" ;;
-	*) cp -a "$f" "$dest" ;;
-	esac || rescue "installing ${f#"$SRC"/} on $P2 failed (card out of space?)"
-done
+stage="unpacking the install archive"
+log "unpacking the files onto the card (the longest step)"
+# -o: exFAT has no owners. tar stops at the first write that fails.
+unxz_archive | tar -xof - -C /mnt/dst || rescue "unpacking $PAYLOAD_DIR/$ARCHIVE onto $P2 failed (card out of space?)"
+[ ! -e /run/xz.bad ] || rescue "reading $PAYLOAD_DIR/$ARCHIVE from the parked copy failed"
 sync
+log "all files are unpacked"
 stage="copying the kernel from $P1"
 mount -t vfat -o ro "$P1" /mnt/boot || rescue "cannot mount the boot partition $P1 read-only"
 for f in $KERNEL_FILES; do
@@ -425,10 +425,7 @@ for f in $KERNEL_FILES; do
 		rescue "copying $f from $P1 to linux/ failed"
 done
 umount /mnt/boot || true
-log "expanding linux.img (the longest step)"
-xzcat "$SRC/linux/linux.img.xz" > /mnt/dst/linux/linux.img.part ||
-	rescue "expanding linux/linux.img onto $P2 failed (card out of space?)"
-mv /mnt/dst/linux/linux.img.part /mnt/dst/linux/linux.img || rescue "cannot rename linux.img on $P2"
+mv "/mnt/dst/$IMG_PART" "/mnt/dst/${IMG_PART%.part}" || rescue "cannot rename linux.img on $P2"
 sync
 stop_after expanded
 

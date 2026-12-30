@@ -10,10 +10,11 @@
 #   cut-*    a power cut at one point of the install, then a boot that must finish it. After the
 #            cut the host compares the parked copy with the shipped setup volume, byte for byte
 #   small    a card with no room for two copies: refused, nothing changed
-#   corrupt  a damaged linux.img.xz: refused, p2 unchanged
+#   corrupt  one damaged byte in the install archive: refused, p2 unchanged
+#   truncated  the archive cut to a half, then short of its last 4 KiB: refused, p2 unchanged
 #   lost     the parked copy damaged after a cut: refused, the flag stays armed
 # Each finished card is checked from the host (MBR, p1, flag, fsck.exfat) and from a shell in
-# the guest (linux.img, kernel, cores, pre-seed, no leftovers); "whole" also does a normal boot.
+# the guest (every file by its SHA-256, the pre-seed, no leftovers and no extras); "whole" also does a normal boot.
 # Not the board's kernel, SD controller or U-Boot: the installer's logic, on the real payload.
 #
 # Usage: scripts/test-sdcard-install-de25.sh [case ...]
@@ -31,9 +32,10 @@ KERNEL="${TEST_INITRAMFS_KBUILD:-$ROOT/work/test-initramfs-de25-kbuild}/arch/arm
 INSTALL_TIMEOUT="${DE25_INSTALL_TIMEOUT:-900}"
 JOBS="${DE25_TEST_JOBS:-6}"
 WORK="$ROOT/work/test-sdcard-install-de25"
+ARCHIVE=mister-payload/install.tar.xz
 CMDLINE="console=ttyAMA0,115200 root=/dev/vda2 loop=linux/linux.img ro rootwait mem=479M"
 ROOTFS="$ROOT/output-de25/images/rootfs.ext4"
-ALL="whole cut-parking cut-parked cut-grown cut-format cut-formatted cut-cores cut-expand cut-tail small corrupt lost"
+ALL="whole cut-parking cut-parked cut-grown cut-format cut-formatted cut-unpack cut-image cut-tail small corrupt truncated lost"
 
 log()  { printf '[de25-install] %s\n' "$*"; }
 die()  { printf 'test-sdcard-install-de25.sh: FATAL: %s\n' "$*" >&2; exit 2; }
@@ -73,22 +75,27 @@ kill_qemu() {  # kill_qemu CARD -- the power cut
 }
 run_to_end() { start_qemu "$1" "$2" -append "$CMDLINE" < /dev/null; wait "$qpid" 2>/dev/null || true; }
 run_until() {  # run_until CARD LOG PATTERN DELAY -- cut the power DELAY s after PATTERN is logged
+	local size         # or, with DELAY = +MIB, once that much more is on the card
 	start_qemu "$1" "$2" -append "$CMDLINE" < /dev/null
 	while kill -0 "$qpid" 2>/dev/null; do
 		grep -qF -- "$3" "$2" 2>/dev/null && break
 		sleep 0.1
 	done
-	sleep "$4"
+	case "$4" in
+	+*)	size=$(( $(stat -c %b "$1") + ${4#+} * 2048 ))
+		while kill -0 "$qpid" 2>/dev/null && [ "$(stat -c %b "$1")" -lt "$size" ]; do sleep 0.1; done ;;
+	*)	sleep "$4" ;;
+	esac
 	kill_qemu "$1"
 }
 
 p1_start=$(part "$IMG" 1 start); p1_size=$(part "$IMG" 1 size)
 p2_start=$(part "$IMG" 2 start); fat_size=$(part "$IMG" 2 size)
 
-make_card() {  # make_card CARD SIZE -- the shipped image on a card of SIZE, with a pre-seed file
+make_card() {  # make_card CARD SIZE -- the shipped image on a card of SIZE, with pre-seed files
 	truncate -s "$2" "$1"
 	dd if="$IMG" of="$1" bs=4M conv=notrunc,sparse status=none
-	MTOOLS_SKIP_CHECK=1 mcopy -i "$1@@$((p2_start * 512))" "$WORK/wpa_supplicant.conf" ::wpa_supplicant.conf
+	MTOOLS_SKIP_CHECK=1 mcopy -s -i "$1@@$((p2_start * 512))" "$WORK"/preseed/* ::
 	sectors "$1" "$p2_start" "$fat_size" | sha256sum | cut -d' ' -f1 > "$1.fat"
 }
 park_lba() { echo $(( $(stat -c %s "$1") / 512 / 2048 * 2048 - 2048 - fat_size )); }
@@ -141,9 +148,8 @@ check_card() {  # check_card CARD DIR -- a finished install, from the host and f
 		'[ -e /m2/mister-payload ] || echo CHECK-NO-PAYLOAD' \
 		'cat /m2/linux/wpa_supplicant.conf' \
 		'[ -e /m2/linux/.mister-install-in-progress ] || echo CHECK-NO-TOKEN' \
-		'[ -e /m2/linux/linux.img.xz ] || echo CHECK-NO-XZ' \
-		'for f in /m2/_*/*.xz; do [ -e "$f" ] && echo CHECK-XZ-LEFT; done' \
-		'sha256sum /m2/MiSTer /m2/menu.rbf /m2/menu.json /m2/menu.png /m2/_*/*' \
+		'sums() { for f in "$1"/* "$1"/.[!.]*; do if [ -d "$f" ]; then sums "$f"; elif [ -f "$f" ]; then case "$f" in /m2/linux/linux.img|/m2/linux/Image|/m2/linux/*.dtb) echo "CHECK-HAS $f" ;; *) sha256sum "$f" ;; esac; fi; done; }' \
+		'sums /m2' \
 		'echo CHECK-DONE' >&"$fifo_fd"
 	for _ in $(seq 1 600); do grep -q '^CHECK-DONE' "$d/shell.log" 2>/dev/null && break; sleep 1; done
 	exec {fifo_fd}>&-
@@ -153,10 +159,9 @@ check_card() {  # check_card CARD DIR -- a finished install, from the host and f
 	need "$d/shell.log" 'CHECK-NO-PAYLOAD' "mister-payload/ is gone from p2"
 	need "$d/shell.log" 'ssid="mister-test"' "the pre-seeded wpa_supplicant.conf landed in linux/"
 	need "$d/shell.log" 'CHECK-NO-TOKEN' "the in-progress token is gone"
-	need "$d/shell.log" 'CHECK-NO-XZ' "no linux.img.xz was left on p2"
-	grep -q '^CHECK-XZ-LEFT' "$d/shell.log" && bad "an .xz was left beside the cores" || ok "no .xz is left beside the cores"
-	tr -d '\r' < "$d/shell.log" | sed -n 's#^\([0-9a-f]\{64\}\)  /m2/#\1  #p' | sort > "$d/sums.got"
-	cmp -s "$WORK/sums.want" "$d/sums.got" && ok "all $(wc -l < "$WORK/sums.want") Main, menu and core files equal the build's" ||
+	# linux/u-boot.txt is the random MAC: QEMU has no chip ID.
+	tr -d '\r' < "$d/shell.log" | sed -n 's#^\([0-9a-f]\{64\}\)  /m2/#\1  #p' | grep -v '  linux/u-boot\.txt$' | sort > "$d/sums.got"
+	cmp -s "$WORK/sums.want" "$d/sums.got" && ok "all $(wc -l < "$WORK/sums.want") other files equal the build's and the pre-seed, and there are no more" ||
 		{ bad "installed files differ from the build's"; diff "$WORK/sums.want" "$d/sums.got" | head -5 || true; }
 }
 
@@ -218,8 +223,11 @@ run_case() {
 	cut-grown)     cut_case "$1" 'sectors, to the end of the card' 0 parked parked ;;
 	cut-format)    cut_case "$1" 'formatting exFAT' 0.1 parked parked ;;
 	cut-formatted) cut_case "$1" 'intact after the format' 0 parked parked ;;
-	cut-cores)     cut_case "$1" 'intact after the format' 8 parked parked ;;
-	cut-expand)    DISCARD=ignore cut_case "$1" 'expanding linux.img' 5 parked parked
+	# The archive holds the small files, then the cores, then linux.img.
+	cut-unpack)    cut_case "$1" 'unpacking the files' "+$((before_img_mib / 2))" parked parked
+		lacks "$d/cut.log" 'all files are unpacked' "the cut came in the middle of the cores" ;;
+	cut-image)     DISCARD=ignore cut_case "$1" 'unpacking the files' "+$((before_img_mib + 100))" parked parked
+		lacks "$d/cut.log" 'all files are unpacked' "the cut came in the middle of linux.img"
 		need "$d/finish.log" 'trim: skipped' "a card without discard skips the trim" ;;
 	# The tail is short: the cut may land before or after the token goes.
 	cut-tail)      cut_case "$1" 'pre-seed applied: wpa_supplicant.conf' 0 'parked|finish' no ;;
@@ -229,9 +237,9 @@ run_case() {
 		refused "$d" "$card" 'this card is too small'; p2_untouched "$card" ;;
 	corrupt)
 		make_card "$card" 4G
-		# The middle of linux.img.xz: find 64 of its bytes in the volume and invert the first.
-		MTOOLS_SKIP_CHECK=1 mcopy -n -i "$card@@$((p2_start * 512))" ::mister-payload/linux/linux.img.xz "$d/img.xz"
-		off=$(python3 -I - "$card" $((p2_start * 512)) $((fat_size * 512)) "$d/img.xz" <<'E'
+		# The middle of the archive: find 64 of its bytes in the volume and invert the first.
+		MTOOLS_SKIP_CHECK=1 mcopy -n -i "$card@@$((p2_start * 512))" "::$ARCHIVE" "$d/a.xz"
+		off=$(python3 -I - "$card" $((p2_start * 512)) $((fat_size * 512)) "$d/a.xz" <<'E'
 import mmap, sys
 card, start, size, xz = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), open(sys.argv[4], 'rb').read()
 with open(card, 'r+b') as f:
@@ -242,10 +250,22 @@ with open(card, 'r+b') as f:
     print(i)
 E
 )
-		rm -f "$d/img.xz"; [ "$off" -gt 0 ] && ok "damaged one byte of linux.img.xz" || bad "linux.img.xz was not found in the volume"
+		rm -f "$d/a.xz"; [ "$off" -gt 0 ] && ok "damaged one byte of the archive" || bad "the archive was not found in the volume"
 		sectors "$card" "$p2_start" "$fat_size" | sha256sum | cut -d' ' -f1 > "$card.fat"
 		run_until "$card" "$d/run.log" 'INSTALLER: FAILED' 2
-		refused "$d" "$card" 'linux.img.xz is corrupt'; p2_untouched "$card" ;;
+		refused "$d" "$card" 'install.tar.xz is corrupt'; p2_untouched "$card" ;;
+	truncated)
+		for cut in half tail; do
+			make_card "$card" 4G
+			MTOOLS_SKIP_CHECK=1 mcopy -n -i "$card@@$((p2_start * 512))" "::$ARCHIVE" "$d/a.xz"
+			if [ "$cut" = half ]; then truncate -s $(( $(stat -c %s "$d/a.xz") / 2 )) "$d/a.xz"; else truncate -s -4096 "$d/a.xz"; fi
+			MTOOLS_SKIP_CHECK=1 mcopy -o -i "$card@@$((p2_start * 512))" "$d/a.xz" "::$ARCHIVE" &&
+				ok "$cut: the archive is $(stat -c %s "$d/a.xz") bytes now" || bad "$cut: could not shorten the archive"
+			sectors "$card" "$p2_start" "$fat_size" | sha256sum | cut -d' ' -f1 > "$card.fat"
+			run_until "$card" "$d/run.log" 'INSTALLER: FAILED' 2
+			refused "$d" "$card" 'install.tar.xz is corrupt'; p2_untouched "$card"
+			mv "$d/run.log" "$d/run-$cut.log"; rm -f "$card" "$d/a.xz"
+		done ;;
 	lost)
 		make_card "$card" 4G
 		run_until "$card" "$d/cut.log" 'intact after the format' 1
@@ -260,11 +280,20 @@ E
 
 cases="${*:-$ALL}"
 rm -rf "$WORK"; mkdir -p "$WORK"
-printf 'ssid="mister-test"\n' > "$WORK/wpa_supplicant.conf"
-( cd "$ROOT/output-de25/images" && sha256sum de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json |
-	sed 's#  de25-[a-z]*/#  #'
+mkdir -p "$WORK/preseed/Scripts" "$WORK/preseed/config"
+printf 'ssid="mister-test"\n' > "$WORK/preseed/wpa_supplicant.conf"
+printf 'echo mine\n' > "$WORK/preseed/Scripts/My Script, 1.sh"
+printf 'my own MENU.CFG\n' > "$WORK/preseed/config/MENU.CFG"   # wins over the build's
+IMAGES="$ROOT/output-de25/images"
+( cd "$IMAGES" && sha256sum de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json | sed 's#  de25-[a-z]*/#  #'
   sha256sum < "$ROOT/board/mister/de25nano/wallpapers/de25-kun.png" | sed 's/-$/menu.png/'
-  cd de25-cores && find . -type f -exec sha256sum {} + | sed 's#  \./#  #' ) | sort > "$WORK/sums.want"
+  cd "$ROOT/board/mister/de25nano/wallpapers" && sha256sum -- *.png | sed 's#  #  wallpapers/#'
+  cd "$WORK/preseed" && sha256sum Scripts/* config/* && sha256sum wpa_supplicant.conf | sed 's#  #  linux/#'
+  for t in de25-cores mister-video-presets; do
+	cd "$IMAGES/$t" && find . -type f -exec sha256sum {} + | sed 's#  \./#  #'
+  done ) | sort > "$WORK/sums.want"
+# What the archive holds before linux.img, in MiB.
+before_img_mib=$(( $(cd "$IMAGES" && du -cbL de25-main de25-menu de25-cores mister-video-presets | tail -n 1 | cut -f1) / 1048576 ))
 log "cases: $cases ($JOBS at a time)"
 for c in $cases; do
 	while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do wait -n || true; done

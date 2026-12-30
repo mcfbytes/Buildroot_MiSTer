@@ -65,6 +65,8 @@ SDCARD_NAME="sdcard-de25.img"                # the `image` section in the cfg
 SDCARD_EXT4_NAME="sdcard-de25-ext4.img"      # the ext4 card, same cfg
 EXT4_BOOT_DIR=ext4-boot                      # its extlinux.conf, staged under a different name
 PAYLOAD_DIR=mister-payload                   # on the shipped p2; the installer's source (docs/de25-sdcard.md §3)
+ARCHIVE_NAME=install.tar.xz                  # in PAYLOAD_DIR: every file the install puts on the card
+STAGE_DIR=de25-install                       # the tree the archive is made from; removed afterwards
 SETUP_DIR=de25-setup                         # staging for the shipped p2: README.txt and the payload
 SETUP_VFAT=setup-de25.vfat                   # p2's FAT image, built here and sized to the payload
 FLAG_NAME=mister-install-flag.bin            # package/mister-initramfs; written to MBR entry 3
@@ -274,42 +276,63 @@ fi
 # =============================================================================
 # 2b. Stage the shipped p2: the installer's payload and a README
 # =============================================================================
-# xz keeps the download small. crc32 is the check BusyBox's xzcat knows.
-XZ_ARGS="-6 --check=crc32 -T4"
+# One archive of everything the installer puts on the card (docs/de25-sdcard.md §5).
+# crc32 is the check BusyBox's xzcat knows; big blocks let like cores share the 8 MiB dictionary.
+XZ_ARGS="-6 --check=crc32 -T4 --block-size=64MiB"
 payload="$binaries_dir/$SETUP_DIR/$PAYLOAD_DIR"
-rm -rf "${binaries_dir:?}/${PAYLOAD_DIR:?}" "${binaries_dir:?}/${SETUP_DIR:?}"
-mkdir -p "$payload/linux"
-# shellcheck disable=SC2086  # XZ_ARGS is a list
-"$HOST_DIR/bin/xz" $XZ_ARGS -c "$binaries_dir/$ROOTFS_NAME" > "$payload/linux/linux.img.xz.tmp"
-mv "$payload/linux/linux.img.xz.tmp" "$payload/linux/linux.img.xz"
-note "staged $PAYLOAD_DIR/linux/linux.img.xz ($(wc -c <"$payload/linux/linux.img.xz" | tr -d ' ') bytes)"
+stage="$binaries_dir/$STAGE_DIR"
+rm -rf "${binaries_dir:?}/${PAYLOAD_DIR:?}" "${binaries_dir:?}/${SETUP_DIR:?}" "${stage:?}"
+mkdir -p "$payload" "$stage/linux" "$stage/config" "$stage/wallpapers"
+# Hard links (cp -l): the tree exists only for tar to read. The installer drops ".part" once linux.img is whole.
+cp -lL "$binaries_dir/$ROOTFS_NAME" "$stage/linux/linux.img.part"
 # Main, the Menu core and its manifest (Main reads <core>.json) land in /media/fat's root.
 for f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
 	[ -f "$binaries_dir/$f" ] || continue
-	cp -p "$binaries_dir/$f" "$payload/${f#*/}"
-	note "staged $PAYLOAD_DIR/${f#*/}"
+	cp -lL "$binaries_dir/$f" "$stage/${f#*/}"
+	note "staged ${f#*/}"
 done
 # Game cores, already in their /media/fat folders (package/de25-*-core).
 if [ -d "$binaries_dir/de25-cores" ]; then
-	cp -pR "$binaries_dir/de25-cores/." "$payload/"
-	# shellcheck disable=SC2086  # XZ_ARGS is a list
-	find "$payload" -mindepth 2 -path "$payload/_*" -name '*.rbf' -print0 | xargs -0 -P4 -n1 "$HOST_DIR/bin/xz" $XZ_ARGS
-	note "staged $PAYLOAD_DIR: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+	cp -Rl "$binaries_dir/de25-cores/." "$stage/"
+	note "staged: $(cd "$binaries_dir/de25-cores" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 fi
 # Filters, audio filters, gamma curves, shadow masks and presets, as the updater would fetch them.
 if [ -d "$binaries_dir/mister-video-presets" ]; then
-	cp -pR "$binaries_dir/mister-video-presets/." "$payload/"
-	note "staged $PAYLOAD_DIR: $(find "$binaries_dir/mister-video-presets" -type f | wc -l) filter, mask, gamma and preset files"
+	cp -Rl "$binaries_dir/mister-video-presets/." "$stage/"
+	note "staged $(find "$binaries_dir/mister-video-presets" -type f | wc -l) filter, mask, gamma and preset files"
 fi
 # Menu backgrounds: Main picks one of /media/fat/wallpapers at random when there is no menu.png.
-mkdir -p "$payload/wallpapers"
-cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$payload/wallpapers/"
-note "staged $PAYLOAD_DIR/wallpapers: $(cd "$payload/wallpapers" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
+cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/*.png "$stage/wallpapers/"
+note "staged wallpapers: $(cd "$stage/wallpapers" && find . -type f | sed 's|^\./||' | tr '\n' ' ')"
 # The default background is MiSTer Kun; delete /media/fat/menu.png to rotate through wallpapers/ instead.
-cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/de25-kun.png "$payload/menu.png"
+cp -p "$BR2_EXTERNAL_MISTER_PATH"/board/mister/de25nano/wallpapers/de25-kun.png "$stage/menu.png"
 # Main keeps the Menu background mode in status bits [3:1]; byte 0 = 0x02 is mode 1, the picture (F1 cycles it).
-mkdir -p "$payload/config"
-{ printf '\002'; head -c 15 /dev/zero; } > "$payload/config/MENU.CFG"
+{ printf '\002'; head -c 15 /dev/zero; } > "$stage/config/MENU.CFG"
+[ -z "$(find "$stage" ! -type f ! -type d)" ] || die "$STAGE_DIR holds something that is no file and no folder"
+
+# The order: folders and small files, the cores one after another, linux.img last.
+list="$BUILD_DIR/$STAGE_DIR.list"
+find "$stage" -mindepth 1 -printf '%P\0' | LC_ALL=C sort -z > "$list.all"
+{
+	LC_ALL=C grep -zv -e '^_.*\.rbf$' -e '^linux/linux\.img\.part$' "$list.all"
+	LC_ALL=C grep -z '^_.*\.rbf$' "$list.all" || true
+	printf 'linux/linux.img.part\0'
+} > "$list"
+# The flag file carries tar's result out of the pipe: sh has no pipefail.
+rm -f "$list.bad"
+# shellcheck disable=SC2086  # XZ_ARGS is a list
+{
+	tar -C "$stage" --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX \
+		--mtime="@${SOURCE_DATE_EPOCH:-315532800}" --hard-dereference --no-recursion \
+		--null --verbatim-files-from -T "$list" -cf - || : > "$list.bad"
+} | "$HOST_DIR/bin/xz" $XZ_ARGS -c > "$payload/$ARCHIVE_NAME"
+[ ! -e "$list.bad" ] || die "tar failed on $STAGE_DIR"
+note "built $PAYLOAD_DIR/$ARCHIVE_NAME ($(wc -c <"$payload/$ARCHIVE_NAME" | tr -d ' ') bytes, $(find "$stage" -type f | wc -l) files)"
+# What the files take on a card of up to 32 GiB (32 KiB clusters; a folder takes one).
+inst_kib=$(find "$stage" -mindepth 1 -printf '%y %s\n' | awk '{ n += $1 == "d" ? 1 : int($2 / 32768) + 1 } END { print n * 32 }')
+# U-Boot reads this copy for its picture on the install boot (de25-boot-core.cmd).
+[ ! -f "$stage/menu.rbf" ] || cp -p "$binaries_dir/de25-menu/menu.rbf" "$payload/menu.rbf"
+rm -rf "${stage:?}" "$list" "$list.all"
 cat > "$binaries_dir/$SETUP_DIR/README.txt" <<'EOF'
 MiSTer for the DE25-Nano -- this card is not installed yet.
 
@@ -342,9 +365,6 @@ setup_vfat="$binaries_dir/$SETUP_VFAT"
 setup_kib=$(du -sk --apparent-size "$binaries_dir/$SETUP_DIR" | awk '{print $1}')
 setup_kib=$(( (setup_kib * 13 / 10 + 32768 + 1023) / 1024 * 1024 ))
 # The installer needs the volume twice, the installed files and 256 MiB spare: keep a "4 GB" card (3.7e9 bytes) enough.
-cores_bytes=0
-[ ! -d "$binaries_dir/de25-cores" ] || cores_bytes=$(du -sb "$binaries_dir/de25-cores" | cut -f1)
-inst_kib=$(( ($(stat -c %s "$binaries_dir/$ROOTFS_NAME") + cores_bytes) / 1024 + setup_kib ))
 [ $((65536 + inst_kib + 262144 + setup_kib + 2048)) -le 3613281 ] ||
 	die "the install needs $(( (65536 + inst_kib + 262144 + setup_kib + 2048) / 1024 )) MiB, more than a 4 GB card has"
 rm -f "$setup_vfat"

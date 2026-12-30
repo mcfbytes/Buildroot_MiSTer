@@ -71,17 +71,20 @@
 #     recoverable only with JTAG and a PC, with no RSU safety net
 #     (docs/de25-boot-chain.md §6, §7 rows 1/5/10/11/12).
 #
-#  5. THE PAYLOAD IS THIS BUILD'S ROOTFS, AND A CLEAN ext4 LABELLED `rootfs`.
-#     linux.img.xz unpacks to rootfs.ext4 byte for byte; `e2fsck -fn` and the
-#     `extent` feature prove it is a real, untruncated ext4.
+#  5. THE INSTALL ARCHIVE HOLDS THIS BUILD'S FILES AND NO OTHERS. Every file in
+#     install.tar.xz is hashed and compared, by name and content, with what the
+#     build made: rootfs.ext4, Main, the Menu core, the cores, the filters and
+#     masks, the pictures. Only files and folders, owned by 0/0, with relative
+#     names. linux.img is also `e2fsck -fn` clean, labelled `rootfs`, a real ext4.
 #
 #  5b. p2 IS THE SETUP VOLUME AND ENTRY 3 IS AN ARMED FLAG. p2 is FAT labelled
-#     MISTERSETUP, starts on 64 MiB, and holds README.txt and the installer's
-#     mister-payload/ (an allow-list; the installer keys on the label);
+#     MISTERSETUP, starts on 64 MiB, and holds README.txt and
+#     mister-payload/ with install.tar.xz and U-Boot's menu.rbf, nothing else
+#     (the installer keys on the label);
 #     entry 3 is type 0xda at LBA 1024 for 1024 sectors, and its first sector is
 #     mister-install-flag.bin, or stage 1 boots straight past the installer.
 #
-#  6. THE IMAGE FITS A BUDGET. 64 MiB + p2 (the payload + 30% + 32 MiB) ≈ 360 MiB.
+#  6. THE IMAGE FITS A BUDGET. 64 MiB + p2 (the payload + 30% + 32 MiB) ≈ 400 MiB.
 #     $EXPECT_MAX_IMAGE_BYTES defaults to 1 GiB:
 #     enough headroom that a modest rootfs bump does not trip it, tight enough
 #     that a runaway one does. Raise it deliberately, in the commit that grows
@@ -171,7 +174,8 @@ DATA_ALIGN_SECTORS=131072     # the exFAT card's p2 starts on 64 MiB, a multiple
 EXPECT_KERNEL_NAME=Image
 EXPECT_FIT_NAME=u-boot.itb
 EXTLINUX_PATH=extlinux/extlinux.conf
-PAYLOAD_IMG=mister-payload/linux/linux.img.xz
+PAYLOAD_ARCHIVE=mister-payload/install.tar.xz
+PAYLOAD_MENU=mister-payload/menu.rbf
 
 # Substrings that must not appear anywhere in extlinux.conf. Matched
 # case-insensitively and as plain substrings, deliberately over-broad: there is
@@ -251,6 +255,9 @@ dtc_bin=$(find_tool dtc)
 command -v dd >/dev/null 2>&1 || { echo "$prog: dd not found on PATH" >&2; exit 2; }
 command -v cmp >/dev/null 2>&1 || { echo "$prog: cmp not found on PATH" >&2; exit 2; }
 command -v gzip >/dev/null 2>&1 || { echo "$prog: gzip not found on PATH" >&2; exit 2; }
+command -v xz >/dev/null 2>&1 || { echo "$prog: xz not found on PATH" >&2; exit 2; }
+command -v sha256sum >/dev/null 2>&1 || { echo "$prog: sha256sum not found on PATH" >&2; exit 2; }
+tar --version 2>/dev/null | grep -q 'GNU tar' || { echo "$prog: tar on PATH is not GNU tar" >&2; exit 2; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/check-sdcard-de25.XXXXXX")
 # shellcheck disable=SC2329 # invoked indirectly via `trap cleanup EXIT` below
@@ -774,32 +781,95 @@ check_rootfs_ext4() {  # check_rootfs_ext4 FILE WHAT -- label, ext4 features, fs
 	fi
 }
 
-# --- the payload: this build's rootfs, xz-compressed ---------------------------------
+# --- the install archive: every file this build made for the card, and no other ------
+# want_files: "sha256  name-in-the-archive" of each file, from the build's own output.
+want_files() {
+	[ ! -f "$ref_dir/rootfs.ext4" ] || printf '%s  linux/linux.img.part\n' "$(sha256sum < "$ref_dir/rootfs.ext4" | cut -d' ' -f1)"
+	for _f in de25-main/MiSTer de25-menu/menu.rbf de25-menu/menu.json; do
+		[ -f "$ref_dir/$_f" ] && printf '%s  %s\n' "$(sha256sum < "$ref_dir/$_f" | cut -d' ' -f1)" "${_f#*/}"
+	done
+	for _d in "$ref_dir/de25-cores" "$ref_dir/mister-video-presets"; do
+		[ -d "$_d" ] && ( cd "$_d" && find . -type f -exec sha256sum {} + | sed 's#  \./#  #' )
+	done
+	_w="$repo_root/board/mister/de25nano/wallpapers"
+	( cd "$_w" && sha256sum -- *.png | sed 's#  #  wallpapers/#' )
+	printf '%s  menu.png\n' "$(sha256sum < "$_w/de25-kun.png" | cut -d' ' -f1)"
+	printf '%s  config/MENU.CFG\n' "$({ printf '\002'; head -c 15 /dev/zero; } | sha256sum | cut -d' ' -f1)"
+}
 if [ "$layout" = ext4 ]; then
 	: # no payload: p2 itself is checked below
 elif [ -z "$data_start" ]; then
 	bad "cannot inspect the payload -- partition $DATA_PART_NUM was not found above"
 else
-	gz="$work/linux.img.xz"
+	arc="$work/install.tar.xz"
 	p2="$work/linux.img"
-	if mt2 "$mcopy_bin" "::/$PAYLOAD_IMG" "$gz" > "$work/mcopy-gz.out" 2> "$work/mcopy-gz.err" &&
-	   xz -dc "$gz" > "$p2" 2> "$work/gunzip.err"; then
-		ok "p2's $PAYLOAD_IMG unpacks cleanly"
-		ref_rootfs="$ref_dir/rootfs.ext4"
-		if [ -f "$ref_rootfs" ]; then
-			if cmp -s "$p2" "$ref_rootfs"; then
-				ok "the payload's linux.img is byte-identical to $ref_rootfs"
+	# tar runs this for each file: the data comes on stdin, the name in TAR_FILENAME.
+	cat > "$work/member" <<'E'
+#!/bin/sh
+if [ "$TAR_FILENAME" = linux/linux.img.part ]; then h=$(tee "$P2_IMG" | sha256sum); else h=$(sha256sum); fi
+printf '%s  %s\n' "${h%% *}" "$TAR_FILENAME" >> "$GOT"
+E
+	: > "$work/got"
+	rm -f "$work/xz.bad"
+	if mt2 "$mcopy_bin" "::/$PAYLOAD_ARCHIVE" "$arc" > "$work/mcopy-arc.out" 2> "$work/arc.err" &&
+	   { xz -dc "$arc" 2>> "$work/arc.err" || : > "$work/xz.bad"; } |
+		P2_IMG="$p2" GOT="$work/got" tar -xvvf - --numeric-owner --quoting-style=literal --index-file="$work/list" \
+			--to-command="sh '$work/member'" 2>> "$work/arc.err" &&
+	   [ ! -e "$work/xz.bad" ]; then
+		rm -f "$arc"
+		ok "p2's $PAYLOAD_ARCHIVE unpacks cleanly"
+		if [ -f "$ref_dir/rootfs.ext4" ]; then
+			want_files | LC_ALL=C sort > "$work/want"
+			LC_ALL=C sort "$work/got" > "$work/got.sorted"
+			if cmp -s "$work/want" "$work/got.sorted"; then
+				ok "the archive holds this build's $(wc -l < "$work/want" | tr -d ' ') files, byte for byte, and no others"
 			else
-				bad "the payload's linux.img DIFFERS from $ref_rootfs -- the card would install a rootfs this build did not produce"
+				bad "the archive's files are not this build's (- build, + archive):"
+				diff -U0 "$work/want" "$work/got.sorted" | grep '^[-+][0-9a-f]' | head -n 20 | sed 's/^/    /' >&2
 			fi
 		else
-			bad "no reference rootfs.ext4 at $ref_rootfs -- cannot prove the payload is this build's rootfs"
+			bad "no reference rootfs.ext4 at $ref_dir -- cannot prove the archive is this build's"
 		fi
-		check_rootfs_ext4 "$p2" "the payload's linux.img"
-		rm -f "$gz" "$p2"
+		# Only plain files and folders, all 0/0: the listing's first two columns.
+		odd=$(grep -v -E '^[-d][rwx-]{9} +0/0 ' "$work/list" || true)
+		if [ -z "$odd" ]; then
+			ok "the archive holds only files and folders, owned by 0/0"
+		else
+			bad "the archive holds entries that are no plain file or folder of 0/0:"
+			printf '%s\n' "$odd" | head -n 20 | sed 's/^/    + /' >&2
+		fi
+		# Names: relative, no "..", and only in the places the card has (an allow-list).
+		sed -E 's/^[^ ]+ +0\/0 +[0-9]+ [^ ]+ [^ ]+ //' "$work/list" > "$work/names"
+		if grep -q -E '^/|(^|/)\.\.(/|$)' "$work/names"; then
+			bad "the archive holds an absolute or .. path"
+		else
+			ok "every name in the archive is relative, without .."
+		fi
+		arc_extras=$(grep -vxF -e linux/ -e linux/linux.img.part -e MiSTer -e menu.rbf -e menu.json -e menu.png \
+				-e config/ -e config/MENU.CFG "$work/names" |
+			grep -v -E '^_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf|json))?$' |
+			grep -v -E '^(Filters|Filters_Audio|Gamma|Shadow_Masks|Presets)/' |
+			grep -v -E '^wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
+		if [ -z "$arc_extras" ]; then
+			ok "the archive holds nothing outside its allow-list"
+		else
+			bad "the archive holds entries outside its allow-list:"
+			printf '%s\n' "$arc_extras" | sed 's/^/    + /' >&2
+		fi
+		if [ "$(tail -n 1 "$work/names")" = linux/linux.img.part ]; then
+			ok "linux.img is the archive's last entry"
+		else
+			bad "linux.img is not the archive's last entry (linux/linux.img.part)"
+		fi
+		if [ -f "$p2" ]; then
+			check_rootfs_ext4 "$p2" "the archive's linux.img"
+		else
+			bad "the archive holds no linux/linux.img.part -- nothing would boot"
+		fi
+		rm -f "$p2"
 	else
-		bad "could not read and gunzip $PAYLOAD_IMG from p2"
-		cat "$work/mcopy-gz.err" "$work/gunzip.err" 2>/dev/null | sed 's/^/    /' >&2
+		bad "could not read and unpack $PAYLOAD_ARCHIVE from p2"
+		sed 's/^/    /' "$work/arc.err" >&2
 	fi
 fi
 
@@ -830,31 +900,24 @@ else
 		bad "could not read p2's volume label -- p2 is not a FAT filesystem"
 	fi
 	if MTOOLS_SKIP_CHECK=1 "$mdir_bin" -i "${img}@@${data_offset}" -b -/ :: > "$work/mdir2.out" 2>&1; then
-		# README.txt plus the payload, which the installer installs file by file: an allow-list.
+		# README.txt, the archive, and the menu.rbf that U-Boot reads on the install boot: an allow-list.
 		p2_extras=$(tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' -e '/^$/d' | LC_ALL=C sort -u |
-			grep -vxF -e README.txt -e 'mister-payload/' -e 'mister-payload/linux/' -e "$PAYLOAD_IMG" \
-				-e 'mister-payload/MiSTer' -e 'mister-payload/menu.rbf' -e 'mister-payload/menu.json' \
-				-e 'mister-payload/menu.png' -e 'mister-payload/config/' -e 'mister-payload/config/MENU.CFG' |
-			grep -v -E '^mister-payload/_(Console|Computer|Utility)/([A-Za-z0-9_.-]+\.(rbf\.xz|json))?$' |
-			grep -v -E '^mister-payload/(Filters|Filters_Audio|Gamma|Shadow_Masks|Presets)/' |
-			grep -v -E '^mister-payload/wallpapers/([A-Za-z0-9_.-]+\.png)?$' || true)
+			grep -vxF -e README.txt -e 'mister-payload/' -e "$PAYLOAD_ARCHIVE" -e "$PAYLOAD_MENU" || true)
 		if tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep -qxF README.txt; then
 			ok "p2 holds README.txt"
 		else
 			bad "p2 has no README.txt"
 		fi
-		for d in Filters Filters_Audio Gamma Shadow_Masks Presets; do
-			[ -d "$ref_dir/mister-video-presets/$d" ] || continue
-			have=$(tr -d '\r' < "$work/mdir2.out" | sed -e 's#^::##' -e 's#^/##' | grep "^mister-payload/$d/" | grep -vc '/$' || true)
-			want=$(find "$ref_dir/mister-video-presets/$d" -type f | wc -l)
-			if [ "$have" -eq "$want" ]; then
-				ok "p2 holds all $want files of $d/"
-			else
-				bad "p2 holds $have files of $d/, this build made $want"
-			fi
-		done
+		if [ ! -f "$ref_dir/de25-menu/menu.rbf" ]; then
+			note "this build made no menu.rbf: the install boot has no picture"
+		elif mt2 "$mcopy_bin" "::/$PAYLOAD_MENU" "$work/menu.rbf" > /dev/null 2>&1 &&
+		     cmp -s "$work/menu.rbf" "$ref_dir/de25-menu/menu.rbf"; then
+			ok "p2's $PAYLOAD_MENU is this build's menu.rbf (U-Boot's picture on the install boot)"
+		else
+			bad "p2's $PAYLOAD_MENU is missing or is not this build's menu.rbf"
+		fi
 		if [ -z "$p2_extras" ]; then
-			ok "p2 holds README.txt and the installer payload, nothing else"
+			ok "p2 holds README.txt, the install archive and menu.rbf, nothing else"
 		else
 			bad "p2 holds entries outside its allow-list:"
 			printf '%s\n' "$p2_extras" | sed 's/^/    + /' >&2

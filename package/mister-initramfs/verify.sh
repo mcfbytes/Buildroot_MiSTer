@@ -87,7 +87,7 @@ if [ "$installer" = installer ]; then
 		[ -e "$root/bin/$a" ] || [ -e "$root/sbin/$a" ] || [ -e "$root/usr/bin/$a" ] ||
 			[ -e "$root/usr/sbin/$a" ] || fail "the installer needs '$a' but it is not in the tree"
 	done
-	for a in xzcat sha256sum; do
+	for a in xzcat tar sha256sum; do
 		grep -q "^[^#]*\\b$a\\b" "$inst/install" || continue
 		[ -e "$root/bin/$a" ] || [ -e "$root/usr/bin/$a" ] || fail "the installer needs '$a' but it is not in the tree"
 	done

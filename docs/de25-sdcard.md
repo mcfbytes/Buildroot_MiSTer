@@ -51,11 +51,11 @@ need.
 | — | — | MBR at LBA 0 | 1 MiB gap | — | the gap also holds entry 3 |
 | 3 | `/dev/mmcblk0p3` | `0xda` | 512 KiB at LBA 1024 | — | the installer flag ([`installer-init.md#the-flag`](installer-init.md#the-flag)); deleted by the first boot |
 | 1 | `/dev/mmcblk0p1` | **`0x1c` (hidden FAT32 LBA)**, bootable | 63 MiB, at 1 MiB | FAT32, label **`DE25BOOT`** | `u-boot.itb`, `Image`, `socfpga_agilex5_de25nano.dtb`, `extlinux/extlinux.conf`, `de25-qspi/`, `de25-boot/` (§2) |
-| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 407 MiB on 2026-12-26) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `linux/linux.img.xz`, `MiSTer`, `menu.rbf`, `menu.json`, `menu.png`, `config/MENU.CFG`, `_Console/`, `_Computer/`, `_Utility/`, `wallpapers/` |
+| 2 | `/dev/mmcblk0p2` | `0x0c` (FAT32 LBA) | from 64 MiB, sized to the payload (content + 30% + 32 MiB, 330 MiB on 2026-12-30) | FAT32, label **`MISTERSETUP`** | `README.txt` and the installer payload `mister-payload/` (§3): `install.tar.xz`, one archive of every file the install puts on the card, and `menu.rbf`, U-Boot's copy |
 
-The image is about 490 MB (2026-12-26), and grows with the cores on it. RAM no longer limits the
+The image is about 413 MB (2026-12-30), and grows with the cores on it. RAM no longer limits the
 payload (§3); a small card does: `post-image.sh` refuses a payload that would not install on a
-"4 GB" card. `linux.img` and each core's `.rbf` are xz-compressed on p2 to keep the download small.
+"4 GB" card. Everything is in one `.tar.xz` on p2 to keep the download small ("The install archive", §3).
 p2 starts at 64 MiB
 because that is a multiple of every SD erase-unit size, so the exFAT it becomes is AU-aligned
 from its first sector. Users may drop pre-seed files on `MISTERSETUP` before the first boot (§3).
@@ -242,9 +242,16 @@ onto the exFAT (§3):
 | Path on the shipped p2 | What it is |
 |---|---|
 | `README.txt` | what the card is and what the first boot does, for a user who opens it |
-| `mister-payload/linux/linux.img.xz` | the installer's rootfs payload (§3) |
-| `mister-payload/MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/`, `_Utility/` (`<name>_<date>.rbf.xz` and `.json`), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`; the pin is in its `.mk`), the Menu core (`package/de25-menu-core`), and the cores of `package/de25-cores`: `DE25_CORES_LIST` (one line per core: repository, release, card folder, card name; most come from [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports)) and `DE25_CORES_ZIP_LIST` (a release that ships a zip). Each core is checked against the flash image's HPS IO hash at build time; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; `config/MENU.CFG` turns the Menu background on (byte 0 = `0x02`, background mode 1; with no file Main shows black until F1), and a user pre-seed `config/` replaces it; the installer copies them to `/media/fat` |
-| `mister-payload/Filters/`, `Filters_Audio/`, `Gamma/`, `Shadow_Masks/`, `Presets/` | the scaler and audio filters, gamma curves, shadow masks and video presets (`package/mister-video-presets`), byte for byte what MiSTer's updater puts on a card; their repositories name no licence |
+| `mister-payload/install.tar.xz` | every file the install puts on `/media/fat` except the kernel and the DTB, which come from p1 (§3) |
+| `mister-payload/menu.rbf` | a second copy of the Menu core. On the install boot U-Boot loads it for its picture, and U-Boot reads no archives |
+
+In the archive, with the names they get on `/media/fat`:
+
+| Path in `install.tar.xz` | What it is |
+|---|---|
+| `MiSTer`, `menu.rbf`, `menu.json`, `_Console/`, `_Computer/`, `_Utility/` (`<name>_<date>.rbf` and `.json`), `menu.png`, `config/MENU.CFG`, `wallpapers/de25-*.png` | the prebuilt Main (`package/de25-main`; the pin is in its `.mk`), the Menu core (`package/de25-menu-core`), and the cores of `package/de25-cores`: `DE25_CORES_LIST` (one line per core: repository, release, card folder, card name; most come from [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports)) and `DE25_CORES_ZIP_LIST` (a release that ships a zip). Each core is checked against the flash image's HPS IO hash at build time; five menu backgrounds (`board/mister/de25nano/wallpapers`, made by its `make.py` and `kun.py`), with `de25-kun.png` also copied to `menu.png` as the default; Main uses `menu.png` when present, otherwise picks one of `wallpapers/` at random at boot; `config/MENU.CFG` turns the Menu background on (byte 0 = `0x02`, background mode 1; with no file Main shows black until F1), and a user pre-seed `config/` replaces it |
+| `Filters/`, `Filters_Audio/`, `Gamma/`, `Shadow_Masks/`, `Presets/` | the scaler and audio filters, gamma curves, shadow masks and video presets (`package/mister-video-presets`), byte for byte what MiSTer's updater puts on a card; their repositories name no licence |
+| `linux/linux.img.part` | this build's `rootfs.ext4`; the installer drops the `.part` |
 
 ### First-boot QSPI update
 
@@ -367,19 +374,18 @@ card again. Now it keeps a second copy at the end of the card. The boot partitio
      here; a failing card can. The flag stays armed and every boot stops at a message that says to
      write the card again.
    - **foreign:** anything else. Spend the flag and boot normally, never format.
-2. **fresh only:** park the setup volume (below) and verify it: the copy's SHA-256, every `.xz` end
-   to end, and that the card has room. A corrupt download, a small card and a counterfeit one stop
-   here, with p2 unchanged.
+2. **fresh only:** park the setup volume (below) and verify it: the copy's SHA-256, the archive
+   end to end, and that the card has room for what the archive lists. A corrupt download, a small
+   card and a counterfeit one stop here, with p2 unchanged.
 3. **fresh only:** rewrite MBR entry 2 to type `0x07`, from p2's shipped start (64 MiB) to the end of
    the card (capped at the MBR's 32-bit limit). Every other MBR byte is kept, including entry 1's type
    and bootable flag, and the kernel's new view is checked against the intended start and size.
 4. Run `mkfs.exfat -n MiSTer_Data` aligned to the card's erase-block size, then check the parked
    copy's SHA-256 again. Mount the exFAT, write the in-progress token, and put `menu.rbf` in
    `mister-payload/`, where U-Boot looks for it while the flag is armed (§2).
-5. Loop-mount the parked copy read-only and install from it: `MiSTer`, `menu.rbf`, `menu.json`,
-   `menu.png`, `config/`, `wallpapers/`, and the cores, each `.rbf.xz` unpacked beside its `.json`.
-   Copy `Image` and the DTB from p1 into `linux/`, and expand `linux.img.xz` to `linux/linux.img`,
-   each through a `.part` name.
+5. Loop-mount the parked copy read-only and unpack `install.tar.xz` from it onto the exFAT. Copy
+   `Image` and the DTB from p1 into `linux/`, each through a `.part` name, and rename
+   `linux.img.part` to `linux.img`.
 6. Apply the user's pre-seed files from the parked volume: `wpa_supplicant.conf`,
    `_wpa_supplicant.conf`, `samba.sh`, `_samba.sh`, `Scripts/`, `config/` (same names and destinations
    as the DE10; README.txt tells the user about them). Write `linux/u-boot.txt` with a per-board MAC,
@@ -405,11 +411,30 @@ things keep the format and the install away from it:
   freed ones only with the `discard` mount option, which the installer does not use. The
   installer writes each file once, and refuses a card on which those files plus 256 MiB would reach
   the copy.
-- It does not rely on either: the SHA-256 is checked after every format, and `xzcat` checks each
-  file's CRC as it unpacks.
+- It does not rely on either: the SHA-256 is checked after every format, and `xzcat` checks the
+  archive's CRC as it unpacks.
 
 A counterfeit card that wraps writes at its real size would overwrite its own start. The installer
 compares the first 64 MiB before and after parking and stops if they changed.
+
+**The install archive.** `install.tar.xz` holds every file, so like cores share one xz dictionary and
+1,600 small filter files cost almost nothing. On 2026-12-30 the 71 cores took 131 MB in it, against 181 MB as
+one `.xz` each.
+- **Verified whole, before p2 changes.** The installer reads the parked archive to its end with
+  `tar -t`, which writes nothing. A damaged or shortened archive stops the install there. BusyBox `ash` has no
+  `pipefail`, and `tar` alone does not notice a missing xz footer, so `xzcat`'s result leaves the pipe
+  through a flag file, both here and in the real unpack.
+- **Space.** That listing gives each size. The installer rounds each up to exFAT's cluster (32 KiB up to a
+  32 GiB volume, 128 KiB above it) and counts one cluster for each folder, because 1,800 small files on
+  128 KiB clusters take over 200 MiB.
+- **Streamed.** `xzcat | tar -x` needs the 8 MiB dictionary and little more. Nothing is unpacked to RAM.
+- **Failures.** `tar` stops at the first write that fails, for example on a full card, and the
+  installer reports it. Owners are not restored (`-o`), and BusyBox `tar` ignores a mode that exFAT cannot hold.
+- **`linux.img` is in the archive, not an `.xz` of its own:** there is one file to verify and one way to
+  unpack. It makes no difference to the size (237.8 MB, against 237.2 MB as two files), and the same
+  bytes go through the same `xzcat`. It is the last entry, and its name there ends in `.part`, so the
+  rename is still the last step.
+- **`menu.rbf` is also outside it** (2 MB), for U-Boot (§2). `README.txt` is outside for the user.
 
 **Not carried over from the DE10:**
 - the LED splash, and ItsAlive (`BR2_PACKAGE_MISTER_INITRAMFS_ITSALIVE` is ARM-only). The HDMI
@@ -423,23 +448,26 @@ Progress text goes to the serial console only.
 build's cpio). Its cases run in parallel, each on its own virtio card with 512 MiB of RAM:
 - **whole:** an uninterrupted install on a 64 GiB card, the trim, and a normal boot to `switch_root`;
 - **eight power cuts:** while parking, once parked, after the MBR write, during and after the format,
-  while unpacking the cores, during the expand (on a card without discard), and in the tail. After
+  in the middle of the cores, in the middle of `linux.img` (on a card without discard), and in the tail. After
   each cut from the second to the seventh the host compares the parked copy with the setup volume,
   byte for byte. Then the next boot must finish;
-- **refusals:** a card that is too small, a damaged `linux.img.xz` (p2 unchanged in both), and a
+- **refusals:** a card that is too small, one damaged byte in the archive, an archive cut short (p2 unchanged in all
+  three), and a
   parked copy damaged after a cut.
 
 Every finished card is checked from the host (the MBR, the flag, p1 byte-identical to the shipped
 image's, `fsck.exfat -n`) and from a shell (`linux.img` against this build's `rootfs.ext4`, the kernel
-and the DTB against p1's, the SHA-256 of Main and of every menu and core file, the pre-seed, no
-leftovers). A counterfeit card is not simulated.
+and the DTB against p1's, the SHA-256 of every other file against the build's and the pre-seed, no
+leftovers and no extra files). A counterfeit card is not simulated. On 2026-12-30 all 13 cases passed;
+side by side on a busy PC the `whole` install took 223 s, against 252 s with a file per core.
 
 On hardware the earlier installer (payload on p1) ran on a real SD controller and a real card
 once [V, #318, 2026-11-26]. The RAM-staged installer (until 2026-12-28) ran on the owner's board on 2026-12-17 and from
 the published card on 2026-12-18 [V]. The xz payload with 71 cores ran there on 2026-12-26: 3 to 4 minutes
 from a fresh write, and all 144 core and Menu files read back identical [V]. (The smaller payload of 4 cores
 took one to two minutes.) A power cut during an
-install has been tried in QEMU only. **The parked-copy installer has not run on a board yet.**
+install has been tried in QEMU only. **The parked-copy installer has not run on a board yet, and
+neither has the single archive.**
 
 ---
 
@@ -482,11 +510,14 @@ image step. It:
 2. asserts `Image`, the DTB, `rootfs.ext4` and `mister-install-flag.bin` exist, reporting **all**
    that are missing;
 3. generates `$BINARIES_DIR/extlinux/extlinux.conf` and fails if U-Boot's `CONFIG_BOOTARGS` is
-   not the same command line minus `${de25_boot}`; compresses `rootfs.ext4` into
-   `mister-payload/linux/linux.img.xz` (`xz --check=crc32`, the check BusyBox knows), stages Main,
-   the Menu core and the cores beside it, writes `README.txt`, and builds the shipped p2,
+   not the same command line minus `${de25_boot}`; packs `rootfs.ext4`, Main, the
+   Menu core, the cores, the filters and the pictures into `mister-payload/install.tar.xz`, writes
+   `README.txt`, and builds the shipped p2,
    `setup-de25.vfat` (FAT32 `MISTERSETUP`, sized to its content + 30% + 32 MiB, like the DE10's
    payload FAT);
+   The archive is reproducible: names sorted, owner 0/0, fixed modes, every date `SOURCE_DATE_EPOCH`.
+   The order is folders and small files, then the cores by name, then `linux.img`. xz runs with
+   `--check=crc32`, the check BusyBox knows, and 64 MiB blocks: the default 24 MiB cost 4 MB more;
 4. runs Buildroot's own `support/scripts/genimage.sh -c board/mister/de25nano/genimage-sdcard.cfg`;
 5. hands `sdcard-de25.img` to `scripts/check-sdcard-de25.sh`, whose nonzero exit fails the build.
 
@@ -662,12 +693,12 @@ shipping anyone a card. The two rules that matter most:
 - **p1:** `0x1c`, bootable, ≥ 63 MiB (≥ 512 MiB on the ext4 card) and genuinely FAT32 (read from
   the BPB, not trusted from the type byte), labelled `DE25BOOT`. It holds the boot files,
   `de25-qspi/` and `de25-boot/` **and nothing else**.
-- **Payload** (`mister-payload/linux/linux.img.xz` on p2): it unpacks to this build's `rootfs.ext4` byte for byte, which is ext4 (`extent`
+- **Install archive** (`mister-payload/install.tar.xz` on p2): it unpacks cleanly, and its files are this
+  build's, by name and SHA-256, with none missing and none extra. It holds only files and folders, owned by 0/0,
+  with relative names inside an allow-list of places. Its `linux.img`, the last entry, is ext4 (`extent`
   present), labelled `rootfs` and `e2fsck -fn`-clean.
 - **p2:** `0x0c`, 1 MiB-aligned after p1 and starting on a 64 MiB boundary, labelled
-  `MISTERSETUP`, holding `README.txt` and the payload (`mister-payload/`: Main, the Menu core, the
-  cores and their manifests, `menu.png`, `config/MENU.CFG`, `wallpapers/*.png`) **and nothing
-  else**.
+  `MISTERSETUP`, holding `README.txt`, the archive and this build's `menu.rbf` **and nothing else**.
 - **Entry 3:** `0xda` at LBA 1024 for 1024 sectors, with this build's flag sector there.
 - **`u-boot.itb`:** byte-identical to the build's own; `dumpimage -l` shows the FIT contract
   (`uboot` at `0x80200000`, `atf` at `0x80000000`, `fdt-0`, a default configuration signed

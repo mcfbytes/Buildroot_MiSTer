@@ -22,7 +22,10 @@ ran, with nothing disturbed (2026-12-09). That board's box label reads "DE25-Nan
 revision C (INFERRED; Terasic's revision document does not cover a C). Two other boards did not answer at
 `0x6A` on this bus. On #318's board (box label "(0B)") the chip is fitted, its marking was read, but an address scan
 on 2026-12-16 found no device at any address on `CAM_I2C`, while the bus is pulled up. The second is a tester's Rev A
-board: no scan is recorded there, so whether the chip is unwired or at another address is not known. So the framework checks the chip's identity and
+board: no scan is recorded there.
+
+**Only revision C boards seem to have this connection.** That is what testing on boards in the wild has shown so far (the owner,
+2027-01-01), and the three boards above fit it. Terasic has not confirmed it. So the framework checks the chip's identity and
 trims only where it answers. Elsewhere `vsync_adjust=2` behaves like `=1`.
 
 **Neighbours:** [de25-si5332.md](de25-si5332.md) (the chip in detail),
@@ -188,7 +191,7 @@ trim became useful when the pixel clock was the one thing left on V16. That is r
 | **Main's part** | Main sends the mode's numbers and the `vsync_adjust` request. It never touches the clock chip | **done** in Main v0.7.5 (2026-12-15). The FPGA itself puts V16 back to nominal at every core load |
 | **Trim, power-cycle, dump again** | Shows that power-off restores the factory settings, as the data sheet says | not recorded |
 | **A long session, other temperatures** | Hours, not minutes | not recorded |
-| **More boards** | One board, "(0C)", has shown all this. Two did not answer: #318's "(0B)", where the chip is at no address on `CAM_I2C` (scan, 2026-12-16), and one Rev A board, with no scan recorded | open; section 9 says how to check yours |
+| **More boards** | One board, "(0C)", has shown all this. Two did not answer: #318's "(0B)", where the chip is at no address on `CAM_I2C` (scan, 2026-12-16), and one Rev A board, with no scan recorded. Testing in the wild points to revision C boards only; Terasic has not confirmed it | open; section 9 says how to check yours |
 
 ## 8. Safety
 
@@ -260,7 +263,8 @@ What the result means:
   board is worth a lot.
 - **"identity latch" not OK, or a different dump:** your board has a different chip revision or different factory
   settings. That is just as useful to know. Do not run the trim probe (it would refuse anyway).
-- **Nothing answers:** check that no camera module is plugged in, and send us the `status` output. Two boards
+- **Nothing answers:** on a revision A or B board this is what to expect (see the top of this page). Otherwise check that no
+  camera module is plugged in, and send us the `status` output. Two boards
   already did this (every read NACKed, zero bytes written): a Rev A board, and #318's "(0B)" board, where the
   [address scan](https://github.com/mcfbytes/Template_MiSTer/releases/tag/de25-i2c-scan-20261215) then found nothing at any
   address on `CAM_I2C`. That scan only reads, and is the next step for such a board. Please also send the model line

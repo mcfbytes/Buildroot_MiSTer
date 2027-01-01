@@ -276,7 +276,8 @@ More: [`de25-core-clocks.md` §2](de25-core-clocks.md#2-the-clocks-a-core-gets) 
 
 The Si5332 makes the board's clocks, and it is what trims V16 for `vsync_adjust=2`. It answers the FPGA on the
 owner's board, but not on two others: on the tester's board the chip is fitted, yet a scan of the same bus found
-nothing **[V]**. Why is not known. So the framework checks the chip's identity first and trims only if it answers.
+nothing **[V]**. Testing on boards in the wild points to the bus being connected on revision C boards only; Terasic has
+not confirmed that. So the framework checks the chip's identity first and trims only if it answers.
 Otherwise `vsync_adjust=2` behaves like `=1`: smooth, with one to two frames of lag. Software gets no direct access,
 because the chip also clocks the processor and the memories; a guard in the FPGA allows only the few writes that
 move V16.

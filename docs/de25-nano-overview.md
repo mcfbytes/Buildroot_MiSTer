@@ -234,7 +234,8 @@ power cycle for later updates and give the card a single visible partition. Task
 | The tester's (#318) | the second unit: gave the first boot, install and core-load results, and runs the test cards |
 
 The boards differ. The Si5332 clock chip answers on the FPGA's camera I2C bus on the owner's board
-and not on the tester's, so the framework treats it as optional
+and not on the tester's. It seems to be connected on revision C boards only, which is what testing in the
+wild has shown and Terasic has not confirmed. So the framework treats it as optional
 ([`de25-si5332-overview.md`](de25-si5332-overview.md)).
 
 ## 7. Map of the documents

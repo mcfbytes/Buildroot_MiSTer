@@ -5,7 +5,8 @@ The DE25 framework, the `sys/` and `de25/` files a core builds against, lives in
 Its documents are there, beside the code they describe. This page lists them so the DE25 documentation can be found
 from one place.
 
-**Status, 2026-12-28:** checked against the branch at `424dffe` (2026-12-26). To port a core, start at
+**Status, 2026-12-28:** checked against the branch at `424dffe` (2026-12-26). The lists of documents and
+branches were extended on 2027-01-01. To port a core, start at
 [de25-porting-lessons.md](de25-porting-lessons.md), which says in which order to read these.
 
 **A caution on their status lines.** Some board results in those documents are older than the results recorded here.
@@ -33,6 +34,9 @@ built with both now, but neither has been tried on a board.
 | [docs/LW_BRIDGE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/LW_BRIDGE.md) | The LW bridge: register maps, tiers, host rules and clock contracts |
 | [docs/OCRAM_MAILBOX.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/OCRAM_MAILBOX.md) | The OCRAM mailbox: the bulk path for OSD rows, disk blocks and downloads |
 
+| [docs/ASCAL_LINE_CHANGE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/ASCAL_LINE_CHANGE.md) | Why the scaler could put a line's last pixels into the next line's buffer, and the framework's repair in `sys/ascal.vhd` |
+| [docs/DE25-GENLOCK.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-genlock-trial/docs/DE25-GENLOCK.md) (branch `de25-genlock-trial`) | **Genlock**: `vsync_adjust=2` without the Si5332, at a fixed pixel clock. A trial, off unless a core is built with `MISTER_DE25_GENLOCK` |
+
 ## Other public branches of Template_MiSTer
 
 | Branch | What it is |
@@ -40,12 +44,28 @@ built with both now, but neither has been tried on a board.
 | `de25-framework` | the framework. Build against this one |
 | `de25-framework-diag` | the same with the bench probe macro `MISTER_DE25_PROBE` ([de25-bench-methods.md](de25-bench-methods.md) §3) |
 | `de25-i2c-probe`, `de25-pin-scan` | the clock-chip probes ([de25-si5332.md](de25-si5332.md)) |
-| `de25-pll-probes` | PLL site and reconfiguration trials, 2026-12 |
+| `de25-pll-probes` | PLL site and reconfiguration trials, 2026-12 ([DE25-PLL-PROBES.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-pll-probes/docs/DE25-PLL-PROBES.md)) |
+| `de25-probes` | the other bench probes ([DE25-PROBES.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-probes/docs/DE25-PROBES.md)) |
+| `de25-genlock-trial` | the Genlock trial, on top of the framework |
 
 ## The ports
 
-64 cores are in [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports): no copy of a core, only the patches
+Most cores are in [MiSTer-de25-ports](https://github.com/mcfbytes/MiSTer-de25-ports): no copy of a core, only the patches
 and new files against one commit of the original, and one pre-release for each core. Its README lists them.
+
+Its documents:
+
+| Document | What it covers |
+|---|---|
+| [README.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/README.md) | Installing and updating the cores, and the list of cores with what was tried on the board |
+| [How exact is a clock?](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/README.md#how-exact-is-a-clock) | From the crystal to the core, why two boards or two consoles differ, and the clocks of one DE10-Nano and one DE25-Nano, measured |
+| [clock-math.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-math.md) | How close an integer PLL gets to the DE10-Nano's fractional one: the worst cases, two PLLs in a row, the released cores |
+| [clock-fitting.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-fitting.md) | For a porter: from a machine's clocks to PLL settings, step by step, with a search command and examples |
+| [de25-clocks.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/de25-clocks.md) | Every core's clock on the DE25-Nano against the DE10-Nano, in ppm, calculated from the PLL settings |
+| [CONTRIBUTING.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/CONTRIBUTING.md) | Bringing a port there: what it must have passed, how to make it, what must not be in it |
+| [db/README.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/db/README.md) | The update database that the stock Downloader reads, and how a new version gets into it |
+
+Each core's own notes are in `cores/<Core>/files/de25/NOTES.md`.
 
 The other cores have a fork each, with the DE25 port on a public branch and releases tagged `de25-<core>-YYYYMMDD`.
 What each needed and what has been tested is in [de25-porting-lessons.md](de25-porting-lessons.md#6-the-cores).

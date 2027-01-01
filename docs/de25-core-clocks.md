@@ -10,6 +10,9 @@ between two clock sets. The rest is the bench record behind them: the PSX video 
 and sites) and [DE25-VIDEO-INTERFACE.md](https://github.com/mcfbytes/Template_MiSTer/blob/de25-framework/docs/DE25-VIDEO-INTERFACE.md)
 (route A, the authority on it); [`de25-si5332-overview.md`](de25-si5332-overview.md) (the clock chip).
 
+**Choosing PLL settings for a new port:** [clock-fitting.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-fitting.md), with the mathematics in
+[clock-math.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-math.md), both in MiSTer-de25-ports.
+
 ## 1. Short version
 
 - **Rule for a port:** core clocks come from the fixed 50 MHz pin, BF23. A PLL at a bank-6 (HVIO) site takes

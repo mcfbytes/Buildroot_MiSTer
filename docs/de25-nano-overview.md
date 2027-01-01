@@ -255,7 +255,9 @@ Pick your row, then read down.
 |---|---|
 | [`de25-porting-lessons.md`](de25-porting-lessons.md) | **start here:** the checklist, the Quartus Prime Pro traps, the board faults six ports hit and how each was found |
 | [`de25-simulation.md`](de25-simulation.md) | checking a port before its first build: simulators that work, benches that prove something, a checklist |
-| [`de25-framework-docs.md`](de25-framework-docs.md) | where the framework is, and its own porting guide, PLL, video-clock, bridge and mailbox documents |
+| [`de25-framework-docs.md`](de25-framework-docs.md) | where the framework is, and its own porting guide, PLL, video-clock, Genlock, bridge and mailbox documents; the documents of the ports repository |
+| [clock-fitting.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-fitting.md), [clock-math.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/clock-math.md) (ports repository) | from a machine's clocks to PLL settings, and how close an integer PLL can get |
+| [de25-clocks.md](https://github.com/mcfbytes/MiSTer-de25-ports/blob/main/de25-clocks.md) (ports repository) | every released core's clock against the DE10-Nano's |
 | [`de25-quartus.md`](de25-quartus.md) | which Quartus, the two licences, the version freeze, what a core build must do |
 | [`de25-synthesis-differences.md`](de25-synthesis-differences.md) | RTL that Quartus Prime Pro builds differently from Quartus 17, and how to check a core |
 | [`de25-memory-interfaces.md`](de25-memory-interfaces.md) | every memory path on both boards: speed, sharing, and what to put on which port |
